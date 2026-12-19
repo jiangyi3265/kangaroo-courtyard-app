@@ -22,7 +22,8 @@
     </view>
     <view v-if="s === 1" class="group-body k-pad-tab">
       <view class="paid" :class="{ 'paid--chip': !group.name }"><k-icon name="circle-check" :size="28" color="green" /><view><text :class="{ 'sk-bar': !headTitle }">{{ headTitle }}</text><text :class="{ 'sk-bar sk-bar--sub': !headSub }">{{ headSub }}</text></view></view>
-      <view class="group-card card" :class="{ 'group-card--noname': !group.name }"><view class="group-title"><text>{{ group.name || '' }}</text><k-chip tone="green"><text>{{ group.open ? '已开通' : '未开通' }}</text></k-chip></view><view v-if="groupMemberCount != null" class="members"><image src="/static/media/order-members.jpg" mode="aspectFit" /><text>群成员　18人</text></view><text class="group-copy">群内提供：入住指引、服务通知、周边推荐、活动通知{{ '\n' }}请文明交流、遵守群规，共同营造舒适的居住环境。</text><view class="divider" /><template v-if="group.qrUrl"><text class="qr-title">群二维码 <text>{{ qrNote }}</text></text><image class="group-qr" :src="absUrl(group.qrUrl)" mode="aspectFit" show-menu-by-longpress /><text class="expire">{{ expireText }}</text><view class="scan-help"><view><text>无法识别二维码？</text><text>长按保存二维码后，在微信中选择{{ '\n' }}“扫一扫”相册识别</text></view><k-button size="md" type="outline" @click="callStore">联系门店</k-button></view></template><!-- 10-16：门店没传群码（或已过期）时只说一句话 + 大一点的「联系门店」，不再显示「门店未设有效期」和「长按保存」（没有码可存，看着像出错了） --><view v-else class="no-qr"><text class="no-qr__text">门店暂未提供住客群，可点「联系门店」</text><k-button size="lg" block icon="phone" @click="callStore">联系门店</k-button></view></view>
+      <view v-if="groupLoading" class="preview-state card"><text>正在获取最新群码…</text></view>
+      <view v-else class="group-card card" :class="{ 'group-card--noname': !group.name }"><view class="group-title"><text>{{ group.name || '' }}</text><k-chip tone="green"><text>{{ group.open ? '已开通' : '未开通' }}</text></k-chip></view><view v-if="groupMemberCount != null" class="members"><image src="/static/media/order-members.jpg" mode="aspectFit" /><text>群成员　18人</text></view><text class="group-copy">群内提供：入住指引、服务通知、周边推荐、活动通知{{ '\n' }}请文明交流、遵守群规，共同营造舒适的居住环境。</text><view class="divider" /><template v-if="group.open && group.qrUrl"><text class="qr-title">群二维码 <text>{{ qrNote }}</text></text><image class="group-qr" :key="group.qrUrl" :src="absUrl(group.qrUrl)" mode="aspectFit" show-menu-by-longpress /><text class="expire">{{ expireText }}</text><view class="scan-help"><view><text>无法识别二维码？</text><text>长按保存二维码后，在微信中选择{{ '\n' }}“扫一扫”相册识别</text></view><k-button size="md" type="outline" @click="callStore">联系门店</k-button></view></template><!-- 10-16：门店没传群码（或已过期）时只说一句话 + 大一点的「联系门店」，不再显示「门店未设有效期」和「长按保存」（没有码可存，看着像出错了） --><view v-else class="no-qr"><text class="no-qr__text">门店暂未提供有效群码，可刷新或联系门店</text><k-button size="lg" block type="outline" @click="refreshGroup">刷新群码</k-button><k-button size="lg" block icon="phone" @click="callStore">联系门店</k-button></view></view>
       <view class="privacy card"><view><k-icon name="circle-alert" :size="16" color="muted" /><text>隐私提示</text></view><text>因保护住客隐私，群内仅展示昵称，订单信息不公开。{{ '\n' }}请勿泄露他人隐私信息，文明交流。</text></view>
     </view>
 
@@ -55,6 +56,7 @@ import { communityEnabled } from "@/common/features.js"
 import { absUrl } from '@/common/upload.js'
 import StayAfterRefund from './components/stay-after-refund.vue'
 import { ref, computed, watch } from 'vue'
+import { onHide, onShow } from '@dcloudio/uni-app'
 import { useScreen, back, go, replace, toast } from '@/common/screen.js'
 import { apiStayOrder, apiStayCancelOrder, apiStayRefundPreview, apiStayRefund, apiStayRefreshCode, apiStayEnrollActivity, apiPayStatus } from '@/common/api.js'
 import { gated } from '@/common/community.js'
@@ -92,7 +94,8 @@ function clearPreview() {
   previewError.value = ''
 }
 const stay = computed(() => od.value.stay || {})
-const group = computed(() => od.value.group || {})
+const groupLoading = ref(false)
+const group = computed(() => groupChatEnabled.value && ['confirmed', 'checked_in'].includes(od.value.status) ? od.value.group || {} : {})
 const verify = computed(() => od.value.verify || {})
 const verified = computed(() => ['checked_in', 'completed'].includes(od.value.status))
 const VIEW_SCREEN = { group: 1, trip: 2, refund: 3, verify: 4 }
@@ -101,6 +104,7 @@ const DEFAULT = { confirmed: 2, checked_in: 4, refund_pending: 3, refunding: 3, 
 
 async function load() {
   const sequence = ++orderSequence
+  groupLoading.value = s.value === 1
   if (!orderNo) { orderLoadError.value = '订单不存在'; return }
   try {
     const { data } = await apiStayOrder(orderNo)
@@ -116,6 +120,8 @@ async function load() {
       clearPreview()
     }
     return
+  } finally {
+    if (sequence === orderSequence) groupLoading.value = false
   }
   const st = od.value.status
   if (st === 'pending_payment' && stayBookingEnabled.value) return replace(R.stayPay + '?orderNo=' + orderNo)
@@ -149,7 +155,18 @@ const orderLinks = computed(() => {
     ['confirmed', 'checked_in'].includes(st) && { icon: 'shopping-bag', label: '增值服务', to: R.stayShop + '?stayOrderNo=' + encodeURIComponent(od.value.orderNo || orderNo) }
   ].filter(Boolean)
 })
-const openScreen = (n) => { if ((ALLOWED[od.value.status] || []).includes(n)) s.value = n }
+// 每次进入都获取当前订单与群码。等待期间移除旧码，订单状态变化由 load 统一处理。
+const refreshGroup = () => {
+  if (s.value !== 1) return
+  od.value = { ...od.value, group: null }
+  return load()
+}
+const openScreen = (n) => {
+  if (!(ALLOWED[od.value.status] || []).includes(n)) return
+  if (n === 1 && !groupChatEnabled.value) return
+  s.value = n
+  if (n === 1) return refreshGroup()
+}
 // 增值服务（二消）列表页之前在整个小程序里没有入口（只能从收藏 / 订单 / 通知打开某一单），入住期间买不到服务。
 // 待入住 / 已入住的单在行程页加「增值服务」，带上这张入住单，服务列表按这家门店展示
 let cancelling = false
@@ -175,9 +192,20 @@ const openLink = async (link) => {
 }
 // AI袋鼠的「订单情境」：10-16 起在本页底部弹出（k-ai-sheet），不再跳到客服页；带上订单号，退款试算按这张订单的退订政策算
 const aiOpen = ref(false)
+let resumeGroup = false
+onHide(() => { resumeGroup = s.value === 1 && !!orderNo })
+onShow(() => {
+  if (!resumeGroup) return
+  resumeGroup = false
+  refreshGroup()
+})
 const aiOrderNo = ref('')
 const askAssistant = () => { aiOrderNo.value = od.value.orderNo || orderNo; aiOpen.value = true }
-const onBack = () => { if (landing && s.value !== landing) s.value = landing; else back() }
+const onBack = () => {
+  if (landing && s.value !== landing && (ALLOWED[od.value.status] || []).includes(landing)
+      && (landing !== 1 || groupChatEnabled.value)) return openScreen(landing)
+  back()
+}
 let paySynced = false
 async function loadPreview() {
   clearPreview()

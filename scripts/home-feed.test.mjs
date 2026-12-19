@@ -1,7 +1,7 @@
 // 10-15 首页改版的回归（node --test，不需要构建、不发请求）。跑的是首页真实的 script setup，接口换成假函数：
-//   · 近期活动最多两场，可轮播查看日期、集合地、价格和名额；只有一场时标题旁保留「全部活动」入口；
-//     一场都没有时是「近期活动筹备中」提示条；加载中 / 出错时整块不显示；
-//   · 「为你推荐」改名「旅居推荐」：两列图卡；11-06 按后台运营类型分自营 / 合作，每组先露两个、独立展开；
+//   · 近期活动最多两场，可轮播查看日期、集合地、价格和名额；标题旁保留「查看更多活动」入口；
+//     选定城市没有活动时显示周边入口；加载失败时不误报本市无活动；
+//   · 「岗位推荐」按首页接口顺序展示；「旅居推荐」保留两列图卡，按后台运营类型分自营 / 合作，每组先露两个、独立展开；
 //   · 首页删掉「可能感兴趣的城市」卡片和「会员权益」条，整页不再是宋体，只有品牌名用 --k-brand；
 //   · 搜索条写「向AI袋鼠提问，快速给出答案」，点了还是进找机会屏；找机会屏的问候语、小字、例句按主人原话，
 //     「入住时间」改「旅行时间段」，底部「按你填写的条件规则匹配，结果仅供参考」保留；
@@ -16,12 +16,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
-import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chapters } from '../pages/camp/handbook-chapters.js'
+import { videos } from '../pages/camp/handbook-videos.js'
+import { selectHomeActivities } from '../common/recent-activities.js'
+import { buildSwitchDirectory } from '../common/city-switch.js'
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(path.join(APP, 'package.json'))
@@ -50,12 +52,13 @@ function home(feed, stubs = {}) {
     recruitmentEnabled: vue.ref(true), stayBookingEnabled: vue.ref(true),
     useScreen: () => vue.ref(1),
     experience: vue.reactive({ cities: [] }),
+    selectHomeActivities,
     apiHomeFeed: async () => (typeof feed === 'function' ? feed() : { data: feed }),
     absUrl: (u) => 'https://img.test' + u,
     errText: (e, fallback) => fallback,
     go: (url) => gone.push(url),
     todayCn: () => '2026-10-15', shiftDate,
-    R: { activity: '/pages/community/activity', stayDetail: '/pages/stays/detail', city: '/pages/home/city', jobsList: '/pages/jobs/list', staysList: '/pages/stays/list', search: '/pages/search/index' }
+    R: { activity: '/pages/community/activity', stayDetail: '/pages/stays/detail', city: '/pages/home/city', jobsList: '/pages/jobs/list', jobDetail: '/pages/jobs/detail', staysList: '/pages/stays/list', search: '/pages/search/index' }
   }, stubs)
   // 切屏回到顶部要用 uni.pageScrollTo：测试自己给的 uni 只补它没有的
   sandbox.uni = { pageScrollTo: (o) => scrolls.push(o), ...(stubs.uni || {}) }
@@ -64,6 +67,80 @@ function home(feed, stubs = {}) {
   scope.run(() => vm.runInContext(body, sandbox, { filename: rel + ':script-setup' }))
   return { run: code => vm.runInContext(code, sandbox), gone, scrolls, stop: () => scope.stop(), template: d.template.content, styles: d.styles.map(s => s.content).join('\n') }
 }
+
+function openingHome(stubs = {}) {
+  const hooks = {}, visits = []
+  const h = home(() => { visits.push('feed'); return { data: {} } }, {
+    onShow: fn => { hooks.show ??= fn }, onHide: fn => { hooks.hide = fn }, onUnload: fn => { hooks.unload = fn },
+    useScreen: (_, options) => { hooks.load = options.onLoad; return vue.ref(1) },
+    takeHomeLaunch: () => true, resolveHomeLanding: () => '/pages/staff/index',
+    experience: vue.reactive({ cities: [], allCities: true }), R: { home: '/pages/home/index' },
+    loadPreferences: () => visits.push('preferences'), checkNoticePopup: () => visits.push('notice'),
+    ensureSession: async () => {}, uni: { reLaunch: o => visits.push(o.url) }, ...stubs
+  })
+  return { ...h, hooks, visits }
+}
+
+test('从首页冷启动等身份恢复后直达工作台，重复显示只跳一次，不加载用户内容', async t => {
+  let ready
+  const gate = new Promise(resolve => { ready = resolve })
+  const h = openingHome({ ensureSession: () => gate })
+  t.after(h.stop)
+  h.hooks.load({})
+  const first = h.hooks.show()
+  assert.equal(h.run('opening.value'), true)
+  assert.deepEqual(h.visits, [])
+  h.hooks.hide()
+  const second = h.hooks.show()
+  ready()
+  await Promise.all([first, second])
+  assert.deepEqual(h.visits, ['/pages/staff/index'])
+})
+
+test('恢复中离开或卸载首页，迟到的结果不抢回页面', async t => {
+  for (const leave of ['hide', 'unload']) {
+    const h = openingHome()
+    t.after(h.stop)
+    const pending = h.hooks.show()
+    h.hooks[leave]()
+    await pending
+    assert.deepEqual(h.visits, [])
+  }
+})
+
+test('用户首页和带参数的页面照常打开，往返消息后不重复分流', async t => {
+  for (const query of [{}, { s: '2' }]) {
+    let decisions = 0
+    const h = openingHome({ resolveHomeLanding: () => { decisions++; return '/pages/home/index' } })
+    t.after(h.stop)
+    h.hooks.load(query)
+    await h.hooks.show()
+    h.hooks.hide()
+    await h.hooks.show()
+    assert.equal(h.run('opening.value'), false)
+    assert.equal(decisions, query.s ? 0 : 1)
+    assert.equal(h.visits.filter(v => v === 'feed').length, 2)
+    assert.ok(!h.visits.includes('/pages/staff/index'))
+  }
+})
+
+test('网络中断及打开工作台失败可在原处重试，无需绕到消息页', async t => {
+  let route = null, attempts = 0
+  const h = openingHome({
+    resolveHomeLanding: () => route,
+    uni: { reLaunch: o => { if (++attempts === 1) o.fail() } }
+  })
+  t.after(h.stop)
+  await h.hooks.show()
+  assert.match(h.run('openingError.value'), /网络/)
+  route = '/pages/staff/index'
+  await h.run('enterHome()')
+  assert.match(h.run('openingError.value'), /工作台/)
+  await h.run('enterHome()')
+  assert.equal(attempts, 2)
+  assert.equal(h.run('openingError.value'), '')
+  assert.deepEqual(h.visits, [])
+})
 
 // KgActivityService.card() 的真实形状（只列首页用得到的字段）
 const card = (id, extra = {}) => ({
@@ -137,6 +214,53 @@ test('活动封面缺失或加载失败时用活动月日做日历，时间只�
   h.stop()
 })
 
+test('岗位推荐和旅居推荐同时可见，按接口顺序去重取三条，换工、线上任务和兼职按原编号打开', async t => {
+  const job = { jobId: 8, title: '旅行摄影', status: 'published', jobType: 'volunteer', typeLabel: '换工',
+    city: '福建平潭岛', storeName: '海边小院', board: '包食宿', minDays: 15, price: '面议', cover: '/upload/sea.jpg' }
+  const h = home({ stays: stays(2), jobs: [
+    { ...job, jobId: 33, status: 'closed' }, job, { ...job, title: '重复项' },
+    { ...job, jobId: 7, jobType: 'online', typeLabel: '在线', price: '50', unit: '元/次', cover: '' },
+    { ...job, jobId: 19, jobType: 'parttime', typeLabel: '兼职', price: '25', unit: '元/小时' },
+    { ...job, jobId: 55 }
+  ] })
+  t.after(h.stop)
+  await h.run('loadFeed()')
+  assert.match(firstScreen(h.template), /v-if="recommendedJobs\.length"[\s\S]*岗位推荐[\s\S]*v-for="job in recommendedJobs"[\s\S]*@click="openRecommendedJob\(job\)"/)
+  const list = JSON.parse(h.run('JSON.stringify(recommendedJobs.value)'))
+  assert.deepEqual(list.map(j => [j.jobId, j.kind, j.offer]), [[8, '换工', '包食宿'], [7, '线上任务', '50元/次'], [19, '兼职', '25元/小时']])
+  assert.equal(list[0].image, 'https://img.test/upload/sea.jpg')
+  assert.equal(list[0].location, '福建平潭岛 · 海边小院')
+  assert.equal(list[1].location, '海边小院')
+  assert.equal(list[1].image, '')
+  assert.equal(h.run('recStays.value.length'), 2)
+  h.run('recommendedJobs.value.forEach(openRecommendedJob)')
+  assert.deepEqual(h.gone, [8, 7, 19].map(id => '/pages/jobs/detail?jobId=' + id))
+})
+
+test('城市切换防止旧请求覆盖；招聘关闭或没有匹配时隐藏整栏，失效卡片不能继续跳转', async t => {
+  const cities = [], pending = []
+  const h = home(null, {
+    apiHomeFeed: city => { cities.push(city); return new Promise(resolve => pending.push(resolve)) },
+    apiActivities: async () => ({ data: { groups: [] } })
+  })
+  t.after(h.stop)
+  const row = { jobId: 20, status: 'published', jobType: 'fulltime', typeLabel: '全职', title: '看店' }
+  const first = h.run('loadFeed()')
+  const local = h.run("experience.cities = ['平潭']; loadFeed()")
+  assert.deepEqual(cities, ['', '平潭'])
+  assert.equal(h.run('recommendedJobs.value.length'), 0)
+  pending[1]({ data: { jobs: [row] } })
+  await local
+  pending[0]({ data: { jobs: [{ ...row, jobId: 1 }] } })
+  await first
+  assert.equal(h.run('recommendedJobs.value[0].jobId'), 20)
+  h.run('const previousJob = recommendedJobs.value[0]; recruitmentEnabled.value = false; openRecommendedJob(previousJob)')
+  assert.equal(h.run('recommendedJobs.value.length'), 0)
+  h.run("recruitmentEnabled.value = true; feed.value.jobs = []; openRecommendedJob(previousJob)")
+  assert.equal(h.run('recommendedJobs.value.length'), 0)
+  assert.deepEqual(h.gone, [])
+})
+
 test('旅居推荐分自营与合作，每组先露两个，展开互不影响；原卡片资料与详情链接保留', async () => {
   const h = home({ activities: [], stays: stays(6) })
   await h.run('loadFeed()'); await flush()
@@ -170,7 +294,29 @@ test('每组就地展开最多 12 个，收起回到一行；没有该类型时�
   h.stop()
 })
 
-test('首页没有房源时也可从照片轮播进入手册各章，加载占位可打开手册', t => {
+const media = 'https://daishu.uuok.top/static/handbook/guide-1217-v1/'
+function handbook(options) {
+  const page = readSfc('pages/camp/handbook.vue')
+  const reader = page.scriptSetup.content.replace(/^import .*$/gm, '')
+  const calls = []
+  let hide
+  const sandbox = vm.createContext({
+    ref: vue.ref, computed: vue.computed, chapters, videos, R: {},
+    onLoad: callback => callback(options), onShow() {}, onHide: fn => { hide = fn },
+    back: () => calls.push('back'),
+    uni: {
+      createVideoContext: id => ({
+        requestFullScreen: ({ direction }) => calls.push([id, direction]),
+        pause: () => calls.push('pause')
+      })
+    }
+  })
+  const run = code => vm.runInContext(code, sandbox)
+  run(reader)
+  return { run, hide, calls, template: page.template.content }
+}
+
+test('首页没有房源时仍能播放四集使用手册，加载占位可进入第一集', t => {
   const h = home({ stays: [] })
   t.after(h.stop)
   const bannerStart = h.template.indexOf('class="handbook-cover"')
@@ -182,20 +328,46 @@ test('首页没有房源时也可从照片轮播进入手册各章，加载占�
   assert.ok(fallback)
   h.run(fallback[1])
   const open = h.run(carousel[1])
-  for (const chapter of ['apply', 'stay', 'groups']) open(chapter)
-  assert.deepEqual(h.gone, [
-    '/pages/camp/handbook', '/pages/camp/handbook?chapter=apply',
-    '/pages/camp/handbook?chapter=stay', '/pages/camp/handbook?chapter=groups'
-  ])
-  const reader = readSfc('pages/camp/handbook.vue').scriptSetup.content.replace(/^import .*$/gm, '')
-  const opened = [...h.gone, '/pages/camp/handbook?chapter=unknown'].map(route => {
+  const ids = ['01', '02', '03', '04']
+  for (const id of ids) open(id)
+  assert.deepEqual(h.gone, ['01', ...ids].map(id => '/pages/camp/handbook?video=' + id))
+  for (const route of h.gone) {
     const options = Object.fromEntries(new URL(route, 'https://app.test').searchParams)
-    return vm.runInNewContext(reader + '\nchapter.value.id', {
-      ref: vue.ref, computed: vue.computed, chapters, R: {}, onLoad: callback => callback(options), onShow() {}
-    })
-  })
-  assert.deepEqual(opened, ['apply', 'apply', 'stay', 'groups', 'apply'])
+    assert.equal(handbook(options).run('video.value.src'), media + options.video + '.mp4')
+  }
   assert.doesNotMatch(h.template, /<home-promotion\b/)
+})
+
+test('旧图文手册参数仍定位到原章节，未知集数和外部网址不能控制视频源', () => {
+  for (const chapter of [undefined, 'apply', 'stay', 'groups', 'safety', 'unknown']) {
+    const reader = handbook({ chapter })
+    assert.equal(reader.run('video.value'), null)
+    assert.equal(reader.run('chapter.value.id'), !chapter || chapter === 'unknown' ? 'apply' : chapter)
+  }
+  for (const video of ['00', '05', 'https://example.test/01.mp4']) {
+    assert.equal(handbook({ video }).run('video.value'), null)
+  }
+})
+
+test('视频按竖屏播放，可以拖动、暂停后继续、出错重试及退出', () => {
+  const { template, run, hide, calls } = handbook({ video: '02' })
+  const player = template.match(/<video\b[^>]*\/>/)[0]
+  for (const prop of ['autoplay', 'controls', 'enable-progress-gesture', 'object-fit="contain"', ':direction="0"', ':src="video.src"']) {
+    assert.ok(player.includes(prop), prop)
+  }
+  const play = player.match(/@play="([^"]+)"/)[1]
+  run(play + '()')
+  hide()
+  run(play + '()')
+  assert.deepEqual(calls, [['guide-video', 0], 'pause'])
+  run(player.match(/@error="([^"]+)"/)[1].replace(/^failed =/, 'failed.value ='))
+  assert.equal(run('failed.value'), true)
+  run(template.match(/class="guide-retry"[^>]*@click="([^"]+)"/)[1] + '()')
+  assert.equal(run('failed.value'), false)
+  run(play + '()')
+  assert.equal(run('video.value.src'), media + '02.mp4')
+  run(template.match(/class="guide-close"[^>]*@click="([^"]+)"/)[1])
+  assert.deepEqual(calls, [['guide-video', 0], 'pause', ['guide-video', 0], 'back'])
 })
 
 test('首页手册每 4.5 秒往返轮播；离开、拖动或减少动态时停止计时', async () => {
@@ -204,7 +376,7 @@ test('首页手册每 4.5 秒往返轮播；离开、拖动或减少动态时停
   const props = vue.reactive({active:true,reduceMotion:false})
   let pending, unmount
   const sandbox = {
-    ...vue, defineProps: () => props, defineEmits: () => () => {},
+    ...vue, videos, defineProps: () => props, defineEmits: () => () => {},
     setTimeout: (cb, delay) => { assert.equal(delay, 4500); pending=cb; return 1 }, clearTimeout: () => { pending=null },
     onMounted: cb => cb(), onUnmounted: cb => { unmount=cb },
     window: {}, document: {hidden:false, addEventListener() {}, removeEventListener() {}}
@@ -213,31 +385,28 @@ test('首页手册每 4.5 秒往返轮播；离开、拖动或减少动态时停
   const scope=vue.effectScope()
   const run = code => vm.runInContext(code,sandbox)
   scope.run(() => run(source))
-  const slides = Array.from(run('slides'))
+  const slides = Array.from(run('videos'))
   const tap = component.template.content.match(/<button\b[^>]*@click="([^"]+)"/)
   assert.ok(tap)
   const emitTap = new Function('slide', 'emit', tap[1])
   const events = []
   for (const slide of slides) emitTap(slide, (name, chapter) => events.push([name, chapter]))
-  assert.deepEqual(events, [['open', 'apply'], ['open', 'stay'], ['open', 'groups']])
-  assert.equal(new Set(slides.map(slide => slide.title)).size, 3)
-  assert.ok(slides.every(slide => slide.title && slide.action))
-  assert.match(component.template.content, /<swiper-item\b[^>]*v-for="\(slide, index\) in slides"[^>]*>[\s\S]*?<image\b[^>]*:src="slide\.image"[^>]*\/>[\s\S]*?<\/swiper-item>/)
-  assert.equal(slides[0].image, '/pages/camp/static/handbook-covers/seaside-friends.jpg')
-  const fingerprints = slides.map(({ image }) => {
-    assert.match(image, /^\/pages\/camp\/static\/handbook-covers\/.+\.jpg$/)
-    return createHash('sha256').update(fs.readFileSync(path.join(APP, image))).digest('hex')
-  })
-  assert.equal(new Set(fingerprints).size, 3, '三张封面必须是不同的图片内容')
-  for (const index of [1,2,1,0]) {
+  assert.deepEqual(events, [['open', '01'], ['open', '02'], ['open', '03'], ['open', '04']])
+  assert.equal(new Set(slides.map(slide => slide.title)).size, 4)
+  assert.match(component.template.content, /<swiper-item\b[^>]*v-for="\(slide, index\) in videos"[^>]*>[\s\S]*?<image\b[^>]*:src="slide\.image"[^>]*\/>[\s\S]*?<\/swiper-item>/)
+  for (const slide of slides) {
+    assert.equal(slide.image, media + slide.id + '.jpg')
+    assert.equal(slide.src, media + slide.id + '.mp4')
+  }
+  for (const index of [1,2,3,2,1,0]) {
     assert.ok(pending); pending(); await vue.nextTick()
     assert.equal(run('current.value'),index)
   }
   props.active=false; await vue.nextTick(); assert.equal(pending,null)
   props.active=true; props.reduceMotion=true; await vue.nextTick(); assert.equal(pending,null)
   props.reduceMotion=false; run('touching.value=true'); await vue.nextTick(); assert.equal(pending,null)
-  run('changed({detail:{current:2}}); touching.value=false'); await vue.nextTick()
-  pending(); await vue.nextTick(); assert.equal(run('current.value'),1)
+  run('changed({detail:{current:3}}); touching.value=false'); await vue.nextTick()
+  pending(); await vue.nextTick(); assert.equal(run('current.value'),2)
   unmount(); assert.equal(pending,null); scope.stop()
 })
 
@@ -279,26 +448,107 @@ test('分类只认后台运营类型，不按袋鼠店名或安心认证推断�
   h.stop()
 })
 
-test('近期活动：选了城市、露出来的活动一场都不在这个城市时标题写「其他城市的近期活动」；全部城市、本城有活动时照旧「近期活动」', async () => {
+test('近期活动：本市有一场就只展示本市，没有本市活动时点周边入口再看同省；查看更多活动与空态携带对应城市', async () => {
   let acts = [card(1, { city: '大理' }), card(2, { city: '丽江' })]
-  const h = home(() => ({ data: { city: '平潭', activities: acts, stays: [] } }))
+  let list = { scope: 'city', groups: [] }
+  const h = home(() => ({ data: { city: '平潭', activities: acts, stays: [] } }), {
+    apiActivities: async ({ city, scope }) => {
+      assert.equal(city, '平潭')
+      assert.equal(scope, 'home')
+      return { data: list }
+    }
+  })
+  const verifySection = (title, ids, city) => {
+    assert.equal(h.run('activitySection.value.title'), title)
+    assert.deepEqual(Array.from(h.run('activities.value'), item => item.activityId), ids)
+    h.run('openActivities()')
+    assert.equal(h.gone.at(-1), '/pages/community/activity?city=' + encodeURIComponent(city) + '&channel=home')
+  }
   // 全部城市：照旧
   await h.run('loadFeed()'); await flush()
-  assert.equal(h.run('otherCityActs.value'), false)
+  verifySection('近期活动', [1, 2], '全部城市')
+  assert.equal(h.run('activityEmptyAction.value'), '查看全部活动')
   // 选了平潭，后端补的是大理、丽江的
   h.run("experience.cities = ['平潭']")
   await h.run('loadFeed()'); await flush()
-  assert.equal(h.run('otherCityActs.value'), true)
-  // 有一场在平潭：照旧
+  verifySection('近期活动', [], '平潭')
+  assert.equal(h.run('activityEmptyAction.value'), '点击查看周边活动')
+  h.run('activityError.value=true')
+  assert.equal(h.run('activityEmptyAction.value'), '去活动列表看看')
+  list = { scope: 'province', province: '福建省', groups: [{date: '周六', items: [card(3,{city:'福州'})]}] }
+  await h.run('loadFeed()'); await flush()
+  // 省内有活动也不能跳过用户要点的入口。
+  verifySection('近期活动', [], '平潭')
+  assert.equal(h.run('activityEmptyAction.value'), '点击查看周边活动')
+  // 有一场在平潭：外市不再补位
   acts = [card(1, { city: '平潭' }), card(2, { city: '大理' })]
   await h.run('loadFeed()'); await flush()
-  assert.equal(h.run('otherCityActs.value'), false)
-  // 一场都没有：是「近期活动筹备中」条，标题不改
+  verifySection('平潭的近期活动', [1], '平潭')
+  // 本市和同省都没有时，点击周边活动仍带原城市，不能跳到全国。
   acts = []
+  list = { scope: 'city', groups: [] }
   await h.run('loadFeed()'); await flush()
-  assert.equal(h.run('otherCityActs.value'), false)
-  assert.ok(firstScreen(h.template).includes(`<text class="section-head__title k-display">{{ otherCityActs ? '其他城市的近期活动' : '近期活动' }}</text>`))
+  verifySection('近期活动', [], '平潭')
+  assert.ok(firstScreen(h.template).includes(`<text class="section-head__title k-display">{{ activitySection.title }}</text>`))
   h.stop()
+})
+
+test('首页活动补检失败：不能把失败当成没有本市活动，已拿到的本市活动和正确状态仍保留', async t => {
+  let acts = [card(1, { city: '平潭' })]
+  const h = home(() => ({ data: { activities: acts } }), {
+    apiActivities: async () => { throw new Error('活动分组网络故障注入') }
+  })
+  t.after(h.stop)
+  h.run("experience.cities = ['哈尔滨']")
+  await h.run('loadFeed()'); await flush()
+  assert.equal(h.run('activityError.value'), true)
+  assert.equal(h.run('activityLoading.value'), false)
+  assert.equal(h.run('activities.value.length'), 0)
+  h.run('openActivities()')
+  assert.equal(h.gone.at(-1), '/pages/community/activity?city=' + encodeURIComponent('哈尔滨') + '&channel=home')
+  acts = [card(2, { city: '哈尔滨市', phase: 'ongoing', phaseLabel: '进行中', few: true }), card(3, { city: '哈尔滨', phase: 'closed', phaseLabel: '报名截止' })]
+  await h.run('loadFeed()'); await flush()
+  assert.deepEqual(Array.from(h.run('activities.value'), a => a.badge), ['进行中', '报名截止'])
+  assert.equal(h.run('activities.value[0].few'), false)
+})
+
+test('哈尔滨历史活动：独立集合地点只显示一次，查看更多活动仍进入哈尔滨', async t => {
+  const event = card(39, { city: '连云港', place: '哈尔滨', title: '冰雪大世界' })
+  const requests = []
+  const h = home({ activities: [event, card(41, { city: '大庆' })] }, {
+    apiActivities: async ({ city, scope }) => {
+      requests.push([city, scope])
+      return { data: { scope:'city', groups: [{date: '周五', items:[{ ...event, city:'哈尔滨' }]}] } }
+    }
+  })
+  t.after(h.stop)
+  h.run("experience.cities = ['哈尔滨']")
+  await h.run('loadFeed()'); await flush()
+  assert.deepEqual(requests,[['哈尔滨', 'home']])
+  assert.equal(h.run('activitySection.value.title'), '哈尔滨的近期活动')
+  assert.deepEqual(Array.from(h.run('activities.value'), a => a.place), ['哈尔滨'])
+  h.run('openActivities()')
+  assert.equal(h.gone.at(-1), '/pages/community/activity?city=' + encodeURIComponent('哈尔滨') + '&channel=home')
+})
+
+test('切城后旧的活动分组迟到，不能把新推荐改回原来的范围、页码或报错', async t => {
+  let failLate
+  const delayedFailure = new Promise((resolve, reject) => { failLate = reject })
+  const h = home({ activities: [card(4), card(5)] }, { apiActivities: () => delayedFailure })
+  t.after(h.stop)
+  h.run("experience.cities = ['哈尔滨']")
+  await h.run('loadFeed()')
+  assert.equal(h.run('activityLoading.value'), true)
+  h.run('experience.allCities = true')
+  await h.run('loadFeed()')
+  h.run('selectActivityPage(1)')
+  failLate(new Error('上一城市延迟网络故障注入'))
+  await flush()
+  assert.equal(h.run('activityLoading.value'), false)
+  assert.equal(h.run('activityError.value'), false)
+  assert.equal(h.run('activityPage.value'), 1)
+  assert.equal(h.run('activitySection.value.city'), '全部城市')
+  assert.deepEqual(Array.from(h.run('activities.value'), a => a.activityId), [4, 5])
 })
 
 test('首页选了「全部城市」（allCities 开关）：兴趣城市列表还在，首页仍显示全部城市、直接匹配传空串（全国）、入口不带 ?city=', async () => {
@@ -331,15 +581,16 @@ test('找机会的结果 / 理由屏保持可读文字与 16px 圆角白卡', ()
   }
 })
 
-test('近期活动有多场时轮播，一场时保留「全部活动」，无活动时显示筹备提示，加载中和出错时整块隐藏', () => {
+test('近期活动有多场时轮播，一场时保留「查看更多活动」，无活动时显示筹备提示，加载中和出错时整块隐藏', () => {
   const { template } = home({ activities: [], stays: [] })
-  const block = template.slice(template.indexOf('<template v-if="!feedLoading && !feedError">'), template.indexOf('旅居推荐'))
+  const block = template.slice(template.indexOf('<template v-if="!feedLoading && !feedError && !activityLoading">'), template.indexOf('旅居推荐'))
   assert.ok(block.length > 0 && block.includes('近期活动'), '近期活动整块套在「不在加载、没出错」里')
   assert.match(block, /<view v-if="activities\.length" class="activity-list">/)
   assert.match(block, /<swiper\b[^<]*:circular="activities\.length > 1"[^<]*:autoplay="activities\.length > 1 && homeVisible && !reduceMotion && !noticePopup\.show"/)
   assert.match(block, /<view v-if="activities\.length > 1" class="activity-pages">/)
-  assert.match(block, /aria-label="全部活动，看各城市活动"[^>]*@click="go\(R\.activity\)"><text>\{\{ activities\.length === 1 \? '全部活动' : '更多' \}\}/)
-  assert.match(block, /<view v-else class="act-empty"[^>]*@click="go\(R\.activity\)"[\s\S]*近期活动筹备中[\s\S]*订阅城市活动，有新活动提醒你/)
+  assert.match(block, /aria-label="查看更多活动"[^>]*@click="openActivities"><text>查看更多活动<\/text>/)
+  assert.match(block, /<view v-else class="act-empty"[^>]*@click="openActivities"[\s\S]*近期活动筹备中[\s\S]*activityEmptyAction/)
+  assert.doesNotMatch(block, /订阅城市活动/)
   assert.match(block, /:class="item\.free \? 'k-green' : 'k-red'"/, '免费绿、收费用主色')
   assert.match(block, /class="feed-card__badge" :class="\{ 'is-few': item\.few, 'is-full': item\.full \}"/)
 })
@@ -470,7 +721,7 @@ test('首页的品牌和 AI 袋鼠图片都可从本地加载', () => {
   assert.match(src, /publicShare\('\/pages\/home\/index', \{\}, '袋鼠青年旅行/)
   assert.ok(used.length > 0)
   for (const p of used) assert.ok(fs.existsSync(path.join(APP, p)), p)
-  for (const p of ['/static/user-icons/travel-roo.svg', '/static/user-icons/mine-ai.png']) assert.ok(used.includes(p), p)
+  for (const p of ['/static/user-icons/travel-roo-color.svg', '/static/user-icons/mine-ai.png']) assert.ok(used.includes(p), p)
   assert.ok(!used.some(p => p.endsWith('.webp')), '小程序本地图片不支持 WebP')
 })
 
@@ -557,7 +808,7 @@ function cityPage(stubs = {}) {
     saveAllCities: (on) => { sandbox.experience.allCities = !!on },
     back: () => backs.push('back'),
     ensureSession: async () => {}, apiCityOverview: async () => ({ data: { siblings: [] } }), apiCities: async () => ({ data: { hot: ['大理'], groups: [] } }),
-    cityEntries: () => [], businessCityName: (entries, name) => name, filterCities: () => [], groupCities: () => [], confirmedLocation: () => false,
+    cityEntries: () => [], buildSwitchDirectory, filterCities: () => [], groupCities: () => [], confirmedLocation: () => false,
     uni: { getStorageSync: (k) => storage[k], setStorageSync: (k, v) => { storage[k] = v }, removeStorageSync: (k) => { delete storage[k] }, getLocation() {} },
     R: { home: '/pages/home/index', community: '/pages/community/index', staysList: '/pages/stays/list', jobsList: '/pages/jobs/list', activity: '/pages/community/activity' }
   }, stubs)
@@ -614,9 +865,12 @@ test('切换城市屏标出当前城市：首页是全部城市时那一行打�
   assert.deepEqual([...d.run('recentShown.value')], ['大理'])
   const s2 = d.template.slice(d.template.indexOf('<template v-else-if="s === 2">'), d.template.indexOf('<template v-else>'))
   // 2026-11-18 第三轮精修（纯样式数字）：勾从「凸出胶囊外的 10 号白勾棕圆」收进胶囊里，字后面一个 12 号暖棕勾（全站图标不再传 :stroke）
-  const mark = '<view v-if="name === city" class="city-chip__on"><k-icon name="check" :size="12" color="red" /></view>'
-  assert.ok(s2.includes(`<view v-for="name in recentShown" :key="name" class="city-chip" :class="{ on: name === city }" @click="choose(name)"><text>{{ name }}</text>${mark}</view>`))
-  assert.ok(s2.includes(`<view v-for="name in hotCities" :key="name" class="city-chip" :class="{ on: name === city }" @click="choose(name)"><text>{{ name }}</text>${mark}</view>`))
+  const mark = '<view v-if="name === selectedName" class="city-chip__on"><k-icon name="check" :size="12" color="red" /></view>'
+  assert.equal(d.run('selectedName.value'), '大理')
+  assert.ok(s2.includes(`<view v-for="name in recentShown" :key="name" class="city-chip" :class="{ on: name === selectedName }" @click="choose(name)"><text>{{ name }}</text>${mark}</view>`))
+  assert.doesNotMatch(s2, /hotCities|热门城市|区县/)
+  assert.match(s2, /<template v-if="!searching">[\s\S]*当前定位[\s\S]*最近访问[\s\S]*按字母查找[\s\S]*<\/template>[\s\S]*@click="choose\(item.name\)"><text>{{ item.fullName }}/)
+  assert.match(s2, /v-if="!searching" class="alphabet"/)
   const css = readSfc('pages/home/city.vue').styles.map(s => s.content).join('\n')
   assert.match(css, /\.city-chip\.on \{[^}]*border-color: var\(--k-red-soft\);/)
   // A–Z 索引固定在右边（宽 24px）：内容右边留 30px。

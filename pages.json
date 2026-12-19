@@ -3,7 +3,7 @@
     {
       "path": "pages/home/index",
       "style": {
-        "componentPlaceholder": { "handbook-carousel": "view" },
+        "componentPlaceholder": { "handbook-carousel": "view", "pet-peek": "view", "entry-reminder": "view" },
         "navigationStyle": "custom",
         "enableShareAppMessage": true,
         "enableShareTimeline": true
@@ -251,6 +251,7 @@
     {
       "root": "pages/jobs",
       "pages": [
+        { "path": "assisted", "style": {"navigationStyle":"custom"} },
         {
           "path": "list",
           "style": {
@@ -336,6 +337,12 @@
           "style": {
             "navigationStyle": "custom"
           }
+        },
+        {
+          "path": "complaint",
+          "style": {
+            "navigationStyle": "custom"
+          }
         }
       ]
     },
@@ -359,6 +366,10 @@
           }
         },
         {
+          "path": "booking-chat",
+          "style": { "navigationStyle": "custom" }
+        },
+        {
           "path": "past-activities",
           "style": {
             "navigationStyle": "custom",
@@ -379,6 +390,12 @@
         },
         {
           "path": "order",
+          "style": {
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "city-guide",
           "style": {
             "navigationStyle": "custom"
           }
@@ -412,6 +429,7 @@
     {
       "root": "pages/community",
       "pages": [
+        { "path": "weekend", "style": { "navigationStyle": "custom" } },
         {
           "path": "consent",
           "style": {
@@ -601,6 +619,12 @@
           "style": {
             "navigationStyle": "custom"
           }
+        },
+        {
+          "path": "support-rate",
+          "style": {
+            "navigationStyle": "custom"
+          }
         }
       ]
     },
@@ -621,6 +645,34 @@
         },
         {
           "path": "platform-tasks",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "store-interview",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "complaints",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "store-care",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "store-onboard",
           "style": {
             "navigationStyle": "custom",
             "enablePullDownRefresh": true
@@ -813,6 +865,115 @@
       ]
     },
     {
+      "root": "pages/host",
+      "pages": [
+        {
+          "path": "store-changes",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "index",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "score",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "content",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "weekly",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "growth",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "income",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "landing",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "guide",
+          "style": {
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "appeal",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "region",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "inspect",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "rule",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "rplan",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "cityplan",
+          "style": {
+            "navigationStyle": "custom",
+            "enablePullDownRefresh": true
+          }
+        }
+      ]
+    },
+    {
       "root": "pages/manage",
       "pages": [
         {
@@ -856,6 +1017,9 @@
     {
       "root": "pages/notice",
       "pages": [
+        { "path": "care-chat", "style": { "navigationStyle": "custom", "disableScroll": true } },
+        { "path": "feedback", "style": { "navigationStyle": "custom" } },
+        { "path": "care-desk", "style": { "navigationStyle": "custom" } },
         {
           "path": "index",
           "style": {

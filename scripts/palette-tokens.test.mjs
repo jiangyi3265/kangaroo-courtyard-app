@@ -93,7 +93,7 @@ test('提醒类（未读、报错、名额紧张、危险操作）用 --k-alert�
   assert.match(read('components/k-field/k-field.vue'), /\.k-field__error \{ font-size: 12px; color: var\(--k-alert\); \}/)
   assert.match(read('pages/messages/index.vue'), /\.dot\{width:8px;height:8px;border-radius:50%;background:var\(--k-alert\)\}/, '消息未读红点')
   assert.match(read('pages/community/activity.vue'), /\.quota\.few \{ color: var\(--k-alert\);/, '名额紧张')
-  assert.match(read('pages/jobs/progress.vue'), /content: '撤回后需重新提交报名，确定撤回吗？', confirmColor: '#C04437'/, '撤回报名的确认键用提醒红')
+  assert.match(read('pages/jobs/progress.vue'), /title: '撤回报名', content: [^{}]*?, confirmColor: '#C04437'/, '撤回报名的确认键用提醒红')
   assert.equal(token('alert'), '#C04437')
 })
 
@@ -242,7 +242,7 @@ test('复验二：危险操作（退出群聊、举报该群、撤回报名）�
   assert.match(chat, /\.detail-body>\.k-button\.danger\{color:var\(--k-alert\);/)
   assert.match(chat, /\.report-group\{[^}]*color:var\(--k-alert\)/)
   const progress = read('pages/jobs/progress.vue')
-  assert.match(progress, /<view class="k-flex1 danger"><k-button type="outline" block :disabled="blank \|\| !canWithdraw" @click="withdraw">撤回报名<\/k-button><\/view>/)
+  assert.match(progress, /<view class="k-flex1 danger"><k-button type="outline" block :disabled="blank \|\| !canWithdraw \|\| multiBusy" @click="withdraw">撤回报名<\/k-button><\/view>/)
   assert.match(progress, /<view v-if="!isOnline" class="withdraw danger"><k-button type="outline"/)
   assert.ok(!/<k-button block :disabled="blank \|\| !canWithdraw" @click="withdraw">/.test(progress), '撤回报名不用实心主色按钮')
   assert.match(progress, /\.danger :deep\(\.k-button\) \{ color: var\(--k-alert\);/)

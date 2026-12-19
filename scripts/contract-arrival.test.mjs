@@ -49,7 +49,7 @@ function load(stubs = () => ({}), platform = 'MP-WEIXIN') {
   for (const n of ast.program.body.filter(n => n.type === 'ImportDeclaration')) for (const s of n.specifiers) sandbox[s.local.name] = () => new Promise(() => {})
   const calls = { toast: [], alert: [], contract: 0, sign: [], save: [] }
   Object.assign(sandbox, {
-    readingClock, AGREEMENT_READ_SECONDS, experience: vue.reactive({account:{id:7}}),
+    readingClock, AGREEMENT_READ_SECONDS, experience: vue.reactive({account:{id:7}}), recruitmentEnabled: vue.ref(true),
     ref: vue.ref, computed: vue.computed, watch: vue.watch, onBeforeUnmount() {}, useScreen: () => vue.ref(1), R: {}, flowStepOf,
     errText: (e, dft) => (e && e.message) || dft, todayCn: () => '2026-10-15', shiftDate: (d) => d, releaseArrivalImages() {},
     toast: (m) => { calls.toast.push(m) },
@@ -74,6 +74,19 @@ test('当地活动使用岗位地区，正确编码；没有地区时不跳到�
   assert.equal(destinations.length, 0)
   assert.match(h.calls.toast.pop(), /岗位地区暂未填写/)
   h.stop()
+})
+
+test('招聘关闭时切换账号，清理旧合同并返回我的行程', (t) => {
+  const routes = [], shows = []
+  const h = load(() => ({
+    recruitmentEnabled: vue.ref(false), onShow: fn => shows.push(fn),
+    R: {orders: '/pages/profile/orders'}, replace: url => routes.push(url)
+  }))
+  t.after(h.stop)
+  h.run('appId.value=81; experience.account={id:8}')
+  shows.forEach(show => show())
+  assert.equal(h.run('appId.value'), 0)
+  assert.deepEqual(routes, ['/pages/profile/orders'])
 })
 
 test('选图、上传、合同回包分别延迟时，不会将旧报名票据或签名带入当前报名与账号', async (t) => {
@@ -272,6 +285,113 @@ test('所有交通方式都需凭证，旧行程无图时须补一张才能再�
   await h.run('saveArrival()')
   assert.deepEqual(h.calls.save[0].tickets,['proof'])
 })
+test('从聊天返回保险页自动刷新，马上查看只请求一次，之后再点击也能同步最新保单', async t => {
+  const shows = [], hides = [], replies = []
+  const h = load(() => ({
+    onShow: fn => shows.push(fn), onHide: fn => hides.push(fn),
+    apiContract: id => new Promise(resolve => replies.push(policyNo => resolve({ data: {
+      status:'contract_signed', sign: {}, terms: [], arrival: {},
+      insurance:{ statusLabel:'生效中', policyIssued:true, policyNo }
+    } })))
+  }))
+  t.after(h.stop)
+  h.run('appId.value=19; s.value=4; landing=4; contractVisible.value=true')
+  hides.forEach(fn => fn())
+  shows.forEach(fn => fn())
+  h.run('refreshPolicy(true); refreshPolicy(true)')
+  assert.equal(replies.length, 1)
+  replies[0]('POL-A')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.run('insTitle.value'), '生效中')
+  assert.equal(h.run('policy.value[0].value'), 'POL-A')
+  assert.equal(h.calls.alert.length, 1)
+  assert.match(h.calls.alert[0][1], /POL-A/)
+  const open = h.run('refreshPolicy(true)')
+  replies[1]('POL-B')
+  await open
+  assert.equal(h.run('policy.value[0].value'), 'POL-B')
+  assert.match(h.calls.alert[1][1], /POL-B/)
+})
+
+test('查看保障失败不展示旧保单，离开再返回和切换报名时忽略迟到的响应', async t => {
+  const pending = []
+  const h = load(() => ({ apiContract: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) }))
+  t.after(h.stop)
+  h.run("appId.value=19; s.value=4; contractVisible.value=true; c.value.insurance={ policyNo:'OLD' }")
+  const failed = h.run('refreshPolicy(true)')
+  pending[0].reject(new Error('网络超时'))
+  await failed
+  assert.equal(h.run('policyState.value'), 'error')
+  assert.equal(h.run('ins.value'), null)
+  assert.deepEqual(h.calls.alert, [])
+  const stale = h.run('refreshPolicy(true)')
+  h.run('contractVisible.value=false; contractVisible.value=true')
+  const fresh = h.run('refreshPolicy(true)')
+  const reply = policyNo => ({ data:{ status:'onboarded', terms:[], arrival:{}, insurance:{policyNo} } })
+  pending[2].resolve(reply('NEW'))
+  await fresh
+  pending[1].resolve(reply('STALE'))
+  await stale
+  assert.equal(h.run('ins.value.policyNo'), 'NEW')
+  const switched = h.run('refreshPolicy(true)')
+  h.run('appId.value=20')
+  pending[3].resolve(reply('PREVIOUS'))
+  await switched
+  assert.equal(h.run('ins.value'), null)
+  assert.equal(h.calls.alert.length, 1)
+})
+
+test('保险页刷新时立即点下一步，复用请求，核对后展示已确认到店', async t => {
+  const pending = []
+  const h = load(() => ({ apiContract: () => new Promise(resolve => pending.push(resolve)) }))
+  t.after(h.stop)
+  h.run("appId.value=33; s.value=4; contractVisible.value=true; c.value={sign:{},status:'contract_signed'}")
+  const refresh = h.run('refreshPolicy()')
+  h.run('openArrival(); openArrival()')
+  assert.equal(pending.length, 1)
+  assert.equal(h.run('s.value'), 4)
+  pending[0]({data:{status:'onboarded',sign:{},arrival:{},onboardTime:'2026-12-15 12:00:00'}})
+  await refresh
+  assert.equal(h.run('s.value'), 5)
+  assert.equal(h.run('arrived.value'), true)
+  assert.equal(h.run('confirmedArrivalTime.value'), '2026-12-15 12:00:00')
+  assert.deepEqual(h.calls.alert, [])
+})
+
+test('到店核对失败不显示过期状态，重试发现已终止时显示结束页，不再引导签署', async t => {
+  let attempt = 0
+  const h = load(() => ({ apiContract: async () => {
+    if (++attempt === 1) throw new Error('断网')
+    return {data:{status:'terminated',sign:{},arrival:{}}}
+  } }))
+  t.after(h.stop)
+  h.run("appId.value=34; s.value=4; contractVisible.value=true; c.value={sign:{},status:'contract_signed'}")
+  const refresh = h.run('refreshPolicy()')
+  h.run('openArrival()')
+  await refresh
+  assert.equal(h.run('s.value'), 4)
+  await h.run('openArrival()')
+  assert.equal(h.run('s.value'), 5)
+  assert.equal(h.run('arrivalEnded.value'), true)
+  assert.equal(h.run('arrived.value'), false)
+  assert.deepEqual(h.calls.toast, ['断网'])
+  assert.match(read(FILE), /本次报名已终止/)
+})
+
+test('从到店确认页返回保险页，迟到的到店状态不能覆盖最新保障', async t => {
+  const pending = []
+  const h = load(() => ({ apiContract: () => new Promise(resolve => pending.push(resolve)) }))
+  t.after(h.stop)
+  h.run('appId.value=19; s.value=5; contractVisible.value=true; landing=4')
+  const arrival = h.run('refreshArrival()')
+  h.run('onBack()')
+  assert.equal(pending.length, 2)
+  pending[1]({ data:{ status:'onboarded', terms:[], arrival:{}, insurance:{policyNo:'NEW'} } })
+  pending[0]({ data:{ status:'contract_signed', terms:[], arrival:{}, insurance:null } })
+  await arrival
+  assert.equal(h.run('ins.value.policyNo'), 'NEW')
+})
+
 test('没有投保记录时，保障详情如实说明，不再劝人自行购买', async (t) => {
   const h = load()
   t.after(h.stop)

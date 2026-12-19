@@ -11,6 +11,9 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as ui from '../pages/stays/stays-ui.js'
+import { periodDisplay, roomPriceUnit } from '../pages/stays/period-price.js'
+import { stayAiSummary } from '../pages/stays/stays-ai-summary.js'
+import { roomVideo } from '../pages/stays/stays-media.js'
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(path.join(APP, 'package.json'))
@@ -68,7 +71,26 @@ test('房源详情：全宽房型卡带自己的评分、规格一行；评价�
   const d = sfc('pages/stays/detail.vue')
   const t = noComments(d.template.content)
   const js = d.scriptSetup.content
-  assert.match(js, /line: roomSpec\(r\), rate: roomRate\(r\)/)
+  // 运行详情页本身的房型映射，避免规格和评分之间新增计价单位等属性引发误报。
+  const declarations = compiler.babelParse(js, { sourceType: 'module' }).program.body
+    .filter(n => n.type === 'VariableDeclaration' && n.declarations.some(v => ['priceUnitFor', 'roomList'].includes(v.id.name)))
+    .map(n => js.slice(n.start, n.end)).join('\n')
+  const rows = [
+    { roomTypeId: 1, capacity: 2, features: ['空调'], unitLabel: '间', rating: 4.67, reviewCount: 3 },
+    { roomTypeId: 2, capacity: 4, features: ['书桌'], unitLabel: '床位', reviewCount: 0 }
+  ]
+  const env = {
+    computed: fn => fn(), roomRows: { value: rows }, d: { value: { rating: 5, reviewCount: 50 } },
+    reservation: { value: false }, roomsLoaded: { value: true }, state: { guests: 2 },
+    roomSpec: ui.roomSpec, roomRate: ui.roomRate, fewLeft: ui.fewLeft, periodDisplay, roomPriceUnit, stayAiSummary, roomVideo
+  }
+  const cards = new Function(...Object.keys(env), declarations + ';return roomList')(...Object.values(env))
+  assert.deepEqual(cards.map(r => [r.line, r.priceUnit, r.rate]), [
+    ['2人｜空调', '整间价', { score: '4.7', count: 3 }],
+    ['4人｜书桌', '2个床位合计', null]
+  ])
+  assert.match(t, /<text v-if="r\.line" class="rt__line">\{\{ r\.line \}\}<\/text>/)
+  assert.match(t, /<text v-if="r\.priceUnit" class="rt__basis">\{\{ r\.priceUnit \}\}<\/text>/)
   assert.match(t, /<view v-if="r\.ai\.ready \|\| r\.rate" class="rt__rate">/)
   assert.match(js, /ai: stayAiSummary\(r\.ai\)/, 'AI分绑定本房型，不能用小院总分填充')
   assert.match(css(d), /\.rt__pic \{ padding-bottom: 42%; \}/, '按参考图调整房型封面比例')

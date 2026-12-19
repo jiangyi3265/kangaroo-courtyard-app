@@ -4,7 +4,10 @@ import { scenicSuggest } from './job-filters.js'
 // Both search entrances use the same city/county/alias mapping. A district or
 // scenic area selects its business city, never an unsupported free-text filter.
 export function citySuggestions(directory, jobCities, keyword, limit = 40) {
-  const query = String(keyword || '').trim().toLowerCase().replace(/\s+/g, '')
+  const text = String(keyword || '').trim().toLowerCase().replace(/\s+/g, '')
+  // 只给城市联想提取地名，提交搜索时仍保留整句和手选条件。
+  const destination = /^(?:我?想要?|打算|准备)?(?:去|到|在)([\u4e00-\u9fff]{2,12}?)(?:做|当|找)?(?:义工|志愿者|换工换宿|换工|换宿|兼职|全职)[呀啊吗？?！!。]*$/.exec(text)
+  const query = destination?.[1] || text
   if (!query) return []
   const counts = new Map((jobCities || []).map(c => [c.name, c.count]))
   const seen = new Set(), rows = []

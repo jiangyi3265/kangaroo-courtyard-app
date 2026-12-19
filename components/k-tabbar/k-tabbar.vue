@@ -1,15 +1,15 @@
 <template>
-  <view class="k-tabbar" :class="{ 'k-tabbar--user': userArt, 'k-tabbar--travel': theme === 'travel', 'k-tabbar--journal': theme === 'journal' }">
+  <view class="k-tabbar" :class="{ 'k-tabbar--user': userArt, 'k-tabbar--staff': mode === 'staff', 'k-tabbar--travel': theme === 'travel', 'k-tabbar--journal': theme === 'journal' }">
     <view class="k-tabbar__row">
       <view v-for="item in items" :key="item.key" class="k-tabbar__item" :class="{ active: on === item.key, publish: item.key === 'publish' }" hover-class="k-press" @click="open(item)">
         <view v-if="item.key === 'publish'" class="k-tabbar__publish">
-          <image v-if="userArt" class="k-tabbar__publish-icon" src="/static/user-icons/nav-publish.png" mode="aspectFit" aria-hidden="true" />
+          <image v-if="userArt || mode === 'staff'" class="k-tabbar__publish-icon" src="/static/user-icons/nav-publish.png" mode="aspectFit" aria-hidden="true" />
           <image v-else class="k-tabbar__publish-icon" src="/static/tabbar/c-publish.png" mode="aspectFit" aria-hidden="true" />
           <text>发布</text>
         </view>
         <view v-else class="k-tabbar__icon">
           <image v-if="brandIcons[item.key]" class="k-tabbar__brand-icon" :class="{ 'k-tabbar__brand-icon--active': on === item.key }" :src="brandIcons[item.key]" mode="aspectFit" />
-          <k-icon v-else :legacy="mode === 'staff'" :name="item.icon" :size="22" :color="theme === 'travel' ? (on === item.key ? '#0088E8' : '#172642') : (on === item.key ? 'red' : 'muted')" :stroke="on === item.key ? 2 : 1.6" />
+          <k-icon v-else :illustrated="mode === 'staff'" :name="item.icon" :size="22" :color="theme === 'travel' ? (on === item.key ? '#0088E8' : '#172642') : (on === item.key ? 'red' : 'muted')" :stroke="on === item.key ? 2 : 1.6" />
           <text v-if="item.badge" class="k-tabbar__badge">{{ item.badge > 99 ? '99+' : item.badge }}</text>
         </view>
         <text v-if="item.key !== 'publish'" class="k-tabbar__label">{{ item.label }}</text>
@@ -24,7 +24,7 @@
 import { askOnVisit } from '@/common/visit-subscriptions.js'
 import { useUserIcons } from '@/common/user-icons/scope.js'
 import { computed } from 'vue'
-import { communityEnabled } from '@/common/features.js'
+import { communityEnabled, recruitmentEnabled } from '@/common/features.js'
 import { unreadCount, onlineStaff, merchantService, threeTabStaff, currentStaffStore } from '@/common/experience.js'
 
 defineOptions({ options: { virtualHost: true, styleIsolation: 'apply-shared' } })
@@ -50,7 +50,9 @@ const staffBrandIcons = {
   messages: '/static/tabbar/c-messages.png',
   profile: '/static/tabbar/c-profile.png'
 }
-const brandIcons = computed(() => userArt.value ? userBrandIcons : staffBrandIcons)
+const brandIcons = computed(() => props.mode === 'staff'
+  ? { work: userBrandIcons.home, messages: userBrandIcons.messages, profile: userBrandIcons.profile }
+  : userArt.value ? userBrandIcons : staffBrandIcons)
 const userItems = computed(() => [
   { key: 'home', label: '首页', icon: 'house', url: '/pages/home/index' },
   ...(communityEnabled.value ? [
@@ -63,7 +65,7 @@ const userItems = computed(() => [
 const staffItems = computed(() => [
   { key: 'work', label: threeTabStaff.value ? '首页' : '工作台', icon: 'house', url: '/pages/staff/index' },
   ...(threeTabStaff.value ? [] : [{ key: 'business', label: onlineStaff.value ? '报名' : '业务', icon: 'briefcase-business', url: onlineStaff.value ? '/pages/staff/applications?jobType=online' : '/pages/staff/business' }]),
-  ...(threeTabStaff.value || merchantService.value ? [] : [{ key: 'publish', label: '发布', icon: 'plus', url: onlineStaff.value ? '/pages/staff/online-jobs?s=1' : '/pages/staff/jobs?s=2&kind=volunteer' }]),
+  ...(!recruitmentEnabled.value || threeTabStaff.value || merchantService.value || currentStaffStore.value?.roleCode === 'manager' ? [] : [{ key: 'publish', label: '发布', icon: 'plus', url: onlineStaff.value ? '/pages/staff/online-jobs?s=1' : '/pages/staff/jobs?s=2&kind=volunteer' }]),
   { key: 'messages', label: '消息', icon: 'message-circle', url: '/pages/messages/index', badge: unreadCount.value },
   { key: 'profile', label: '我的', icon: 'user-round', url: '/pages/profile/index' }
 ])
@@ -74,6 +76,7 @@ const open = (item) => {
   if (props.mode === 'staff' && item.key === 'publish' && !currentStaffStore.value?.storeId) {
     return uni.showToast({ title: '城市筹备中，开通门店后可发布', icon: 'none' })
   }
+  if (props.mode === 'staff' && item.key === 'publish' && !staffItems.value.some(entry => entry.key === 'publish' && entry.url === item.url)) return
   askOnVisit()
   const current = getCurrentPages().pop()
   if (item.key === 'publish') return `/${current?.route}` === item.url ? undefined : uni.navigateTo({ url: item.url })

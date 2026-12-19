@@ -24,6 +24,12 @@ importers:
         specifier: 3.4.21
         version: 3.4.21
     devDependencies:
+      '@babel/core':
+        specifier: 7.29.7
+        version: 7.29.7
+      '@babel/plugin-transform-block-scoping':
+        specifier: 7.29.7
+        version: 7.29.7(@babel/core@7.29.7)
       '@dcloudio/types':
         specifier: 3.4.31
         version: 3.4.31

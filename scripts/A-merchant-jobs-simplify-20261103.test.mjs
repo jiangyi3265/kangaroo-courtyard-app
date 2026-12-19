@@ -143,8 +143,9 @@ test('M1 商家列表：四个指标、批量管理、匹配率 / 分享访问�
   assert.match(h.template, /<view v-if="merchantStaff" class="job-acts" @click\.stop>/)
   // 原来点卡片弹 5–6 项菜单（1 点卡片 → 2 选菜单 → 3 操作）；现在一步：按钮就在卡片上
   const acts = (i) => plain(h.run('merchantActs(jobList.value[' + i + '])'))
-  assert.deepEqual(acts(0), ['分享', '暂停'])
-  assert.deepEqual(acts(1), ['分享', '恢复'])
+  assert.deepEqual(acts(0), ['分享', '申请修改', '暂停'])
+  assert.deepEqual(acts(1), ['分享', '申请修改', '恢复'])
+  assert.equal(h.run("merchantActs({rawStatus:'published',jobType:'online'}).includes('申请修改')"),false)
   assert.deepEqual(acts(2), [])
   assert.deepEqual(acts(3), [])
   assert.equal(h.run('MERCHANT_DRAFT_TIP'), '袋鼠工作人员正在完善，上架后通知你')
@@ -195,13 +196,12 @@ test('M1 商家分享页：只留链接 + 海报，不取追踪表、不显示�
   assert.ok(share.indexOf('岗位链接') < share.indexOf('<template v-if="!merchantStaff">'), '链接和海报在商家也看得到的那段里')
 })
 
-test('M1 员工端不变：点卡片还是弹菜单，有「调整名额 / 紧急招募」；四个指标、批量管理、补条件提示都在；状态字不换', async (t) => {
+test('M1 员工端点卡片弹菜单，调整名额与置顶分开，近期数据与修改帖子独立，保留岗位状态与指标', async (t) => {
   const h = jobsHarness({ merchant: false })
   t.after(h.stop)
   await h.load()
   await h.run('jobActions(jobList.value[0])')
-  assert.ok(h.log.sheets.at(-1).includes('调整名额 / 紧急招募'), JSON.stringify(h.log.sheets.at(-1)))
-  assert.ok(h.log.sheets.at(-1).includes('分享与追踪'))
+  assert.deepEqual(plain(h.log.sheets.at(-1)), ['近期数据','暂停招聘','修改帖子','调整名额','置顶店铺优先招募','查看岗位详情'])
   await h.run('cardTap(jobList.value[0])')
   assert.equal(h.log.sheets.length, 2, '员工点卡片走 jobActions')
   assert.equal(h.run('missingCount.value'), 3)

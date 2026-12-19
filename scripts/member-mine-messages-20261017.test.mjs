@@ -249,9 +249,13 @@ test('消息页：未读暖色卡片与已读区分，保留未读标识、全�
   assert.match(theme, /\.row \{[^}]*background:\s*var\(--k-paper\);/)
   assert.match(theme, /\.row__desc \{[^}]*font-size:\s*13px;/)
   assert.match(mtpl, /@click="readAll">全部已读/)
-  assert.match(mtpl, /@click="openMessage\(m\)"/)
+  assert.match(mtpl, /@click="managing && experience\.mode !== 'staff' \? toggle\(m\.id\) : openMessage\(m\)"/)
+  assert.match(mtpl, /@longpress.stop="!managing && removeMessage\(m\)"/)
+  assert.match(msg.scriptSetup.content, /onReachBottom\(\(\) => load\(true\)\)/)
   assert.match(mtpl, /@click="openEntry\(e\)"/)
-  assert.match(mtpl, /@click="aiOpen = true"/)
+  // 紧急联系按接待身份分流。平台客服在本页打开，城市鼠仍进入对应报名会话。
+  assert.match(mtpl, /@click="item\.contactRole === 'service' \? aiOpen = true : go\(R\.chat\+/)
+  assert.match(mtpl, /<k-ai-sheet :show="aiOpen"[^>]*@close="aiOpen = false"/)
   assert.doesNotMatch(mtpl, /<image/)
 })
 

@@ -158,6 +158,10 @@ function cityWork(hubData, { summaryThrows } = {}) {
   const calls = []
   const h = runSetup('pages/staff/components/k-city-work.vue', {
     ...v,
+    defineProps: schema => {
+      assert.equal(schema.activeTab.default, 'work')
+      return { activeTab: schema.activeTab.default }
+    },
     get: async (url, params) => {
       calls.push(url)
       if (url === v.CITY_FINANCE_API + '/summary') {
@@ -184,8 +188,19 @@ test('工作台·切换前：保险退费入口可见，活动财务入口仍按
   assert.equal(plain(h.run('unassigned.value')), 2)
   assert.deepEqual(plain(h.run('overviewTiles.value.map(t => t.value)')), [1, 2, 3])
   // 保险退费已有独立的角色授权，活动财务未开放时也可以进入保险队列。
-  assert.match(h.template.slice(0,h.template.indexOf('<template v-if="switched">')), /insurance-account\?tab=refunds/)
-  assert.match(h.template, /<template v-if="switched">[\s\S]*本城数字[\s\S]*活动退款审批[\s\S]*取消收费活动[\s\S]*我的钱包[\s\S]*荣誉与关怀[\s\S]*<\/template>\s*<view class="req-heading"><text>今日换工概况/)
+  const separator = h.template.indexOf('<template v-if="activeTab === \'business\' || !cityLeadFull">')
+  assert.ok(separator > 0)
+  const desk = h.template.slice(0,separator)
+  const business = h.template.slice(separator)
+  assert.match(desk, /activeTab === 'work'[\s\S]*今日换工概况[\s\S]*<template v-if="switched">[\s\S]*本市数据[\s\S]*summaryTiles/)
+  assert.doesNotMatch(desk, /insurance-account\?tab=refunds|活动退款审批|取消收费活动|我的钱包|荣誉与关怀/)
+  const guarded = business.indexOf('<template v-if="switched">')
+  assert.ok(guarded > 0)
+  assert.match(business.slice(0,guarded), /insurance-account\?tab=refunds/)
+  assert.doesNotMatch(business.slice(0,guarded), /活动退款审批|取消收费活动|我的钱包|荣誉与关怀/)
+  const finance = business.slice(guarded).split('</template>')[0]
+  assert.match(finance, /openFinance\('refunds'\)[\s\S]*活动退款审批[\s\S]*openFinance\('activities'\)[\s\S]*取消收费活动[\s\S]*go\(R\.wallet\)[\s\S]*我的钱包[\s\S]*go\(R\.honor\)[\s\S]*荣誉与关怀/)
+  assert.doesNotMatch(business, /今日换工概况|本市数据/)
   assert.doesNotMatch(h.template, /这里只能查看/)
 })
 
@@ -427,7 +442,8 @@ test('日报发送：切换后旅居账没有城市负责人也能点（服务�
   t.after(legacy.stop)
   await legacy.run('sendReport()')
   assert.equal(legacy.log.sent, 0)
-  assert.deepEqual(legacy.log.toasts, ['本店还没有换工主理人账号'])
+  assert.deepEqual(legacy.log.toasts, ['本店还没有城市鼠账号'])
+  assert.doesNotMatch(src('pages/manage/daily.vue'), /本店还没有换工主理人账号/)
 
   const recruit = dailySend({ managers: [], recipientKind: 'none', recipientEmpty: '本城还没有城市负责人，本店也没有其他换工主理人，暂时没有人可以发送' })
   t.after(recruit.stop)
@@ -446,15 +462,17 @@ test('文字：不再把钱的事点名给主理人；「主理人或管家」�
     const shown = src(rel).split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n')
     assert.doesNotMatch(shown, /主理人或管家|主理人或店长/, rel)
   }
-  assert.match(src('pages/manage/tasks.vue'), /仅换工主理人或小院主理人可以发布任务/)
+  assert.match(src('pages/manage/tasks.vue'), /仅城市鼠或小院主理人可以发布任务/)
+  assert.doesNotMatch(src('pages/manage/tasks.vue'), /仅换工主理人或小院主理人可以发布任务/)
   // 面向用户的「联系主理人」和房源「主理人」不动
   assert.match(src('pages/manage/tasks.vue'), /请直接联系这家门店的主理人或管家沟通/)
   assert.match(src('pages/staff/rooms.vue'), /<text class="fc-row__k">主理人<\/text>/)
 })
 
 test('钱包：标题不写死「主理人」，小标签写账号实际的角色名；荣誉页城市负责人不放去经营页的按钮', async (t) => {
+  const currentStaffStore = vue.ref({ active: true, roleCode: 'city_lead', roleName: '城市负责人' })
   const w = runSetup('pages/manage/wallet.vue', {
-    useScreen: () => vue.ref(1), ensureSession: async () => {}, R: {}, go() {},
+    currentStaffStore, useScreen: () => vue.ref(1), ensureSession: async () => {}, R: {}, go() {},
     experience: { account: { staffGrants: [{ active: true, roleCode: 'city_lead', roleName: '城市负责人' }, { active: true, roleCode: 'manager', roleName: '换工主理人' }, { active: false, roleCode: 'keeper', roleName: '小院主理人' }] } }
   })
   t.after(w.stop)
@@ -462,6 +480,10 @@ test('钱包：标题不写死「主理人」，小标签写账号实际的角�
   assert.equal(plain(w.run('ownerRole.value')), '')
   w.run('(x) => { w.value = x }')({ isManager: true })
   assert.equal(plain(w.run('ownerRole.value')), '城市负责人')
+  currentStaffStore.value = { active: true, roleCode: 'manager', roleName: '城市鼠' }
+  assert.equal(plain(w.run('ownerRole.value')), '城市鼠')
+  currentStaffStore.value = { active: true, roleCode: 'city_lead', roleName: '大区经理' }
+  assert.equal(plain(w.run('ownerRole.value')), '大区经理')
   const honor = src('pages/manage/honor.vue')
   for (const m of ['@click="openTrend"', '@click="openReviews"', '@click="openActivities"', '@click="openAdvice"']) {
     assert.ok(new RegExp('v-if="!cityLead"[^>]*' + m).test(honor), m)

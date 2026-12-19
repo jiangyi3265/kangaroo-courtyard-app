@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page ae-page">
+  <view class="k-page staff-surface ae-page">
     <k-topbar title="导出到店名单" back />
     <view class="k-body k-pad-bottom ae-body">
       <text class="ae-lead">选好时间就能导出：姓名、身份证号、手机号、去哪家、开始和结束时间，订票、买保险直接用。</text>

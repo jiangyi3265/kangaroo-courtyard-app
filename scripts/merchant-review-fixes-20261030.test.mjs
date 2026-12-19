@@ -94,11 +94,12 @@ test('门店没有地址时工作地点必填，提示里不再写「默认：�
   assert.match(jobs, /storeAddress\.value \? '默认：门店地址 ' \+ storeAddress\.value : '请选择或填写工作地点'/)
 })
 
-test('成为商家：申请页直接调用微信手机号授权，不再跳到绑定页或要求再输入号码', () => {
+test('成为商家：申请页单独手填门店联系电话，不触发微信手机号授权或账号换绑', () => {
   const page = src('pages/profile/merchant.vue')
-  assert.match(page, /@getphonenumber="verifyMerchantPhone"/)
-  assert.match(page, /getPhoneNumber/)
-  assert.doesNotMatch(page, /mode=bind-phone|v-model="form\.phone"/)
+  assert.match(page, /<k-field v-model="contactPhone"[^>]*label="门店联系电话"[^>]*type="number"[^>]*:maxlength="11"/)
+  assert.match(page, /不会更改账号绑定/)
+  assert.match(page, /useVerifiedPhone: false/)
+  assert.doesNotMatch(page, /getphonenumber|bindWechatPhone|expectedPhoneMask|mode=bind-phone|phoneVerified|v-model="form\.phone"/i)
 })
 
 test('我的：合作商家能自己退出，服务端说还差什么就照实显示', () => {

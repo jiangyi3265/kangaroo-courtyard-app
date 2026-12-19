@@ -37,7 +37,8 @@
         <view v-if="m.travel.rows.length" class="pt-traffic"><text class="pt-traffic__label">出行参考</text><view class="pt-traffic__copy"><text v-for="row in m.travel.rows" :key="row.k" class="pt-traffic__line"><text class="pt-traffic__k">{{ row.k }}：</text>{{ row.v }}</text><text class="pt-traffic__note">{{ m.travelNote }}</text></view></view>
         <view v-else class="pt-traffic"><text class="pt-pending">交通路线待门店补充</text></view>
 
-        <view class="pt-film">
+        <!-- 12-04 主人：没有已审核的采访就不显示采访这一块（照片条照旧） -->
+        <view v-if="m.interview || filmSlots.length" class="pt-film">
           <view v-if="m.interview" class="pt-film__cover" role="group" aria-label="门店采访视频" :hover-class="m.playing?.url ? 'none' : 'k-press'" @click="!m.playing?.url && emit('interview')">
             <job-video-player v-if="m.playing?.url" inline :src="m.playing.url" :poster="m.playing.cover" :title="m.playing.title" @close="emit('close-video')" />
             <template v-else>
@@ -47,11 +48,6 @@
             <view class="pt-film__play"><k-icon name="play" :size="20" color="ink" fill /></view>
             <text class="pt-film__caption">{{ m.interview.caption }}</text>
             </template>
-          </view>
-          <view v-else class="pt-film__cover pt-film__empty">
-            <view class="pt-film__heading"><text class="pt-film__title">{{ m.pendingInterview.title }}</text></view>
-            <view class="pt-film__play pt-film__play--pending"><k-icon name="video" :size="14" color="muted" /></view>
-            <text class="pt-film__caption pt-film__caption--pending">{{ m.pendingInterview.caption }}</text>
           </view>
           <view v-if="filmSlots.length" class="pt-film__strip" :class="{ 'pt-film__strip--few': filmSlots.length < 3 }"><view v-for="(src, index) in filmSlots" :key="index" class="pt-film__thumb" role="button" :aria-label="'查看门店照片' + (index + 1)" hover-class="k-press" @click="emit('preview-daily', index)"><image :src="src" mode="aspectFill" /></view></view>
         </view>
@@ -95,18 +91,20 @@
       <view v-if="m.facilities.length" class="pt-card pt-facilities"><view v-for="facility in m.facilities" :key="facility.code" class="pt-facility"><k-icon :name="facility.icon" :art="'amenity-' + facility.code" :size="18" color="red" /><text>{{ facility.label }}</text></view></view>
       <view v-else class="pt-card pt-facilities-empty"><text class="pt-h">该店亮点</text><view class="pt-facilities-empty__tip"><k-icon name="sparkles" :size="14" color="muted" /><text class="pt-pending">门店设施待补充</text></view></view>
 
+      <volunteer-interviews :items="m.volunteerInterviews" />
       <view class="pt-life">
         <view class="pt-card pt-feedback"><view class="pt-feedback__head" role="button" aria-label="查看岗位评价" hover-class="k-press" @click="emit('reviews')"><text class="pt-h">用户反馈</text><k-icon name="chevron-right" :size="14" color="muted" /></view><view v-if="m.digest.items.length" class="pt-feedback__quotes" role="button" aria-label="阅读用户反馈" hover-class="k-press" @click="emit('reviews')"><text v-for="item in m.digest.items.slice(0, 2)" :key="item.key" class="pt-feedback__quote">{{ item.text }}</text></view><view v-else class="pt-feedback__empty" role="button" aria-label="查看岗位评价" @click="emit('reviews')"><text>暂无评价，期待你的真实体验</text></view><view v-if="m.reviewAppId" class="pt-feedback__write" role="button" aria-label="写岗位评价" hover-class="k-press" @click="emit('write-review')"><text>写评价</text><k-icon name="chevron-right" :size="12" color="red" /></view></view>
         <view class="pt-card pt-daily" role="button" aria-label="查看店里日常" hover-class="k-press" @click="emit('daily')"><view class="pt-daily__head"><text class="pt-h">店内日常</text><k-icon name="chevron-right" :size="14" color="muted" /></view><view v-if="m.daily.length" class="pt-daily__photos"><view v-for="(src, index) in m.daily.slice(0, 3)" :key="src + index" class="pt-daily__cell"><image :src="src" mode="aspectFill" /><text v-if="index === 2 && m.daily.length > 3" class="pt-daily__more">+{{ m.daily.length - 3 }}</text></view></view><view v-else class="pt-daily__empty"><k-icon name="image" :size="20" color="muted" /><text>日常照片待上传</text></view></view>
       </view>
 
-      <view class="pt-card pt-assurance"><text class="pt-h">袋鼠安心保障</text><view v-for="row in assurance" :key="row.key" class="pt-assurance__row"><text class="pt-assurance__text"><text class="pt-assurance__k">{{ row.k }}：</text>{{ row.v }}</text><view v-if="row.link" class="pt-assurance__link" role="button" aria-label="查看营业执照" hover-class="k-press" @click="emit('assurance', row)">{{ row.link }}</view></view></view>
+      <view class="pt-card pt-assurance"><text class="pt-h">袋鼠安心保障</text><view v-for="row in assurance" :key="row.key" class="pt-assurance__row"><text class="pt-assurance__text"><text class="pt-assurance__k">{{ row.k }}：</text>{{ row.v }}</text><view v-if="row.link" class="pt-assurance__link" role="button" :aria-label="row.link" hover-class="k-press" @click="emit('assurance', row)">{{ row.link }}</view></view></view>
       <view v-if="m.training" class="pt-card pt-training" role="button" aria-label="查看培训活动" hover-class="k-press" @click="emit('training')"><image v-if="m.training.img" class="pt-training__image" :src="m.training.img" mode="aspectFill" /><view class="pt-training__copy"><text class="pt-training__label">袋鼠成长课堂 · 培训活动</text><text class="pt-h">{{ m.training.title }}</text><text class="pt-pending">{{ [m.training.dateText, m.training.city].filter(Boolean).join(' · ') }}</text><view class="pt-training__more"><text class="pt-training__link">了解课程与报名</text><k-icon name="chevron-right" :size="12" color="red" /></view></view></view>
     </view>
   </view>
 </template>
 
 <script setup>
+import VolunteerInterviews from './volunteer-interviews.vue'
 import { computed, ref } from 'vue'
 import JobVideoPlayer from './job-video-player.vue'
 import JobMediaGrid from './job-media-grid.vue'

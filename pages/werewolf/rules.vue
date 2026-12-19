@@ -20,7 +20,7 @@
 			<view class="ww-rule">
 				<view class="rule-start"><k-icon name="door-open" :size="16" color="green" /><text class="ww-rule__title">如何开局</text></view>
 				<text class="ww-rule__copy">
-					一键创建房间，房主可设置6至12人和线上、面对面模式。进入房间自动入座并准备，也可换座或暂停准备。修改设置保留准备状态，满员后房主开始，5秒倒计时后发放身份。每人默认发言90秒，可选择30、45、60、90或120秒。面对面模式每人仍需用自己的手机加入，身份仅本人可见，夜晚在手机操作，白天当面交流。
+					一键创建房间，房主可选择线上或面对面模式，身份按到场的6至12人自动分配。进入房间自动入座并准备，也可点空椅子换座。修改设置保留准备状态，6人以上房主即可开始，5秒倒计时后发放身份。每人默认发言90秒，可选择30、45、60、90或120秒。面对面模式每人仍需用自己的手机加入，身份仅本人可见，夜晚在手机操作，白天当面交流。
 				</text>
 			</view>
 			<view class="ww-rule rule-lineups"><view class="rule-start"><k-icon name="users" :size="16" color="green" /><text class="ww-rule__title">人数与身份配置</text></view><view v-for="count in [6,7,8,9,10,11,12]" :key="count" class="ww-rule__copy rule-lineup"><text class="rule-lineup__count">{{ count }}人：</text><view class="rule-lineup__roles"><view class="rule-lineup__segs"><text v-for="(seg, segIdx) in lineupText(roleCountsFor(count)).split(' · ')" :key="segIdx" class="rule-lineup__seg">{{ seg }}</text></view></view></view></view>

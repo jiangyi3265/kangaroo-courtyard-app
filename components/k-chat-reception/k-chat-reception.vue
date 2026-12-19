@@ -7,7 +7,7 @@
       <text v-if="loading">正在读取当前设置…</text>
       <template v-else>
         <button v-for="person in people" :key="person.userId" class="reception-person" :disabled="saving" @click="toggle(person.userId)" role="checkbox" :aria-checked="selected.includes(String(person.userId))">
-          <text>{{ selected.includes(String(person.userId)) ? '✓' : '○' }}</text><text>{{ person.nickname || '员工' }} · {{ person.userId }}</text><text>{{ person.roleCode === 'manager' ? '换工主理人' : person.roleCode === 'keeper' ? '小院主理人' : person.roleCode === 'online_staff' ? '线上任务专员' : person.roleCode === 'merchant' ? '合作商家' : '员工' }}</text>
+          <text>{{ selected.includes(String(person.userId)) ? '✓' : '○' }}</text><text>{{ person.nickname || '员工' }} · {{ person.userId }}</text><text>{{ person.roleCode === 'manager' ? '城市鼠' : person.roleCode === 'keeper' ? '小院主理人' : person.roleCode === 'online_staff' ? '线上任务专员' : person.roleCode === 'merchant' ? '合作商家' : '员工' }}</text>
         </button>
         <text v-if="missing.length" class="reception-error">已指定账号 {{ missing.join('、') }} 已不在可用名单。不会自动交给其他员工，请调整后保存。</text>
       </template>

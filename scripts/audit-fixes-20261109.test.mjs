@@ -68,7 +68,8 @@ test('F2b 没有门店的城市授权：管理员任务能进，其他业务页�
   }
   assert.deepEqual(await runGuard({ route: 'pages/staff/platform-tasks', current: null, grants: [{ storeId: null, cityId: 20, roleCode: 'merchant' }] }), ['/pages/staff/index'])
   // 任务提醒对只有城市授权的账号也开（之前要求有门店）
-  assert.match(reminder, /g\.active && \(g\.storeId != null \|\| g\.cityId != null\) && STAFF_TASK_ROLES\.includes\(g\.roleCode\)/)
+  assert.match(reminder, /g\.active && STAFF_TASK_ROLES\.includes\(g\.roleCode\)/)
+  assert.match(reminder, /STAFF_TASK_ROLES.includes\(currentStaffStore.value\?\.roleCode\) && \(currentStaffStore.value.storeId != null \|\| currentStaffStore.value.cityId != null\)/)
   // 工作台首页（筹备页）有「管理员任务」入口；onShow 先刷新待办数再按筹备页返回
   const pending = src('pages/staff/components/k-staff-pending.vue')
   assert.match(pending, /<k-task-entry v-if="hasTasks" \/>/)
@@ -76,7 +77,10 @@ test('F2b 没有门店的城市授权：管理员任务能进，其他业务页�
   assert.match(pending, /const hasTasks = computed\(\(\) => hasStaffTaskRole\(experience\.account\?\.staffGrants\)\)/)
   const index = src('pages/staff/index.vue')
   const show = index.slice(index.indexOf('onShow(async () => {'))
-  assert.ok(show.indexOf('checkStaffTaskReminder()') < show.indexOf('if (pendingScope.value) return'), '筹备页也刷新管理员任务待办数')
+  assert.match(index, /<k-staff-pending v-if="pendingScope && !isMouse"/)
+  const remind = show.indexOf('if (!isMouse.value) checkStaffTaskReminder()')
+  const pendingReturn = show.indexOf('if (pendingScope.value) { if(isMouse.value) loadHostCounts(); return }')
+  assert.ok(remind >= 0 && remind < pendingReturn, '非城市鼠筹备页也刷新管理员任务待办数，城市鼠只读取本人服务分')
 })
 
 test('F2c 筹备页组件能编译', async () => {

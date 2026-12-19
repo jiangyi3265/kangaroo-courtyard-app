@@ -5,7 +5,7 @@
        只在小程序里加：H5 的 page-meta 关弹窗时清不掉这条样式（H5 用 lockPageScroll 锁 body） -->
   <!-- #endif -->
   <k-feature-gate feature="recruitment" :bypass="s !== 1">
-  <view class="k-page online">
+  <view class="k-page staff-surface online">
     <k-topbar :title="titles[s - 1]" back custom-back :fab="s !== 1" @back="onBack" />
     <!-- 线上任务接待设置（换工主理人、小院主理人才看得到）：发布屏排在表单最后，不占第一屏；别的屏还在最上面 -->
     <k-chat-reception v-if="s !== 1" :store-id="taskStore || sid()" />
@@ -46,14 +46,19 @@
       <view class="fc-block">
         <text class="fc-group__title">报酬与名额</text>
         <view v-if="perItemForm" id="of-commission" class="fc-field">
-          <view class="fc-label"><text class="fc-label__t">接单人报酬</text><text class="fc-req">由商家填写</text></view>
-          <input class="fc-input" type="digit" v-model="unitRewardText" maxlength="7" placeholder="每条合格成果报酬（元）" aria-label="每条接单人报酬"/>
-          <text class="fc-note">接单人报酬按上方单价 × 合格条数结算。每人最高报酬不超过5000元。</text>
-          <text class="fc-note">平台服务费：商家另付 ¥3 / 合格条，验收后按合格条数计算，不从接单人报酬中扣除。</text>
+          <view class="fc-label"><text class="fc-label__t">接单人报酬</text><text class="fc-req">必填 · 商家定价</text></view>
+          <view class="fc-money reward-price" :class="{ 'fc-money--err': tried && priceError }">
+            <text class="fc-money__sign">¥</text>
+            <input class="fc-money__input" type="digit" :value="unitRewardText" maxlength="12" placeholder="请填写每条报酬" placeholder-class="fc-ph" aria-label="每条接单人报酬" :cursor-spacing="128" @input="unitRewardText=$event.detail.value" />
+            <text class="fc-money__unit">元 / 条</text>
+          </view>
+          <text v-if="tried && priceError" class="fc-err">{{ priceError }}</text>
+          <text v-else class="fc-note">每条 1–5000 元，按验收合格条数结算。</text>
           <view class="fc-label"><text class="fc-label__t">每人交付条数上限</text><text class="fc-req">1–100 条</text></view>
-          <input class="fc-input" type="number" :value="form.itemsPerPerson" maxlength="3" placeholder="填写每人最多交付条数" @input="form.itemsPerPerson=$event.detail.value" />
-          <text v-if="ferr.commission" class="fc-err">{{ ferr.commission }}</text>
-          <text v-else class="fc-note">每人最高 ¥{{ (Number(form.itemsPerPerson)*(Number(unitRewardText)||0)).toFixed(2) }}，未合格部分不计报酬。</text>
+          <input class="fc-input" :class="{ 'fc-input--err': tried && countError }" type="number" :value="form.itemsPerPerson" maxlength="3" placeholder="填写每人最多交付条数" @input="form.itemsPerPerson=$event.detail.value" />
+          <text v-if="tried && countError" class="fc-err">{{ countError }}</text>
+          <text v-else-if="!priceError" class="fc-note">每人最高报酬 ¥{{ (rewardMaxFen / 100).toFixed(2) }}</text>
+          <text class="fc-note reward-fee">商家另付平台服务费，每条合格成果 3 元，不从接单人报酬中扣除。</text>
         </view>
         <view v-else id="of-commission" class="fc-field">
           <view class="fc-label"><text class="fc-label__t">单人佣金</text><text class="fc-req">必填</text></view>
@@ -109,7 +114,7 @@
       <template v-if="!task">
       <text class="list-hint">点一条任务，审核报名、查看接单人和交付进度</text>
       <view v-if="tasksLoading && !tasks.length" class="list-state"><text>正在读取线上任务…</text></view>
-      <view v-else-if="!tasks.length" class="list-state"><text>还没有线上任务</text><k-button size="md" label="去发布线上任务" @click="s = 1" /></view>
+      <view v-else-if="!tasks.length" class="list-state"><text>还没有线上任务</text><k-button v-if="recruitmentEnabled" size="md" label="去发布线上任务" @click="s = 1" /></view>
       <view v-for="(tk, ti) in tasks" :key="tk.jobId" class="task-card" hover-class="k-press" @click="openTaskCard(ti)">
         <view class="task-card__head"><text class="task-card__title">{{ tk.title }}</text><k-chip tone="ochre"><text>{{ tk.statusLabel || '—' }}</text></k-chip></view>
         <view class="task-card__foot"><button v-if="tk.canAuditApplications" class="application-count" hover-class="k-press-s" @click.stop="openTaskApplications(tk)">报名 {{ tk.applied || 0 }} 人 · 审核</button><text v-else>报名 {{ tk.applied || 0 }} 人</text><text :class="Number(tk.waiting) ? 'k-alert' : 'k-meta'">待验收 {{ tk.waiting || 0 }}</text><view class="k-flex1" /><text class="k-meta">看接单人</text><k-icon name="chevron-right" :size="18" color="muted" /></view>
@@ -126,7 +131,7 @@
         <view v-if="T.canReopen" class="reopen-when"><text class="reopen-when__k">新的预计完成时间</text><picker mode="multiSelector" :range="when.cols" :value="whenIndex(reopenPicked, when.dates)" @change="setReopen($event)"><view class="fc-pick" hover-class="k-press-s"><text class="fc-pick__t">{{ reopenLabel }}</text></view></picker></view>
         <k-button v-if="T.canReopen" size="md" :disabled="reopening" :label="reopening ? '处理中…' : '继续开启'" @click="reopenTask" /></view>
       <!-- 「按技能找人」跳人才库（talents）：专员、合作商家都没有那页的权限，不显示 -->
-      <view class="match-card"><view class="k-between"><text class="section-title">技能匹配</text><view v-if="!onlineStaff && !merchantStaff" class="k-row k-gap4" hover-class="k-press" @click="findTalents"><text class="k-meta">按技能找人</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view><text class="match-card__rate">报名者平均匹配度　<text class="k-green">{{ T.avgMatch || '—' }}</text></text><view class="match-chips"><k-chip v-if="T.skills[0]" tone="green"><text>{{ T.skills[0] }}</text></k-chip><k-chip v-if="T.skills[1]" tone="green"><text>{{ T.skills[1] }}</text></k-chip><k-chip v-if="T.skills[2]" tone="green"><text>{{ T.skills[2] }}</text></k-chip></view></view>
+      <view class="match-card"><view class="k-between"><text class="section-title">技能匹配</text><view v-if="recruitmentEnabled && !onlineStaff && !merchantStaff" class="k-row k-gap4" hover-class="k-press" @click="findTalents"><text class="k-meta">按技能找人</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view><text class="match-card__rate">报名者平均匹配度　<text class="k-green">{{ T.avgMatch || '—' }}</text></text><view class="match-chips"><k-chip v-if="T.skills[0]" tone="green"><text>{{ T.skills[0] }}</text></k-chip><k-chip v-if="T.skills[1]" tone="green"><text>{{ T.skills[1] }}</text></k-chip><k-chip v-if="T.skills[2]" tone="green"><text>{{ T.skills[2] }}</text></k-chip></view></view>
       <view class="requirements"><text class="section-title">任务要求</text><text v-if="T.requirements[0]">• {{ T.requirements[0] }}</text><text v-if="T.requirements[1]">• {{ T.requirements[1] }}</text><text v-if="T.requirements[2]">• {{ T.requirements[2] }}</text></view>
       <view class="apply-bar"><view class="k-between"><text>名额　 <text class="k-red">{{ T.headcount || 0 }}</text> 人</text><button v-if="T.canAuditApplications" class="application-count" hover-class="k-press-s" @click="openTaskApplications(T)">已报名 {{ T.applied || 0 }} 人 · 审核</button><text v-else>已报名　 <text class="k-red">{{ T.applied || 0 }}</text> 人</text></view></view>
       <view v-if="T.canAuditApplications" class="application-review">
@@ -252,6 +257,7 @@
 //   s=4 验收结算：通过 / 退回修改；通过后生成结算单，门店线下付款并在底部面板登记凭证（能不能登记看服务端 canPay），接单人确认收款。平台不做任何自动转账
 // ---------------------------------------------------------------------------
 import { ref, computed, watch, onUnmounted } from 'vue'
+import { recruitmentEnabled } from '@/common/features.js'
 import MerchantAgreement from './components/merchant-agreement.vue'
 const agreementRef=ref(null)
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
@@ -387,20 +393,33 @@ function endText(key, e) {
 }
 // 就地提示：点过「提交审核」才标红；底部操作条上的「还差什么」不等点提交，一直算（2026-11-03）
 const tried = ref(false)
+const unitRewardFen = computed(() => {
+  const value = String(unitRewardText.value).trim()
+  return /^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : 0
+})
+const rewardMaxFen = computed(() => unitRewardFen.value * Number(form.value.itemsPerPerson))
+const priceError = computed(() => {
+  if (!String(unitRewardText.value).trim()) return '请填写每条接单人报酬'
+  if (unitRewardFen.value < 100 || unitRewardFen.value > 500000) return '每条报酬须为 1–5000 元，最多两位小数'
+  return ''
+})
+const countError = computed(() => {
+  const n = String(form.value.itemsPerPerson)
+  if (!/^[1-9][0-9]{0,2}$/.test(n) || Number(n) > 100) return '请填写 1–100 的整数条数'
+  return !priceError.value && rewardMaxFen.value > 500000 ? '每人最高报酬不能超过 5000 元，请调低单价或条数' : ''
+})
 const missing = computed(() => {
   const f = form.value, e = {}
   if (!f.title.trim()) e.title = '请填写任务标题'
   if (!f.deliverables.trim()) e.deliverables = '请写清要交什么（100 字以内）'
-  if (perItemForm.value && !/^[1-9][0-9]{0,2}$/.test(String(f.itemsPerPerson))) e.commission='请填写 1–100 的整数条数'
-  else if(perItemForm.value && Number(f.itemsPerPerson)>100)e.commission='每人最多 100 条'
-  else if(perItemForm.value && (!/^\d+(\.\d{1,2})?$/.test(unitRewardText.value) || Number(unitRewardText.value)<1 || Number(unitRewardText.value)*Number(f.itemsPerPerson)>5000))e.commission='请填写每条接单人报酬，至少1元且单人最高报酬不超过5000元'
+  if (perItemForm.value && (priceError.value || countError.value)) e.commission = priceError.value || countError.value
   else if (!perItemForm.value && !f.commissionFen) e.commission = commissionText.value ? '佣金 1–5000 元，最多两位小数' : '请填写单人佣金'
   if (!f.criteria.trim()) e.criteria = '请写清怎样算验收通过（200 字以内）'
   return e
 })
 const ferr = computed(() => (tried.value ? missing.value : {}))
 // 2026-11-03 主人：简化 —— 底部提交栏上面一行一直写着还差哪几项（点了标红、滚到第一项）；都填好了写「可以提交」。有了这一行，提交就不再弹「确认提交？」
-const todoNames = computed(() => ({ title: '任务标题', deliverables: '交付物', commission: perItemForm.value ? '接单人报酬' : '单人佣金', criteria: '验收标准' }))
+const todoNames = computed(() => ({ title: '任务标题', deliverables: '交付物', commission: perItemForm.value ? (priceError.value ? '接单人报酬' : '每人交付条数上限') : '单人佣金', criteria: '验收标准' }))
 const todoKeys = computed(() => Object.keys(todoNames.value).filter(k => missing.value[k]))
 const todoText = computed(() => (todoKeys.value.length ? '还差：' + todoKeys.value.map(k => todoNames.value[k]).join('、') + '（点这里去填）' : '必填的都填好了，可以提交'))
 function showTodo() {
@@ -478,7 +497,11 @@ async function publish() {
   publishing = true
   try {
     if(merchantStaff.value && perItemForm.value && !(await agreementRef.value?.confirm()))return
-    if(perItemForm.value){f.unitRewardFen=Math.round(Number(unitRewardText.value)*100);f.commissionFen=Number(f.itemsPerPerson)*f.unitRewardFen}
+    if(perItemForm.value){
+      if (missing.value.commission) return toast(missing.value.commission)
+      f.unitRewardFen = unitRewardFen.value
+      f.commissionFen = rewardMaxFen.value
+    }
     if (resubmit.value) {
       const out = (await put('/app/staff/merchant/requests/' + resubmit.value.requestId, { ...f }, { params: { storeId: resubmit.value.storeId } })).data || {}
       await alert('已重新提交', out.message || '')
@@ -1169,6 +1192,7 @@ async function submitPayout() {
 .person{position:relative}.person+.person{border-top:0}
 .person+.person::before{content:'';position:absolute;left:0;right:0;top:0;height:1px;background:var(--k-line);transform:scaleY(.5)}
 .section-title,.requirements .section-title{font-size:16px;line-height:22px}
-/* 合作商家按条计价：「平台服务费」那句说明下面紧跟「每人交付条数上限」，中间留出一段距离，不贴在一起 */
-.fc-field>.fc-note+.fc-label{margin-top:16px}
+.fc-field>.fc-note+.fc-label,.fc-field>.fc-err+.fc-label{margin-top:16px}
+.reward-price:not(.fc-money--err) { border-color: var(--k-red); }
+.reward-fee { padding-top: 10px; border-top: 1px solid var(--k-line); }
 </style>

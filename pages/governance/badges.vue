@@ -68,8 +68,9 @@ async function load(){
   }catch(e){if(version===loadVersion)error.value=e.message||'加载失败'}
   finally{if(version===loadVersion)loading.value=false}
 }
-async function display(a,visible,worn){if(busy.value)return;busy.value=true;++loadVersion;try{await governancePost('badges/'+a.awardId+'/display',{visible,worn});await load()}catch(e){error.value=e.message}finally{busy.value=false}}
-async function submitFeedback(){busy.value=true;try{await governancePost('feedback',{content:suggestion.value,requestKey:feedbackKey});suggestion.value='';feedbackKey='feedback_'+Date.now()+'_'+Math.random().toString(36).slice(2);await load()}catch(e){error.value=e.message}finally{busy.value=false}}
+// G3：失败原因只写在页面顶上，人在下面点按钮看不到，一并弹窗
+async function display(a,visible,worn){if(busy.value)return;busy.value=true;++loadVersion;try{await governancePost('badges/'+a.awardId+'/display',{visible,worn});await load()}catch(e){error.value=e.message;uni.showModal({title:'未能保存',content:e.message||'保存失败，请重试',showCancel:false})}finally{busy.value=false}}
+async function submitFeedback(){busy.value=true;try{await governancePost('feedback',{content:suggestion.value,requestKey:feedbackKey});suggestion.value='';feedbackKey='feedback_'+Date.now()+'_'+Math.random().toString(36).slice(2);await load()}catch(e){error.value=e.message;uni.showModal({title:'未能提交建议',content:e.message||'提交失败，内容已保留，请重试',showCancel:false})}finally{busy.value=false}}
 onShow(load)
 </script>
 <style lang="scss">@import './governance.scss';</style><style scoped>

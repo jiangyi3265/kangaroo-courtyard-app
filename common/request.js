@@ -134,6 +134,20 @@ function appClient() {
   return clientTag
 }
 
+// 普通请求和文件下载按同一份当前身份校验。用户资料、聊天附件不会附带门店授权。
+export function staffRequestHeaders(path) {
+  if (!/^\/app\/(staff|manage)\//.test(path)) return {}
+  const scope = messageScopeProvider() || ''
+  const role = /^(?:store|city):[^:]+:([a-z_]+)$/.exec(scope)
+  const header = {}
+  // 文件下载也须携带和保险名单完全相同的身份，包括拥有多个身份的账号。
+  if (path.split('?')[0] === '/app/staff/insurance/export.xlsx') header['X-Message-Scope'] = scope
+  if (!role) return header
+  header['X-Staff-Role'] = role[1]
+  if (/^store:\d+:(manager|city_lead|merchant|keeper|staff)$/.test(scope)) header['X-Staff-Workspace'] = scope
+  return header
+}
+
 /**
  * 发起请求。
  *
@@ -150,6 +164,7 @@ export function request(options) {
   const opts = options || {}
   const url = API_BASE + opts.url + buildQuery(opts.params)
   const header = { 'Content-Type': 'application/json;charset=UTF-8' }
+  Object.assign(header, staffRequestHeaders(opts.url))
   const staffDates = /^\/app\/staff\/applications\/\d+\/dates$/.test(opts.url)
   const scopedCityCases = opts.url === '/app/governance/cases' && opts.params?.mode === 'city' && opts.params.cityId != null
   if (scopedCityCases || staffDates || opts.url === '/app/staff/insurance' || ['/app/staff/insurance/', '/app/message/', '/app/insurance/', '/app/pay/'].some(prefix => String(opts.url).startsWith(prefix))) header['X-Message-Scope'] = messageScopeProvider()
@@ -158,7 +173,9 @@ export function request(options) {
   if (client) header['X-App-Client'] = client
   if (reportAs && String(opts.url).startsWith('/app/manage/')) header['X-Report-As'] = reportAs
   if (opts.auth !== false) {
-    const token = getToken()
+    // 新登录令牌只供本次协议确认使用，确认成功前不进入全局会话。
+    const token = opts.url === '/app/me/consent/legal' && opts.method === 'POST' && opts.legalLoginToken
+      ? opts.legalLoginToken : getToken()
     if (token) header['X-App-Token'] = token
   }
 

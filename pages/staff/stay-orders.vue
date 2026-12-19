@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page pms">
+  <view class="k-page staff-surface pms">
     <k-topbar :title="titles[s - 1]" back custom-back @back="onBack" />
     <k-subscribe scenes="order" label="订阅旅居订单提醒" />
       <k-order-mediation merchant v-if="s===2" order-type="stay" :order-id="d.orderId" />

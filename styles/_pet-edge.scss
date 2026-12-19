@@ -1,0 +1,9 @@
+// 首页和攒局都让袋鼠的中心对齐屏幕左侧的同一高度。
+@mixin anchor {
+  position: fixed;
+  top: 62vh;
+  left: 0;
+  transform: translateY(-50%);
+  z-index: 24;
+  pointer-events: none;
+}

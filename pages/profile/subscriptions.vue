@@ -1,163 +1,271 @@
 <template>
-  <view class="k-page subscriptions" :class="$userSurface">
-    <k-topbar title="微信订阅提醒" back />
+  <view class="k-page subscriptions" :class="[$userSurface, $staffSurface]">
+    <k-topbar title="微信提醒" back />
     <view class="k-body">
-      <text class="intro">一次订阅当前身份的微信提醒。</text>
-      <text class="hint">多项业务可以共用一个模板。每个模板允许一次，可收到一条微信提醒。</text>
-      <view v-if="!account" class="empty"><view class="empty__ico"><k-icon name="bell" :size="32" color="red" /></view><text>登录后设置自己的提醒</text><k-button @click="goLogin">去登录</k-button></view>
-      <view v-else-if="state.loading && !state.groups.length" class="empty">正在读取订阅设置…</view>
-      <view v-else-if="!state.enabled || !state.groups.length" class="empty"><view class="empty__ico"><k-icon name="bell-off" :size="32" color="red" /></view><text>微信提醒暂未开放，站内消息照常接收。</text></view>
-      <text v-if="state.error" class="error">{{state.error}}</text><text v-if="state.notice" class="notice">{{state.notice}}</text>
-      <k-button v-if="state.retry" :disabled="state.busy" @click="controller.retrySave">重试保存授权</k-button>
-      <k-button v-else-if="state.error" :disabled="state.loading || state.busy" type="secondary" @click="controller.warm(true)">重新读取</k-button>
-      <view v-if="account && state.enabled && state.groups.length" class="batch">
-        <k-button block :disabled="state.busy || state.loading || state.retry || !canAsk" @click="controller.ask(true)">{{ batchLabel }}</k-button>
-        <text v-if="state.remaining > 3" class="hint">还有 {{state.remaining}} 个模板，微信每次最多确认 3 个。其余可在这里继续订阅。</text>
+      <view v-if="!account" class="empty">
+        <text>登录后设置自己的提醒</text>
+        <k-button @click="goLogin">去登录</k-button>
       </view>
-      <view v-if="account && state.groups.length" class="sub-list">
-      <view v-for="group in state.groups" :key="group.templateId" class="subscription-card">
-        <view class="sub-main"><text class="card-title"><text v-for="(l,i) in group.labels" :key="l" class="card-title__seg">{{l}}{{i !== group.labels.length-1 ? '、' : ''}}</text></text>
-        <text class="hint">{{group.quota>0?'本地记录可发 '+group.quota+' 条，以微信实际授权为准':'暂无可用授权，允许后接收一条提醒'}}</text><k-button v-if="group.quota>0" size="sm" type="ghost" :disabled="state.busy || state.loading || state.retry" @click="stop(group)">关闭此模板提醒</k-button></view>
-      </view>
-      </view>
-      <text class="hint tail">员工提醒只发送给业务已指定的人员。打开消息后仍会核对身份、门店和城市权限。</text>
+      <view v-else-if="loading && !rows.length" class="empty">正在读取微信提醒…</view>
+      <template v-else>
+        <view v-if="rows.length" class="summary">
+          <view class="headline">
+            <k-icon name="bell" :size="21" color="red" />
+            <text>一次订阅多项提醒</text>
+          </view>
+          <text class="guide">想免去反复确认，可在微信弹窗勾选「总是保持以上选择」，再点「允许」。每次允许，每个模板可多收 1 条。</text>
+          <view class="toggle">
+            <text>自动补充次数</text>
+            <switch :checked="pref.enabled" color="#956238" :disabled="busy" @change="toggle" />
+          </view>
+          <text class="note">{{ refillHint }}</text>
+          <text v-if="extra.length" class="note">客服接待和每段咨询单独计次。共用同一个微信模板时，需要分次确认。</text>
+          <view class="primary">
+            <k-button v-if="retry" block :disabled="busy" @click="saveAgain">重试保存授权</k-button>
+            <k-button v-else block :disabled="busy || !available" @click="subscribe">{{ buttonText }}</k-button>
+          </view>
+          <text v-if="pending > 0 && !retry" class="note center">{{ batchHint }}</text>
+          <text v-else-if="!retry && !busy" class="note center">{{ available ? '本轮已结束，实际可收次数见下方。' : hasClosed ? '已关闭的提醒可在下方单独重新订阅。' : '提醒次数已满，使用后可再补充。' }}</text>
+        </view>
+        <view v-else-if="!error" class="empty">微信提醒暂未开放，站内消息照常接收。</view>
+        <text v-if="error" class="problem">{{ error }}</text>
+        <k-button v-if="error && !retry" :disabled="busy" type="secondary" block @click="reload">重新读取</k-button>
+        <text v-else-if="notice && !error" class="notice">{{ notice }}</text>
+        <view v-if="rows.length" class="list-title">
+          <text>提醒范围与剩余次数</text>
+          <button class="link" @click="openSettings">微信设置</button>
+        </view>
+        <view class="list">
+          <view v-for="item in rows" :key="item.key" class="item">
+            <view class="main">
+              <text class="name">{{ item.name }}</text>
+              <text class="note">{{ item.detail }}</text>
+            </view>
+            <button v-if="item.closed" class="link" :disabled="busy || retry" @click="resume(item)">重新订阅</button>
+            <button v-else-if="item.quota || item.auto" class="link stop" :disabled="busy || retry" @click="stop(item)">关闭</button>
+          </view>
+        </view>
+        <text v-if="rows.length" class="note footer">共用模板的业务共用剩余次数。客服回复每段咨询最多 1 条，其他每组最多 5 条。实际送达以微信为准，站内消息不受影响。</text>
+      </template>
     </view>
   </view>
 </template>
+
 <script setup>
-import {computed} from 'vue'
-import {onShow} from '@dcloudio/uni-app'
-import {apiSubscribeRevoke} from '@/common/api.js'
-import {experience,ensureSession} from '@/common/experience.js'
-import {subscriptionState as state, subscriptionScope, visitSubscriptions as controller} from '@/common/visit-subscriptions.js'
+import { computed, ref, shallowRef, watch, onBeforeUnmount } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { apiSubscribeRevoke } from '@/common/api.js'
+import { get, post } from '@/common/request.js'
+import { experience, ensureSession } from '@/common/experience.js'
+import { allowsRefill, createSubscriptionController } from '@/common/subscription-core.js'
+import { subscriptionState as state, subscriptionScope, visitSubscriptions as controller,
+  currentReplyTarget, refill, refillState as pref } from '@/common/visit-subscriptions.js'
+
 const account = computed(() => experience.account)
-const canAsk = computed(() => state.value.groups.some(g => g.quota < 5))
-const batchLabel = computed(() => {
-  if (!canAsk.value) return '提醒次数已满'
-  if (state.value.busy) return '正在处理…'
-  if (!state.value.remaining) return '再订阅一次'
-  if (state.value.remaining > 3) return '订阅本组提醒'
-  return state.value.groups.filter(g => g.quota < 5).length === state.value.remaining ? '订阅全部提醒' : '订阅剩余提醒'
+const extra = shallowRef([])
+const reading = ref(false), stopping = ref(false), issue = ref(''), last = ref('')
+let owner, generation = 0, alive = true
+const loading = computed(() => reading.value || state.value.loading || extra.value.some(item => item.loading))
+const busy = computed(() => loading.value || stopping.value || state.value.busy || extra.value.some(item => item.busy))
+const retry = computed(() => state.value.retry || extra.value.some(item => item.retry))
+const error = computed(() => issue.value || state.value.error || extra.value.find(item => item.error)?.error)
+const notice = computed(() => last.value === 'normal' ? state.value.notice : extra.value.find(item => item.key === last.value)?.notice)
+const refillHint = computed(() => pref.value.enabled
+  ? '微信记住允许后，点菜单或处理咨询时可补充次数。客服新咨询和回复在对应会话中单独补充。退出后不会补充。'
+  : '已暂停本机自动补充，剩余次数仍可使用。')
+const rows = computed(() => {
+  const all = state.value.groups.map(g => ({ key: g.templateId, id: g.templateId, name: g.labels.join('、'), quota: g.quota, bizKey: g.keys[0] }))
+  for (const item of extra.value) {
+    const group = item.groups?.[0]
+    if (group) all.push({ key: item.key, id: group.templateId, name: item.name, quota: group.quota, purpose: item.key })
+  }
+  return all.map(item => {
+    const p = pref.value
+    const auto = allowsRefill(p, item.id, item.purpose, true)
+    const selected = p.selected.includes(item.id) || p.selected.includes(item.key + '/' + item.id)
+    const detail = '剩余 ' + item.quota + ' 条' + (auto ? ' · 可自动补充' : p.paused.includes(item.key) ? ' · 已暂停补充'
+      : selected && p.enabled ? ' · 未确认微信已记住允许' : '')
+    return { ...item, auto, detail, closed: !!p.closed?.includes(item.key) }
+  })
 })
-onShow(async () => { await ensureSession(); controller.warm(true) })
-const goLogin=()=>uni.navigateTo({url:'/pages/auth/login'})
-const stop = group => {
-  const owner = subscriptionScope()
-  uni.showModal({title:'关闭此模板提醒',content:'将清空「'+group.labels.join('、')+'」共用的微信授权次数。站内消息不受影响。',success:async result=>{
-    if (!result.confirm || !owner || owner !== subscriptionScope()) return
-    try { await apiSubscribeRevoke(group.keys[0]); if (owner === subscriptionScope()) await controller.warm(true) }
-    catch(e) { if (owner === subscriptionScope()) uni.showToast({title:e?.message||'关闭失败',icon:'none'}) }
-  }})
+const general = computed(() => state.value.groups.filter(g => g.quota < 5 && !pref.value.closed?.includes(g.templateId)))
+const special = computed(() => extra.value.filter(item => item.groups?.length && item.groups[0].quota < item.limit && !pref.value.closed?.includes(item.key)))
+const available = computed(() => general.value.length + special.value.length)
+const waiting = computed(() => special.value.filter(item => !item.done))
+const pending = computed(() => state.value.remaining + waiting.value.length)
+const hasClosed = computed(() => rows.value.some(item => item.closed))
+const buttonText = computed(() => {
+  if (busy.value) return '正在处理…'
+  if (!available.value) return hasClosed.value ? '暂无可补充的提醒' : '提醒次数已满'
+  if (!pending.value) return '再补充一次'
+  if (!state.value.remaining && waiting.value.length) return '订阅' + waiting.value[0].name
+  if (pending.value < available.value || last.value) return '继续订阅'
+  return '订阅全部提醒'
+})
+const batchHint = computed(() => {
+  const total = state.value.remaining
+  if (!total) return '下一项为' + waiting.value[0]?.name
+  if (state.value.separate) return '微信跳过了部分提醒，再点一次可单独确认'
+  if (total <= 3 && !waiting.value.length) return '本次可一起确认 ' + total + ' 组提醒'
+  return '还需确认 ' + pending.value + ' 组，微信一次最多确认 3 个不同模板'
+})
+
+// 各用途的票据彼此隔离。同一微信模板被个人消息、客服接待和会话共用时，一张回执只能交给其中一处。
+function addExtra(key, name, url, limit, seq) {
+  const item = { key, name, url, limit, done: false }
+  const valid = () => alive && generation === seq && owner === subscriptionScope()
+  const session = createSubscriptionController({
+    identity: subscriptionScope,
+    prepare: async () => {
+      const { data } = await post(url + '/prepare', {})
+      if (data.firstMessage) return { enabled: false, rows: [] }
+      item.limit = Number(data.limit) > 0 ? Number(data.limit) : limit
+      return data
+    },
+    accept: async data => (await post(url + '/accept', data)).data,
+    request: options => uni.requestSubscribeMessage(options),
+    answered(ids, results) {
+      if (!valid()) return
+      item.done = true
+      refill.record(ids, results, key, true)
+    },
+    changed(next) {
+      if (!valid()) return
+      Object.assign(item, next)
+      if (next.error && !next.ticket && !next.retry) item.groups = []
+      extra.value = [...extra.value]
+    }
+  })
+  item.session = session
+  extra.value = [...extra.value, item]
+  return session.refresh()
 }
+function reset() {
+  generation++
+  for (const item of extra.value) item.session.dispose()
+  extra.value = []
+  last.value = issue.value = ''
+  reading.value = stopping.value = false
+}
+async function reload() {
+  if (!alive || !account.value || reading.value || stopping.value || retry.value || state.value.busy || extra.value.some(item => item.busy)) return
+  const next = subscriptionScope()
+  if (!next) return
+  if (owner !== next) { reset(); owner = next; controller.beginRound() }
+  reading.value = true
+  issue.value = ''
+  const seq = generation
+  const valid = () => alive && generation === seq && owner === subscriptionScope()
+  const tasks = [controller.warm(true)]
+  const target = currentReplyTarget()
+  let allowed = false
+  try {
+    const { data } = await get('/app/care/access')
+    allowed = data?.general === true || data?.booking === true
+  } catch {
+    if (valid()) issue.value = '客服提醒暂时无法核对，其他提醒仍可订阅。'
+  }
+  if (!valid()) return
+  // 刷新时重新核验接待资格和会话，过期的凭据不再出现在下一次点击的候选项里。
+  extra.value = extra.value.filter(item => {
+    const keep = item.key === 'care' ? allowed : !!target && item.key === 'reply:' + target
+    if (!keep) item.session.dispose()
+    return keep
+  })
+  for (const item of extra.value) tasks.push(item.session.refresh())
+  if (allowed && !extra.value.some(item => item.key === 'care'))
+    tasks.push(addExtra('care', '客服新咨询', '/app/care/reminders', 5, seq))
+  if (target && !extra.value.some(item => item.key === 'reply:' + target))
+    tasks.push(addExtra('reply:' + target, target === 'general' ? '普通咨询回复' : '最近的订房回复', '/app/care/reply-reminders/' + target, 1, seq))
+  await Promise.all(tasks)
+  if (valid()) reading.value = false
+}
+function resume(row) {
+  if (busy.value || retry.value || owner !== subscriptionScope() || !refill.isClosed(row.key)) return
+  const item = extra.value.find(entry => entry.key === row.key)
+  last.value = item ? item.key : 'normal'
+  if (item) item.session.ask([item.groups[0].templateId])
+  else if (row.bizKey) controller.ask(true, row.bizKey)
+}
+function subscribe() {
+  if (busy.value || retry.value || !available.value || owner !== subscriptionScope()) return
+  if (!pending.value) {
+    controller.beginRound()
+    for (const item of extra.value) item.done = false
+    extra.value = [...extra.value]
+  }
+  if (state.value.remaining) {
+    last.value = 'normal'
+    controller.ask(true)
+  } else {
+    const item = waiting.value[0]
+    if (!item) return
+    last.value = item.key
+    item.session.ask([item.groups[0].templateId])
+  }
+}
+function saveAgain() {
+  if (state.value.retry) return controller.retrySave()
+  extra.value.find(item => item.retry)?.session.retrySave()
+}
+function toggle(e) { refill.toggle(e.detail.value) }
+function openSettings() {
+  // #ifdef MP-WEIXIN
+  wx.openSetting({ withSubscriptions: true, complete: () => refill.refresh() })
+  // #endif
+}
+function stop(item) {
+  const scope = owner
+  uni.showModal({
+    title: '关闭这组提醒？', content: '将清空「' + item.name + '」剩余次数，并停止自动补充。站内消息照常接收。',
+    confirmText: '关闭提醒',
+    success: async result => {
+      if (!result.confirm || busy.value || retry.value || !alive || owner !== scope || scope !== subscriptionScope()) return
+      stopping.value = true
+      try {
+        const other = extra.value.find(r => r.key === item.key)
+        if (other) await post(other.url + '/stop', {})
+        else await apiSubscribeRevoke(item.bizKey)
+        if (!alive || owner !== scope || scope !== subscriptionScope()) return
+        refill.pause(item.key)
+        last.value = ''
+        if (other) { other.done = true; await other.session.refresh() }
+        else await controller.warm(true)
+      } catch { if (owner === scope) issue.value = '未能关闭提醒，请重试。' }
+      finally { if (owner === scope) stopping.value = false }
+    }
+  })
+}
+const goLogin = () => uni.navigateTo({ url: '/pages/auth/login' })
+watch(subscriptionScope, () => { reset(); owner = ''; reload() })
+onShow(async () => { await ensureSession(); await reload() })
+onBeforeUnmount(() => { alive = false; reset() })
 </script>
+
 <style scoped>
-.batch{margin:14px 0}.batch .hint{display:block;margin-top:6px}
-.k-body{padding:20px 16px 40px}.intro,.hint,.card-title,.error,.notice{display:block}.intro{font-size:18px;font-weight:600;line-height:1.6}.hint{font-size:12px;line-height:1.7;color:var(--k-muted);margin-top:8px}.subscription-card{padding:18px;margin-top:16px;background:var(--k-surface);border:1px solid var(--k-line2);border-radius:18px}.card-title{font-size:15px;font-weight:600;line-height:1.6}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.error{color:var(--k-alert);margin:12px 0}.notice{color:var(--k-green);margin:12px 0;line-height:1.7}.empty{padding:32px 0;display:flex;flex-direction:column;gap:20px}.tail{margin-top:22px}
-/* 2026-11-17 改版「小而精」（主人按样张第三版拍板）：浅灰底，每组提醒一张白卡（12 圆角、不描边；之前卡片没有底色）。功能和文字不变：订阅、再订阅一次、关闭、重试、查看全部都在 */
-.subscriptions{--k-bg:var(--k-page);--k-radius:12px;background:var(--k-page)}
-.subscriptions :deep(.k-navbar__title){font-family:var(--k-sans);font-size:16px;font-weight:600}
-.subscriptions :deep(.k-button.is-lg){height:44px;font-size:15px;box-shadow:none}
-.subscriptions :deep(.k-button.is-secondary){color:var(--k-red-deep)}
-.subscriptions :deep(.k-button){border-radius:999px}
-.k-body{padding:12px 12px 40px}
-.intro{padding:0 2px;font-size:15px;font-weight:700;line-height:1.5}
-.hint{margin-top:4px}
-.k-body>.hint{padding:0 2px}
-.subscription-card{margin-top:8px;padding:12px;border:0;border-radius:12px;background:var(--k-paper)}
-.card-title{font-size:14px}
-.actions{margin-top:10px}
-.tail{margin-top:16px}
-/* 11-18 第二轮：每张卡一颗的「订阅提醒 / 再订阅一次」改成浅底小按钮（28 高、浅棕底深棕字），整页不再排着十几颗实心棕钮；
-   「关闭此模板提醒」退成 12 号灰字。不可点时交给公共组件整体变淡 .45（颜色加 !important，免得被公共组件的不可点原色盖回实心棕） */
-/*    11-18 返修：看着仍 28 高，四周各 4 的透明边（和草稿箱「继续编辑」同一写法），点按高度 36；按钮行往左、上下各收 4，看着的位置不变 */
-.subscriptions .actions{gap:0;margin:6px 0 -4px -4px}
-.subscriptions .actions :deep(.k-button.is-sm){height:36px;padding:0 12px;border:4px solid transparent;border-radius:18px;font-size:12px;font-weight:500;box-shadow:none}
-.subscriptions .actions :deep(.k-button.is-sm.is-primary){border-color:transparent;background:var(--k-red-soft) padding-box!important;color:var(--k-red-deep)!important}
-.subscriptions .actions :deep(.k-button.is-sm.is-ghost){padding:0 8px;font-weight:400;color:var(--k-muted)!important}
-/* 未登录 / 读取中 / 未开放：白卡里居中的空状态，「去登录」是 32 高的次按钮小胶囊 */
-.empty{align-items:center;gap:8px;margin-top:8px;padding:28px 12px;border-radius:12px;background:var(--k-paper);font-size:12px;line-height:1.6;color:var(--k-muted);text-align:center}
-/* 「去登录」原来 48 高：看着 32，上下各 6 的透明边，点按高度仍是 44 */
-.subscriptions .empty :deep(.k-button.is-lg){height:44px;padding:0 16px;border:6px solid transparent!important;border-radius:22px;font-size:13px;font-weight:500;background:var(--k-paper) padding-box!important;box-shadow:inset 0 0 0 1px var(--k-red-line);color:var(--k-red-deep)!important}
-/* 11-18 第三轮：页边距 16；顶部首句 14 / 600 墨色、说明 12 灰字；提醒组合成一张白卡（每行最少 64 高，行间发丝线左缩进 12），
-   左边名字 14 / 600 + 说明 12 灰，右边一列：28 高小按钮、下面「关闭此模板提醒」12 号灰字；空状态加 56 浅棕方块 + 32 号图标 */
-.k-body{padding-left:16px;padding-right:16px}
-.intro{padding:0 4px;font-size:14px;font-weight:600;line-height:20px;color:var(--k-ink)}
-.k-body>.hint{padding:0 4px;line-height:1.6}
-.sub-list{margin-top:12px;border-radius:12px;background:var(--k-paper);overflow:hidden}
-.sub-list>.subscription-card{position:relative;display:flex;align-items:center;gap:12px;min-height:64px;margin:0;padding:10px 8px 10px 12px;border-radius:0;background:transparent;box-sizing:border-box}
-.sub-list>.subscription-card+.subscription-card::before{content:"";position:absolute;left:12px;right:0;top:0;height:1px;background:var(--k-line);transform:scaleY(.5);transform-origin:0 0}
-.sub-main{flex:1;min-width:0}
-.sub-list .card-title{font-size:14px;font-weight:600;line-height:20px;color:var(--k-ink)}
-.sub-list .hint{margin-top:2px;font-size:12px;line-height:1.5}
-.subscriptions .sub-list .actions{flex:0 0 auto;flex-direction:column;align-items:flex-end;flex-wrap:nowrap;gap:0;margin:-4px 0}
-.subscriptions .sub-list .actions :deep(.k-button.is-sm.is-ghost){height:28px;margin-top:-4px;padding:0 8px;border-width:0 4px;font-size:12px}
-.empty{display:flex;flex-direction:column;align-items:center;gap:0;padding:32px 16px 28px}
-.empty__ico{display:flex;align-items:center;justify-content:center;width:56px;height:56px;margin-bottom:12px;border-radius:16px;background:var(--k-red-soft)}
-.empty>text{font-size:14px;font-weight:500;line-height:1.6;color:var(--k-ink2)}
-.empty :deep(.k-button){margin-top:12px}
-.tail{padding:0 4px;text-align:left}
-/* 11-18 第三轮返修：顶部说明、页尾说明贴页边距 16（和卡片同一条左线）；右边一列「关闭此模板提醒」右对齐到小胶囊的右边缘；
-   320 宽：按钮挪到说明下面左对齐排成一行，文字占满整行，不再被挤成一两个字一行 */
-.intro,.k-body>.hint,.tail{padding-left:0;padding-right:0}
-.subscriptions .sub-list .actions :deep(.k-button.is-sm.is-ghost){margin-right:4px;padding-right:0;border-right-width:0}
-@media (max-width:359px){
-  .sub-list>.subscription-card{flex-direction:column;align-items:stretch;gap:0;padding-right:12px}
-  .subscriptions .sub-list .actions{flex-direction:row;align-items:center;margin:6px 0 -4px -4px}
-  .subscriptions .sub-list .actions :deep(.k-button.is-sm.is-ghost){margin-top:0;margin-right:0;padding:0 8px;border-width:4px}
-}
-/* 11-18 返修（第 2 轮）：每行的小胶囊都顶对齐（胶囊上沿和名字上沿齐），有两个操作和只有一个操作的行，胶囊在同一个位置；
-   320 宽：首句 13 号、按整句均衡折两行，不再第二行只剩「进展。」 */
-.sub-list>.subscription-card{align-items:flex-start;padding-top:14px;padding-bottom:14px}
-@media (max-width:359px){
-  .intro{font-size:13px;text-wrap:balance}
-}
-/* 11-18 第三轮返修（第 3 轮）：顶部首句 15 / 600（不再像公告那样 16 加粗），说明 12 号灰字；右侧「订阅提醒 / 再订阅一次」小胶囊最少 88 宽、字居中，一列按钮左右对齐 */
-.intro{font-size:15px;font-weight:600;line-height:21px}
-.k-body>.hint{font-size:12px;color:var(--k-muted)}
-.subscriptions .sub-list .actions :deep(.k-button.is-sm.is-primary){min-width:88px;justify-content:center}
-/* 11-18 第三轮返修（第 4 轮）：胶囊四周有 4 的透明边，最少宽改成 96（看得见的部分 88），「再订阅一次」「订阅提醒」左右两边都对齐；
-   行间发丝线右边也缩进 12，和左边一样 */
-.subscriptions .sub-list .actions :deep(.k-button.is-sm.is-primary){min-width:96px}
-.sub-list>.subscription-card+.subscription-card::before{right:12px}
-/* 11-18 第三轮返修（第 5 轮）：首句是说明不是标题：14 / 500 墨色，比卡内每行名字轻一档，第一眼落在下面的提醒列表上（320 宽仍 13 号） */
-.intro{font-size:14px;font-weight:500;line-height:20px}
-@media (max-width:359px){.intro{font-size:13px}}
-/* 11-18 微信核对：标题按业务名分段、段内不断行，只在「、」处换行，不再落下一个「核」字 */
-.sub-list .card-title__seg{white-space:nowrap}
-/* 11-18 第四轮（高级感）：像 iOS 的通知设置 —— 每行左边「名字 14 / 600 + 状态 12 灰 +（已订阅时）『关闭此模板提醒』12 / 500 暖棕文字」，
-   右边只留一颗 28 高描边小胶囊、竖直居中；一整列不再有浅棕色块。名字只在「、」处折行，首行能放几个业务就放几个；页首说明只在标点处折行 */
-.sub-list>.subscription-card{align-items:center}
-.subscriptions .sub-list .actions{align-self:center;margin:0}
-.subscriptions .sub-list .actions :deep(.k-button.is-sm.is-primary){min-width:88px;height:28px;min-height:28px;padding:0 12px;border:0;border-radius:14px;background:var(--k-paper);box-shadow:inset 0 0 0 1px var(--k-red-line);color:var(--k-red-deep);font-size:12px;font-weight:500}
-.sub-main :deep(.k-button.is-sm.is-ghost){display:inline-flex;width:auto;height:24px;min-height:24px;margin:4px 0 0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--k-red-deep);font-size:12px;font-weight:500}
-.sub-main :deep(.k-button.is-sm.is-ghost)::after{border:0}
-.sub-list .card-title{word-break:keep-all;overflow-wrap:anywhere}
-.sub-list .card-title__seg{white-space:normal}
-.k-body>.hint{word-break:keep-all;overflow-wrap:anywhere}
-@media (max-width:359px){
-  .subscriptions .sub-list .actions{margin:8px 0 0}
-}
-@media (max-width:359px){
-  .sub-list>.subscription-card{align-items:stretch}
-  .subscriptions .sub-list .actions{align-self:flex-start}
-}
-/* 11-18 第四轮返修：右边小胶囊真正变成白底细棕线（旧规则带 !important 的浅棕底压过了新写的白底，这里同样加 !important）；
-   「关闭此模板提醒」补上行高 24（微信 button 默认行高约 2.55，字会偏下）；
-   320 宽：小胶囊和「关闭此模板提醒」在同一行 —— 先「再订阅一次」、右边隔 12 是「关闭此模板提醒」，不再先看到关、后看到开 */
-.subscriptions .sub-list .actions :deep(.k-button.is-sm.is-primary){background:var(--k-paper)!important;color:var(--k-red-deep)!important}
-.sub-main :deep(.k-button.is-sm.is-ghost){line-height:24px}
-@media (max-width:359px){
-  .sub-list>.subscription-card{padding-bottom:14px}
-  .sub-main :deep(.k-button.is-sm.is-ghost){position:absolute;left:112px;bottom:16px;margin:0}
-}
-/* 11-19 微信实拍返修：一列描边胶囊减半，状态一眼分得出 ——
-   · 未授权的「订阅提醒」保留 28 高白底细棕线胶囊；
-   · 已授权的「再订阅一次」改成无边框 12 / 500 暖棕文字钮（同样 28 高、右边和胶囊同一条线）；
-   · 「关闭此模板提醒」是退订类次要操作：12 / 400 灰字，不再用暖棕抢主操作的颜色 */
-.subscriptions .sub-list .actions--again :deep(.k-button.is-sm.is-primary){min-width:0;padding:0 0 0 12px;background:transparent!important;box-shadow:none;justify-content:flex-end}
-.sub-main :deep(.k-button.is-sm.is-ghost){color:var(--k-muted);font-weight:400}
-@media (max-width:359px){
-  .subscriptions .sub-list .actions--again :deep(.k-button.is-sm.is-primary){padding:0;justify-content:flex-start}
-  .sub-main :deep(.k-button.is-sm.is-ghost){left:92px}
-}
+.subscriptions{background:var(--k-page);color:var(--k-ink)}
+.k-body{padding:12px 15px 40px}
+.summary,.list,.empty{border-radius:16px;background:var(--k-paper);padding:0 16px}
+.summary,.empty{padding:18px 16px}
+.headline,.toggle,.item,.list-title{display:flex;align-items:center;gap:8px}
+.headline{font-size:17px;font-weight:600}
+.guide,.note,.problem,.notice{display:block;line-height:1.65}
+.guide{font-size:14px;margin-top:10px;color:var(--k-ink2)}
+.toggle{margin-top:14px;padding-top:12px;border-top:1px solid var(--k-line2);font-size:15px;justify-content:space-between}
+.toggle switch{transform:scale(.85);transform-origin:right center}
+.note{margin-top:5px;font-size:12px;color:var(--k-muted)}
+.primary{margin-top:16px}
+.center{text-align:center}
+.list-title{margin:14px 2px 4px;font-size:15px;font-weight:600}
+.link{padding:4px;margin:0 0 0 auto;border:0;background:transparent;color:var(--k-red-deep);font-size:13px;line-height:28px}
+.link::after{border:0}
+.item{padding:12px 0}
+.item+.item{border-top:1px solid var(--k-line2)}
+.main{flex:1;min-width:0}
+.name{font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.stop{color:var(--k-muted)}
+.footer,.problem,.notice{margin:12px 2px}
+.problem,.notice{font-size:13px;color:var(--k-alert)}
+.notice{color:var(--k-green)}
+.empty{display:flex;align-items:center;gap:12px;flex-direction:column;text-align:center;font-size:14px}
 </style>

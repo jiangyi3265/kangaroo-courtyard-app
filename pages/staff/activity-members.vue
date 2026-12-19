@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page mb-page">
+  <view class="k-page staff-surface mb-page">
     <k-topbar :title="groupChatEnabled ? '成员与群聊' : '成员管理'" back />
     <view class="mb-body">
       <text v-if="d.title" class="mb-title">{{ d.title }}</text>

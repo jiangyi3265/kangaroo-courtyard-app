@@ -23,7 +23,7 @@ function base() {
     $refs: { jobRef: { validate: cb => validations.push(cb) }, formRef: { validate: cb => validations.push(cb) } },
     $auth: { hasPermi: () => true }, $modal: { msgSuccess() {}, msgWarning: v => warnings.push(v), msgError: v => warnings.push(v) } }
   const ctx = { ref: vue.ref, reactive: vue.reactive, computed: vue.computed, toRefs: vue.toRefs,
-    onBeforeUnmount: cb => unmounts.push(cb), onMounted() {}, watch() {},
+    onBeforeUnmount: cb => unmounts.push(cb), onMounted() {}, onActivated() {}, watch() {},
     window: { innerWidth: 1280 }, getCurrentInstance: () => ({ proxy }),
     listJob: async () => ({ rows: [], total: 0 }), listExt: async () => ({ rows: [], total: 0 }),
     listStoreOptions: async () => ({ rows: [] }), listStore: async () => ({ rows: [], total: 0 }),

@@ -159,7 +159,7 @@ test('R2 餐补：只要不包吃就出现（只包住 / 包住 / 不包食宿�
   h.run("form.value = newForm('volunteer')")
   assert.equal(h.run('mealShown.value'), false, '换工默认包吃包住')
   h.run("setBoard('room')")
-  assert.equal(h.run('mealShown.value'), true, '换工只包住')
+  assert.equal(h.run('mealShown.value'), false, '换工只包住也不显示餐补')
   assert.equal(h.run('form.value.mealAllowanceUnit'), 'day', '默认元/天')
   assert.deepEqual(plain(h.run('MEAL_UNITS')), [['元/天', 'day'], ['元/月', 'month']])
   assert.match(h.template, /<view v-if="mealShown" id="pf-meal" class="fc-field">/)
@@ -167,7 +167,7 @@ test('R2 餐补：只要不包吃就出现（只包住 / 包住 / 不包食宿�
 })
 
 test('R2 餐补：选填，空着不挡提交；金额不对就地标红（和服务端同一条规则）；提交带金额和单位，不出现时带空', async (t) => {
-  const h = await open(t, 'volunteer')
+  const h = await open(t, 'parttime')
   fillRequired(h)
   h.run("setBoard('room'); tried.value = true")
   assert.equal(h.run('errCount.value'), 0, '选填')
@@ -311,7 +311,7 @@ test('提交：七个键按约定的名字带上，老键一个不少', async (t
   await h.run('submitJob()')
   const p = h.log.created.at(-1)
   assert.deepEqual([p.mealAllowance, p.mealAllowanceUnit, p.petStatus, p.petImages, p.lodgingImages, p.lodgingVideo, p.lodgingVideoCover],
-    ['30', 'month', 'yes', ['/profile/upload/p.jpg'], ['/profile/upload/l.jpg'], '/profile/upload/videos/x.mp4', '/profile/upload/c.jpg'])
+    ['', '', 'yes', ['/profile/upload/p.jpg'], ['/profile/upload/l.jpg'], '/profile/upload/videos/x.mp4', '/profile/upload/c.jpg'])
   for (const k of ['title', 'work', 'hope', 'images', 'boardType', 'boardDesc', 'dailyHours', 'shiftTime', 'settleDesc', 'probation', 'trainDesc', 'category', 'genderPref', 'restMode', 'roomType', 'minDays', 'salaryType', 'salary', 'bonusEnabled', 'commissionEnabled', 'insuranceFlag', 'monthRedpacket', 'keywords']) assert.ok(k in p, k)
   // 线上任务不带这七个键
   assert.ok(!('mealAllowance' in plain(h.run("publishExtras({ jobType: 'online' })"))))
@@ -335,10 +335,10 @@ test('更多选填：新发布收起；项数按当前能见到的算（不包�
   const h = await open(t, 'volunteer')
   assert.equal(h.run('moreOpen.value'), false)
   // 2026-11-03 加了「性格」：每类各多 1 项；同一天改版把住宿照片视频（包住才有）、宠物（只给换工）也收进折叠区
-  assert.equal(h.run('moreCount.value'), 14, '招募性别已移到必填信息，不计入更多选填')
-  assert.match(h.run('moreSummary.value'), /^住宿照片、宠物、年龄、性格、技能、红包、奖金、保险等$/)
+  assert.equal(h.run('moreCount.value'), 11, '招募性别已移到必填信息，不计入更多选填')
+  assert.match(h.run('moreSummary.value'), /^住宿照片、宠物、年龄、性格、技能、额外福利、保险等$/)
   assert.equal(h.run('moreFilled.value'), 0)
-  h.run("form.value.age = '18–30岁'; form.value.monthRedpacket = true; setGen('hope', '能待满')")
+  h.run("form.value.age = '18–30岁'; form.value.bonusDesc = '赠门票'; setGen('hope', '能待满')")
   assert.equal(h.run('moreFilled.value'), 3)
   h.run("form.value.lodgingVideo = '/profile/upload/videos/x.mp4'; form.value.petStatus = 'none'")
   assert.equal(h.run('moreFilled.value'), 5, '住宿视频、宠物也算')
@@ -375,7 +375,7 @@ test('更多选填：完善商家岗位时里面有内容就默认展开，没�
 })
 
 test('报错不藏住：折叠区有错自动展开，等一下再滚到第一个错；不在折叠区的不用等；收起时头上写还差什么；操作条点了走同一段', async (t) => {
-  const h = await open(t, 'volunteer')
+  const h = await open(t, 'parttime')
   fillRequired(h)
   h.run("form.value.bonusEnabled = true")
   assert.equal(h.run('moreOpen.value'), false)
@@ -446,7 +446,15 @@ test('底部弹层：每一项的配置；confirm 写回 form；取消不改；�
   assert.equal(h.run('minDaysLabel.value'), '半个月')
   h.run('form.value.minDays = 10')
   assert.equal(h.run('minDaysLabel.value'), '10 天', '老岗位不在这几档的照实写')
-  assert.equal(conf('restMode').options.length, 7)
+  const shifts = conf('restMode').options
+  assert.deepEqual(shifts.map(o => o.value), ['1-2', '1-1', '2-1', '3-1', '4-1', '5-2', '6-1', '4-3', '3-2'])
+  assert.deepEqual(shifts.map(o => o.label), ['做一休二', '做一休一', '做二休一', '做三休一', '做四休一', '做五休二', '做六休一', '做四休三', '做三休二'])
+  for (const item of shifts) {
+    h.run("openSheet('restMode'); confirmSheet('" + item.value + "')")
+    assert.equal(h.run('form.value.restMode'), item.value)
+    assert.equal(h.run('restLabel.value'), item.label)
+  }
+  conf('restMode')
   assert.equal(h.run('sheetConf.value.emptyLabel'), '不选')
   h.run("confirmSheet('5-2')")
   assert.equal(h.run('restLabel.value'), '做五休二')
@@ -585,7 +593,7 @@ test('fc-sheet 模板和样式：遮罩、取消都不改；scroll-view 自己�
 test('填写屏不出浮动小钮，客服方块在操作条最左边；商家出、员工不出；小程序开微信客服，网页版去客服中心', () => {
   const jobs = src('pages/staff/jobs.vue')
   assert.match(jobs, /<k-topbar :title="formOpen \? [^"]*" back custom-back :fab="!formOpen \|\| !!submitted" @back="backFromPublish" \/>/)
-  assert.match(jobs, /<view class="fc-bar__btns"><fc-kefu \/><view class="fc-btn" hover-class="k-press-s" @click="submitJob"><text>\{\{ merchantStaff \? '提交' : '提交审核' \}\}<\/text><\/view><\/view>/)
+  assert.match(jobs, /<view class="fc-bar__btns">\s*<fc-kefu \/>\s*<view [^>]+@click="savePublishDraft"><text>保存草稿<\/text><\/view>\s*<view class="fc-btn" hover-class="k-press-s" @click="submitJob"><text>\{\{ merchantStaff \? '提交' : '提交审核' \}\}<\/text><\/view>\s*<\/view>/)
   assert.match(jobs, /import FcKefu from '\.\/components\/fc-kefu\.vue'/)
   const kefu = src('pages/staff/components/fc-kefu.vue')
   const mp = kefu.slice(kefu.indexOf('<!-- #ifdef MP-WEIXIN -->'), kefu.indexOf('<!-- #endif -->'))
@@ -609,15 +617,29 @@ test('填写屏不出浮动小钮，客服方块在操作条最左边；商家�
 const ROW = { jobId: 15057, title: '平潭海岛体验官', jobType: 'volunteer', status: 'published', statusLabel: '招聘中', boardType: 'room', images: [] }
 const EXTRAS = { jobId: 15057, jobType: 'volunteer', boardType: 'room', housing: true, mealShown: true, petShown: true, mealAllowance: '15.5', mealAllowanceUnit: 'month', petStatus: 'yes', petImages: ['/profile/upload/p.jpg'], lodgingImages: ['/profile/upload/l.jpg'], lodgingVideo: '', lodgingVideoCover: '' }
 
-test('住宿与宠物 菜单：线下岗位有，把关和换照片一样（合作商家上架后没有）；线上、已关闭没有；招聘中收在「改地点 / 筛选条件 / 照片 / 住宿…」里', async (t) => {
+test('住宿与宠物 菜单：线下岗位有，把关和换照片一样（合作商家上架后没有）；线上、已关闭没有；招聘中、暂停、草稿均从「修改帖子」进入', async (t) => {
   const h = jobsHarness({ rows: [ROW] })
   t.after(h.stop)
   await h.load()
   const menu = async (j) => { await h.run('jobActions(' + JSON.stringify(j) + ')'); return h.log.sheets.at(-1) }
   const live = plain(h.run('jobList.value[0]'))
-  assert.ok((await menu(live)).includes('改地点 / 筛选条件 / 照片 / 住宿…'))
-  assert.ok((await menu({ ...live, rawStatus: 'draft' })).includes('住宿与宠物'))
-  assert.ok(!(await menu({ ...live, jobType: 'online' })).join().includes('住宿'))
+  for (const rawStatus of ['published', 'paused', 'draft']) {
+    const job = { ...live, rawStatus }
+    assert.ok((await menu(job)).includes('修改帖子'))
+    const editing = jobsHarness({ rows: [ROW], extras: EXTRAS, picks: ['修改帖子', '住宿与宠物'] })
+    t.after(editing.stop)
+    await editing.load()
+    await editing.run('jobActions(' + JSON.stringify(job) + ')')
+    assert.equal(editing.log.sheets.length, 2)
+    assert.ok(editing.log.sheets[1].includes('住宿与宠物'))
+    assert.equal(editing.run('extrasSheet.value.jobId'), job.jobId)
+  }
+  assert.ok(!(await menu({ ...live, jobType: 'online' })).some(x => /住宿|修改帖子/.test(x)))
+  const count = h.log.sheets.length
+  await menu({ ...live, rawStatus: 'closed', canArchive: false })
+  assert.equal(h.log.sheets.length, count)
+  h.sandbox.staffCan = () => false
+  assert.ok(!(await menu(live)).some(x => /住宿|修改帖子/.test(x)))
   // 2026-11-03 主人：简化商家端——合作商家点卡片不再弹菜单（分享 / 暂停 / 恢复直接摆在卡片上），住宿与宠物由袋鼠工作人员补；待上架的只写一句去向
   const m = jobsHarness({ rows: [ROW], merchant: true })
   t.after(m.stop)
@@ -698,7 +720,7 @@ test('模板里新用到的名字都定义了（10.28.4 的空白页就是这个
   assert.deepEqual(noHover, [])
   assert.doesNotMatch(form, /<text[^>]*hover-class/)
   assert.doesNotMatch(form, /v-for="[a-z] in form|\bl\b in /, 'v-for 别名不用单字母 l')
-  for (const w of ['岗位标题', '岗位照片', '换工类型', '门店类型', '工作地点', '到岗日期', '最短期限', '招募人数', '工作内容', '每日工时', '休息排班', '薪资', '结算方式', '食宿', '餐补', '住宿条件', '住宿照片或视频', '店里有宠物吗', '宠物照片', '招募性别', '年龄', '技能 / 关键词', '其他要求', '上班时段', '食宿说明', '另有补贴', '试用期', '培训', '做满一个月有红包', '奖金', '提成', '为录用人员安排保险', '安心商家认证']) assert.ok(form.includes('>' + w + '<'), w)
+  for (const w of ['岗位标题', '岗位照片', '换工类型', '门店类型', '工作地点', '到岗日期', '最短期限', '招募人数', '工作内容', '每日工时', '休息排班', '薪资', '结算方式', '食宿', '餐补', '住宿条件', '住宿照片或视频', '店里有宠物吗', '宠物照片', '招募性别', '年龄', '技能 / 关键词', '其他要求', '上班时段', '食宿说明', '额外福利（选填）', '试用期', '培训', '做满一个月有红包', '奖金', '提成', '为录用人员安排保险', '安心商家认证']) assert.ok(form.includes('>' + w + '<'), w)
   for (const id of ['pf-title', 'pf-images', 'pf-address', 'pf-startDate', 'pf-work', 'pf-salary', 'pf-meal', 'pf-hope', 'pf-bonus', 'pf-commission']) assert.ok(form.includes('id="' + id + '"'), id)
   assert.doesNotMatch(form, /提交 → |pub-bar|pub-chip|pub-sec|k-tabbar mode/)
   assert.match(tpl, /<k-tabbar v-if="!formOpen \|\| submitted" mode="staff" active="work" \/>/)

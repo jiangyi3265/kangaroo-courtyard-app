@@ -1,8 +1,8 @@
 <template>
-  <view class="k-page volunteer-daily">
+  <view class="k-page staff-surface volunteer-daily">
     <k-topbar title="当地换工概况" back />
     <view class="k-body k-pad-tab vd-body">
-      <view class="vd-heading"><view><text class="vd-city">{{ data.city || '当地' }} · 换工招募</text><text class="vd-meta">{{ data.date || '' }} · 本城市全部合作门店</text></view><view class="vd-refresh" hover-class="k-press" @click="load">{{ loading ? '更新中…' : '刷新' }}</view></view>
+      <view class="vd-heading"><view><text class="vd-city">{{ data.city || '当地' }} · 换工招募</text><text class="vd-meta">{{ data.date || '' }} · {{ data.scope || '授权范围内门店' }}{{ data.storeCount == null ? '' : ' · ' + data.storeCount + ' 家' }}</text></view><view class="vd-refresh" hover-class="k-press" @click="load">{{ loading ? '更新中…' : '刷新' }}</view></view>
       <view v-if="error" class="vd-empty"><text>{{ error }}</text><k-button label="重新加载" size="md" type="outline" @click="load" /></view>
       <template v-else-if="loaded">
         <view class="vd-stats">
@@ -35,7 +35,7 @@
 import { ref, computed, watch } from 'vue'
 import { onLoad, onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import { get } from '@/common/request.js'
-import { ensureSession, hasStaffAccess, currentStaffStoreId, getMessageScopeKey, selectStaffStore } from '@/common/experience.js'
+import { ensureSession, hasStaffAccess, currentStaffStore, currentStaffStoreId, getMessageScopeKey, selectStaffStore } from '@/common/experience.js'
 import { go } from '@/common/screen.js'
 import { errText } from '@/common/ui.js'
 import R from '@/common/routes.js'
@@ -50,7 +50,7 @@ const rows = shop => {
 const visibleShops = computed(() => (data.value.shops || []).filter(s => tab.value === 'shortfall' ? s.shortfall > 0 : rows(s).length))
 const emptyText = computed(() => {
   if (focusAppId.value) return '这条提醒对应的记录已不在当前到期名单中'
-  return { shortfall: '当前城市暂无招聘中的换工缺口', arriving: '今天暂无预计到达的换工', leaving: '未来一周暂无合约到期的换工' }[tab.value]
+  return { shortfall: '当前范围暂无招募缺口', arriving: '今天暂无预计到达的换工', leaving: '未来一周暂无合约到期的换工' }[tab.value]
 })
 let seq = 0, booted = false, shown = false, visible = true, openedFocus = false, entryStore = ''
 function selectTab(key) {
@@ -73,6 +73,7 @@ async function load() {
     if (focusAppId.value && entryStore && String(store) !== entryStore) throw new Error('当前身份已切换，请重新打开提醒')
     const result = (await get('/app/staff/daily/volunteers', { storeId: store })).data || {}
     if (request !== seq || store !== currentStaffStoreId() || scope !== getMessageScopeKey()) return
+    if (currentStaffStore.value?.roleCode === 'manager' && result.storeCount == null) throw new Error('授权门店概况暂时无法加载')
     data.value = result; loaded.value = true
     if (visible && focusAppId.value && !openedFocus && visibleShops.value.length) {
       const person = rows(visibleShops.value[0])[0]

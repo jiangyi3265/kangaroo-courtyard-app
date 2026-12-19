@@ -1,13 +1,10 @@
 <template>
-  <view class="k-page dispatch-page">
+  <view class="k-page staff-surface dispatch-page">
     <template v-if="s===1">
-      <k-topbar title="需求看板" back custom-back @back="backScreen" />
-      <view class="board-tabs"><text :class="{active:dim==='city'}" @click="setDim('city')">按城市</text><text :class="{active:dim==='store'}" @click="setDim('store')">按门店</text></view>
-      <view class="board-filters"><button @click="pickCity"><k-icon name="map-pin" :size="14" color="muted" /><text>{{ board.city || '城市' }}</text><k-icon name="chevron-down" :size="12" color="muted" /></button><button @click="pickDate"><text>{{ board.date || '日期' }}</text><k-icon name="calendar-days" :size="14" color="muted" /></button><button class="filter" @click="pickType"><text>{{ typeLabel }}</text><k-icon name="list-filter" :size="16" color="ink2" /></button></view>
-      <view class="board k-pad-tab"><text class="board-title">需求总览</text><view class="legend"><view class="legend-item"><view class="swatch green" /><text>换工</text></view><view class="legend-item"><view class="swatch amber" /><text>兼职</text></view><view class="legend-item"><view class="swatch blue" /><text>全职</text></view></view>
-        <view class="board-grid"><view class="city-column"><view v-for="c in cities" :key="c.name" class="city-card" @click="cardActions(c)"><view class="city-head"><text>{{c.name}}</text><text>急缺 {{c.urgent}}</text></view><view class="city-labels"><text></text><text>换工</text><text>兼职</text><text>全职</text></view><view><text>总需求</text><text>{{c.need[0]}}</text><text>{{c.need[1]}}</text><text>{{c.need[2]}}</text></view><view><text>已安排</text><text>{{c.arranged[0]}}</text><text>{{c.arranged[1]}}</text><text>{{c.arranged[2]}}</text></view><view class="gap-row"><text>缺口</text><text>{{c.gap[0]}}</text><text>{{c.gap[1]}}</text><text>{{c.gap[2]}}</text></view></view></view>
-          <view class="heat-column"><view class="heat-card"><text>{{ heat.title || '需求热力日历' }}</text><view class="month"><text @click="shiftMonth(-1)">〈　{{ heat.month || '' }}</text><text @click="shiftMonth(1)">〉</text></view><view class="week"><text v-for="w in weeks" :key="w">{{w}}</text></view><view class="days"><text v-for="(d,i) in heatCells" :key="i" :class="d.c">{{ d.d || '' }}</text></view><view class="heat-legend"><view class="heat-legend-item"><view class="swatch low" /><text>低（0-5）</text></view><view class="heat-legend-item"><view class="swatch mid" /><text>中（6-15）</text></view><view class="heat-legend-item"><view class="swatch high" /><text>高（16-30）</text></view><view class="heat-legend-item"><view class="swatch urgent" /><text>紧急（30+）</text></view></view></view><text class="top-title">今日急缺门店 TOP5</text><view class="top-list"><view v-for="(t,i) in topStores" :key="t.name" @click="cardActions(t)"><text>{{i+1}}　{{t.name}}</text><text>缺口 <text>{{t.gap}}</text></text></view></view></view>
-        </view>
+      <k-topbar title="需求面板" back custom-back @back="backScreen" />
+      <view class="board-filters"><button @click="pickDate"><text>{{ board.date || '日期' }}</text><k-icon name="calendar-days" :size="14" color="muted" /></button><button class="filter" @click="pickType"><text>{{ typeLabel }}</text><k-icon name="list-filter" :size="16" color="ink2" /></button></view>
+      <view class="board k-pad-tab"><view class="heat-column"><view class="heat-card"><text>{{ heat.title || '需求热力日历' }}</text><view class="month"><text @click="shiftMonth(-1)">〈　{{ heat.month || '' }}</text><text @click="shiftMonth(1)">〉</text></view><view class="week"><text v-for="w in weeks" :key="w">{{w}}</text></view><view class="days"><text v-for="(d,i) in heatCells" :key="i" :class="[d.c, {chosen:d.d && heatDay(d.d) === board.date}]" class="t-M-staff-dispatch-L6-3" @click="selectHeatDay(d.d)">{{ d.d || '' }}</text></view><view class="heat-legend"><view class="heat-legend-item"><view class="swatch low" /><text>低（0-5）</text></view><view class="heat-legend-item"><view class="swatch mid" /><text>中（6-15）</text></view><view class="heat-legend-item"><view class="swatch high" /><text>高（16-30）</text></view><view class="heat-legend-item"><view class="swatch urgent" /><text>紧急（30+）</text></view></view></view><text class="top-title">{{ !board.date || board.date === todayCn() ? '今日' : board.date.slice(5) }}急缺门店 TOP5</text><view class="top-list"><text v-if="!topStores.length" class="board-empty">这一天没有招募缺口</text><view v-for="(t,i) in topStores" :key="t.storeId" @click="!isMouse && cardActions(t)"><text>{{i+1}}　{{t.name}}</text><text>缺口 <text>{{t.gap}}</text></text></view></view></view>
+        <text class="board-title">需求总览</text><view class="legend"><view class="legend-item"><view class="swatch green" /><text>换工</text></view><view class="legend-item"><view class="swatch amber" /><text>兼职</text></view><view class="legend-item"><view class="swatch blue" /><text>全职</text></view></view><view class="demand-totals"><view v-for="metric in boardTotals" :key="metric.key"><text>{{ metric.label }}</text><text>{{ metric.value }}</text></view></view><text class="board-title">各门店需求</text><view class="city-column"><view v-for="c in cities" :key="c.storeId || c.name" class="city-card" @click="!isMouse && cardActions(c)"><view class="city-head"><text>{{c.name}}</text><text>急缺 {{c.urgent}}</text></view><view class="city-labels"><text></text><text>换工</text><text>兼职</text><text>全职</text></view><view><text>总需求</text><text>{{c.need[0]}}</text><text>{{c.need[1]}}</text><text>{{c.need[2]}}</text></view><view><text>已安排</text><text>{{c.arranged[0]}}</text><text>{{c.arranged[1]}}</text><text>{{c.arranged[2]}}</text></view><view class="gap-row"><text>缺口</text><text>{{c.gap[0]}}</text><text>{{c.gap[1]}}</text><text>{{c.gap[2]}}</text></view></view></view>
       </view><k-tabbar mode="staff" active="work" />
     </template>
     <template v-else-if="s===2">
@@ -19,13 +16,13 @@
       </view><k-tabbar mode="staff" active="work" />
     </template>
     <template v-else-if="s===3">
-      <k-topbar title="紧急标记" back custom-back @back="backScreen" />
+      <k-topbar title="置顶店铺优先招募" back custom-back @back="backScreen" />
       <view class="urgent-page k-pad-tab"><text class="section-title">选择紧急等级</text><view class="urgent-levels"><view v-for="(u,i) in urgencies" :key="u.name" :class="{selected:i===level-1}" @click="level=i+1"><k-icon name="flag" :size="24" :color="u.color" fill="currentColor" /><text :style="{color:u.color}">{{u.name}}</text><text>{{u.desc}}</text><view v-if="i===level-1" class="level-check"><k-icon name="check" :size="10" color="white" :stroke="3" /></view></view></view>
         <text class="urgent-order-help">标记后，招募列表和岗位详情会显示醒目标记；有效期内按紧急等级优先展示，同等级按后台展示顺序排列。截止或暂停后取消紧急优先。</text>
         <view v-if="pushResult" class="urgent-result" aria-live="polite"><text class="urgent-result__title">{{ pushResult.title }}</text><text>{{ pushResult.summary }}</text><text v-for="reason in pushResult.reasons" :key="reason" class="urgent-result__reason">{{ reason }}</text><button @click="go('/pages/jobs/detail?jobId=' + adjJobId)">查看招募页 <k-icon name="chevron-right" :size="15" color="red" /></button></view>
         <text class="section-title">缺口情况</text><view class="gap-cards"><view><text>当前缺口</text><text>{{ urg.gap || 0 }} <text class="unit">人</text></text></view><view><text>预计影响场次</text><text>{{ sessions }} <text class="unit">场</text></text></view></view>
         <text class="section-title">截止时间</text><view class="deadline"><view @click="askDeadlineDate"><text>{{ dlDate }}</text><k-icon name="calendar-days" :size="16" color="muted" /></view><view @click="pickDeadlineTime"><text>{{ dlTime }}</text><k-icon name="clock-3" :size="16" color="muted" /></view></view>
-        <text v-if="urg.staffFallbackCount" class="vd-meta">所选员工均无人接收时，通知本店城市负责人（{{ urg.staffFallbackCount }} 人）。</text><view class="targets-title"><text class="section-title">触达对象</text><text>已选 {{ selTargets.length }} 项</text></view><view class="targets"><view v-for="(t,i) in targets" :key="t.key" @click="toggleTarget(t.key)"><view class="checkbox" :class="{checked:selTargets.includes(t.key)}"><k-icon v-if="selTargets.includes(t.key)" name="check" :size="13" color="white" /></view><text>{{t.label}}</text></view></view>
+        <text v-if="urg.staffFallbackCount" class="vd-meta">所选员工均无人接收时，通知本店大区经理（{{ urg.staffFallbackCount }} 人）。</text><view class="targets-title"><text class="section-title">触达对象</text><text>已选 {{ selTargets.length }} 项</text></view><view class="targets"><view v-for="(t,i) in targets" :key="t.key" @click="toggleTarget(t.key)"><view class="checkbox" :class="{checked:selTargets.includes(t.key)}"><k-icon v-if="selTargets.includes(t.key)" name="check" :size="13" color="white" /></view><text>{{t.label}}</text></view></view>
         <view class="push-row" role="switch" :aria-checked="push" @click="push=!push"><view><text>通知关注与收藏用户</text><text>{{ pushHint }}</text></view><view class="switch" :style="push ? '' : 'background:#D9D3C7'"><view :style="push ? '' : 'margin-left:0'" /></view></view>
         <text class="urgent-order-help">通知按用户的提醒设置发送，每个岗位24小时内最多通知用户一次。微信提醒还需用户授权，站内发送人数不代表微信已送达。关闭通知不影响公开招募标记。</text>
         <view class="preview"><text>预览提示</text><text>{{ previewText }}</text></view><button class="save" @click="saveUrgent"><text>确认标记并推送</text></button>
@@ -45,7 +42,6 @@
 </template>
 
 <script setup>
-import { selectCity } from '@/common/city-picker.js'
 // ---------------------------------------------------------------------------
 // 调度（员工端）接入情况：
 //   s=1 需求看板：apiDispatchBoard，只统计当前账号有授权的门店；总需求 = 招聘名额，已安排 = 已录用，缺口 = 两者之差；
@@ -63,7 +59,7 @@ import {
   apiDispatchBoard, apiDispatchAdjustInfo, apiDispatchAdjust, apiDispatchUrgentInfo, apiDispatchUrgent,
   apiDispatchLogs, apiDispatchUndo, apiDispatchExport
 } from '@/common/api.js'
-import { ensureSession, hasStaffAccess, currentStaffStoreId, selectStaffStore } from '@/common/experience.js'
+import { ensureSession, hasStaffAccess, currentStaffStore, currentStaffStoreId, selectStaffStore } from '@/common/experience.js'
 import { errText, confirm, alert, prompt, sheet, pickPaged, copy, isYmd, shiftDate, todayCn, serverTs, askTime } from '@/common/ui.js'
 
 const DEFAULT_AVATAR = '/static/media/profile-avatar.jpg'
@@ -102,9 +98,12 @@ async function loadScreen(v) {
 
 // ---------------- s=1 需求看板 ----------------
 const weeks = ['一', '二', '三', '四', '五', '六', '日']
-const dim = ref('city')
+const isMouse = computed(() => currentStaffStore.value?.roleCode === 'manager')
 const board = ref({})
-const boardQuery = ref({ city: '', date: '', type: '' })
+const boardTotals = computed(() => [['need','总需求'],['arranged','已安排'],['gap','缺口']].map(([key,label]) => ({
+  key, label, value: (board.value.cards || []).reduce((n, row) => n + (row[key] || []).reduce((sum,v) => sum + Number(v || 0), 0), 0)
+})))
+const boardQuery = ref({ date: '', type: '' })
 const TYPE_OPTS = [{ v: '', l: '全部类型' }, { v: 'volunteer', l: '换工' }, { v: 'parttime', l: '兼职' }, { v: 'fulltime', l: '全职' }]
 const cities = computed(() => board.value.cards || [])
 const heat = computed(() => board.value.heat || {})
@@ -117,19 +116,11 @@ async function loadBoard() {
   const request = ++boardRequest
   try {
     const q = boardQuery.value
-    const res = await apiDispatchBoard({ dim: dim.value, city: q.city || undefined, date: q.date || undefined, type: q.type || undefined })
+    const res = await apiDispatchBoard({ dim: isMouse.value ? 'allStores' : 'store', date: q.date || undefined, type: q.type || undefined })
     if (request === boardRequest) board.value = res.data || {}
   } catch (e) {
     if (request === boardRequest) toast(errText(e, '看板加载失败'))
   }
-}
-const setDim = (v) => { dim.value = v; loadBoard() }
-const pickCity = async () => {
-  const list = board.value.cities || []
-  const value = await selectCity({ value: boardQuery.value.city, items: list, hint: '选择已有门店授权的城市', emptyText: '暂无已授权城市' })
-  if (value === null) return
-  boardQuery.value.city = value
-  loadBoard()
 }
 const boardCalendarOpen = ref(false)
 const calendarDate = ref(todayCn())
@@ -149,6 +140,11 @@ const pickType = async () => {
   loadBoard()
 }
 // 热力日历翻月：之前点月份文字其实就是"上个月"，但只画了右边的〉，看不出能往前翻；现在月份前补上〈
+const heatDay = day => day && board.value.date ? board.value.date.slice(0,8) + String(day).padStart(2,'0') : ''
+function selectHeatDay(day) {
+  const date = heatDay(day)
+  if (date && date !== board.value.date) confirmBoardDate(date)
+}
 const shiftMonth = (n) => {
   const t = n < 0 ? heat.value.prev : heat.value.next
   if (!t) return
@@ -273,7 +269,7 @@ async function saveAdjust() {
   if (!delta.value) {
     // 名额不变也可以只做紧急标记（之前必须先改人数、保存后才进得了紧急标记）
     if (adj.value.job.status !== 'published') return toast('请先用 + / − 调整人数（已暂停的岗位不能标记紧急）')
-    if (await confirm('名额不变', `没有调整人数。要直接给「${adj.value.job.title}」做紧急标记吗？`)) goScreen(3)
+    if (await confirm('名额不变', `没有调整人数。要直接给「${adj.value.job.title}」设置优先招募吗？`)) goScreen(3)
     return
   }
   if (reason.value.length < 2) return toast('请填写调整原因')
@@ -570,4 +566,6 @@ async function exportLogs() {
 /* 放开之后，日期范围太长时字自己收成一行省略号（原来是被按钮直接裁掉） */
 .log-filters button>text{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .board-filters button::after,.log-filters button::after{content:'';position:absolute;left:0;right:0;top:-8px;bottom:-8px;width:auto;height:auto;border:0;border-radius:0;transform:none}
+.demand-totals {display:flex;gap:8px;margin:12px 0 16px}.demand-totals view {flex:1;padding:12px;background:var(--k-paper);border-radius:10px}.demand-totals text {display:block;font-size:12px;color:var(--k-muted)}.demand-totals text+text {font-size:23px;font-weight:650;color:var(--k-ink)}.board .heat-column,.board .city-column {width:100%;box-sizing:border-box}.board .board-title {display:block;margin-top:14px}
+.days .chosen{outline:2px solid var(--k-ochre);outline-offset:-2px;font-weight:700}.board-empty{display:block;padding:10px;color:var(--k-muted);font-size:12px}
 </style>

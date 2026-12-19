@@ -1,12 +1,12 @@
 <template>
-  <view class="k-page">
+  <view class="k-page staff-surface">
     <k-topbar title="员工入口" back custom-back @back="back" />
     <view class="k-body identity">
       <view class="badge"><k-icon name="briefcase-business" :size="28" color="red" /></view>
       <text class="k-title">{{ checking ? '正在确认员工权限…' : (hasStaffAccess ? '进入员工工作台' : '员工授权登录') }}</text>
-      <view class="copy"><text>员工由管理员授权。</text><text>登录后自动识别所属团队与权限，直接进入工作台。</text></view>
+      <view class="copy"><text v-if="hasStaffAccess && experience.account?.id" selectable>会员编号 {{ experience.account.id }}</text><text>员工由管理员授权。</text><text>登录后自动识别所属团队与权限，直接进入工作台。</text></view>
       <template v-if="hasStaffAccess">
-        <view v-for="grant in staffIdentities" :key="staffGrantKey(grant)" class="grant"><text>{{ grant.scopeKind === 'service-city' ? grant.city + ' · 商家申请统一处理' : (grant.storeName || (grant.city ? grant.city + (grant.roleCode === 'merchant' ? ' · 待绑定门店' : ' · 城市授权') : '已授权团队')) }}</text><k-chip tone="green">{{ grant.roleName || '员工' }}</k-chip></view>
+        <view v-for="grant in staffIdentities" :key="staffGrantKey(grant)" class="grant"><text>{{ grant.scopeKind === 'service-city' ? grant.city + ' · 商家申请统一处理' : grant.scopeName ? grant.scopeName + (grant.scopeKind === 'legacy-lead' ? ' · 原授权' : '') : (grant.storeName || (grant.city ? grant.city + (grant.roleCode === 'merchant' ? ' · 待绑定门店' : ' · 城市授权') : '已授权团队')) }}</text><k-chip tone="green">{{ grant.roleName || '员工' }}</k-chip></view>
       </template>
       <template v-else>
         <view class="status-card">

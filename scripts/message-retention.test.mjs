@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import vm from 'node:vm'
+import { installMessageSelection } from './message-selection-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parse, babelParse } from '@vue/compiler-sfc'
@@ -20,6 +21,7 @@ function page(file, stubs = {}) {
     apiMessages: async () => ({ rows: [], hasMore: false }), ensureSession: async () => {}, apiNotices: async () => ({ data: [] }),
     readSeenNotices: () => ({}), ...stubs })
   vm.createContext(context)
+  installMessageSelection(context)
   vm.runInContext(nodes.filter(n => n.type !== 'ImportDeclaration').map(n => source.slice(n.start, n.end)).join('\n'), context)
   return { run: script => vm.runInContext(script, context), timers, hooks, calls, context }
 }

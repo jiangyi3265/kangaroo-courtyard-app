@@ -1,10 +1,10 @@
 <template>
-  <view class="k-page wallet">
+  <view class="k-page staff-surface wallet">
     <k-topbar :title="titles[s - 1]" back custom-back @back="onBack" />
     <k-subscribe scenes="finance" label="订阅结算与提现提醒" />
 
     <view v-if="s === 1" class="k-body k-pad-tab wallet-page">
-      <view class="owner-card" @click="openHonor"><image :src="avatar" mode="aspectFill" /><view><view class="owner-line"><text class="owner-name">{{ w.nickname || '我' }}</text><k-chip v-if="ownerRole" tone="ochre" icon="star"><text>{{ ownerRole }}</text></k-chip></view><text class="owner-days">{{ daysText }}</text></view></view>
+      <view class="owner-card" role="button" :aria-label="canOpenHonor ? '荣誉与奖励' : '查看身份'" hover-class="k-press" @click="openHonor"><image :src="avatar" mode="aspectFill" /><view class="owner-info"><view class="owner-line"><text class="owner-name">{{ w.nickname || '我' }}</text><k-chip v-if="ownerRole" tone="ochre" icon="star"><text>{{ ownerRole }}</text></k-chip></view><text class="owner-days">{{ daysText }}</text></view><text class="owner-action">{{ canOpenHonor ? '荣誉与奖励' : '查看身份' }} ›</text></view>
       <view class="balance-card"><text class="card-label">可结算余额（元）</text><view class="k-between"><text class="balance">{{ availText }}</text><k-button size="sm" @click="toWithdraw" label="结算" /></view><text v-if="balanceNote" class="account">{{ balanceNote }}</text><text class="account">{{ payeeText }}</text></view>
       <view class="income-grid"><view class="income-card"><text class="card-label">本月收益（{{ w.monthRange }}）</text><text class="income-card__num">{{ monthText }}</text><text class="income-card__meta">较上月 <text class="k-green" :style="w.monthUp ? '' : 'color: var(--k-alert)'">{{ w.monthDelta }}</text></text></view><view class="income-card"><text class="card-label">待结算收益</text><text class="income-card__num">{{ pendingText }}</text><text class="income-card__meta">结算日 {{ w.nextSettle }}</text></view></view>
       <text class="section-title">收益来源占比 <text class="k-meta">（本月）</text></text>
@@ -62,7 +62,7 @@
 import { ref, computed, watch } from 'vue'
 import { useScreen, go, back, toast } from '@/common/screen.js'
 import { apiWallet, apiWalletEntries, apiWalletRules, apiWalletWithdraw, apiWalletWithdraws, apiMeSmsSend } from '@/common/api.js'
-import { ensureSession, experience } from '@/common/experience.js'
+import { ensureSession, currentStaffStore, staffIdentityLabel } from '@/common/experience.js'
 import { sheet, prompt, alert, confirm, copy, errText, pickPaged, shiftDate, todayCn, isYmd, yuan, fmtNum } from '@/common/ui.js'
 import { absUrl } from '@/common/upload.js'
 import R from '@/common/routes.js'
@@ -79,8 +79,14 @@ const s = useScreen(4, {
   }
 })
 const titles = ['我的钱包', '收益明细', '申请结算', '分佣规则']
-// 小标签写这个账号实际的角色名（服务端给的）；切换前 isManager 只算换工主理人，切换后也算城市负责人
-const ownerRole = computed(() => { if (!w.value.isManager) return ''; const list = (experience.account?.staffGrants || []).filter(g => g.active); return (list.find(g => g.roleCode === 'city_lead') || list.find(g => g.roleCode === 'manager') || {}).roleName || '' })
+// 同一账号可能兼任两个岗位。角色显示跟随工作台，荣誉入口仍要核对服务端授权。
+const ownerRole = computed(() => {
+  const current = currentStaffStore.value
+  if (!current || current.active === false) return ''
+  if (['manager', 'city_lead'].includes(current.roleCode) && !w.value.isManager) return ''
+  return current.roleName || ''
+})
+const canOpenHonor = computed(() => w.value.isManager && !!ownerRole.value && ['manager', 'city_lead'].includes(currentStaffStore.value?.roleCode))
 const onBack = () => { if (s.value > 1) s.value = 1; else back() }
 watch(s, (v) => { if (ready) loadScreen(v) })
 function loadScreen(v) {
@@ -110,14 +116,19 @@ const balanceNote = computed(() => (negative.value ? w.value.balanceNote || '有
 const monthText = computed(() => fen(w.value.monthFen))
 const pendingText = computed(() => fen(w.value.pendingFen))
 const payeeText = computed(() => (w.value.payee ? '收款账户：' + w.value.payee : '收款账户：未登记（由平台财务按结算协议登记）'))
-const SRC_STYLE = { stay: { icon: 'house', color: 'indigo', hex: '#3F5F82' }, shop: { icon: 'coffee', color: 'green', hex: '#4F856C' }, activity: { icon: 'users-round', color: 'ochre', hex: '#A46A1E' }, adjust: { icon: 'wallet-cards', color: 'ink', hex: '#3A322B' } }
+const SRC_STYLE = { stay: { icon: 'house', color: 'indigo', hex: '#3F5F82' }, shop: { icon: 'coffee', color: 'green', hex: '#4F856C' }, activity: { icon: 'users-round', color: 'ochre', hex: '#A46A1E' }, adjust: { icon: 'wallet-cards', color: 'ink', hex: '#3A322B' }, interview: { icon: 'camera', color: 'red', hex: '#9B4A3A' } }
 const sources = computed(() => {
   const list = (w.value.sources || []).map(x => ({ ...x, ...(SRC_STYLE[x.type] || SRC_STYLE.adjust) }))
   return list.length ? list : [{ type: '', label: '本月暂无收益', amount: '¥ 0.00', pct: '—', ...SRC_STYLE.adjust }]
 })
 const recent = computed(() => w.value.recent || null)
 const recentIcon = computed(() => (recent.value ? (SRC_STYLE[recent.value.type] || SRC_STYLE.adjust).icon : 'coffee'))
-const openHonor = () => { if (w.value.isManager) go(R.honor) }
+const openHonor = () => {
+  if (canOpenHonor.value) return go(R.honor)
+  const current = currentStaffStore.value
+  if (!current || current.active === false) return toast('请回工作台重新选择身份')
+  return alert('当前工作身份', staffIdentityLabel(current) + '\n可在工作台顶部切换工作身份。')
+}
 async function toWithdraw() {
   if (!w.value.payee) return alert('收款账户未登记', '结算打款到平台财务登记的收款账户。请先与平台签署结算协议并登记收款账户，登记后即可申请结算。')
   s.value = 3
@@ -151,7 +162,8 @@ async function loadEntries() {
     if (generation === entriesGeneration) entriesLoading.value = false
   }
 }
-const typeLabel = computed(() => (TYPES.find(t => t[0] === type.value) || TYPES[0])[1])
+// 下拉只放常用几类（微信弹出菜单最多 6 项）；从上面的来源卡片点进来的其他类型（如「采访奖励」）用卡片上的名字
+const typeLabel = computed(() => (TYPES.find(t => t[0] === type.value) || [0, (sources.value.find(x => x.type && x.type === type.value) || {}).label || TYPES[0][1]])[1])
 const rangeText = computed(() => (from.value ? `${from.value} ～ ${to.value}` : '本月'))
 // 没有明细时整行显示一句提示（见模板 earn-empty），不再塞进「订单信息」那一窄列里折成两行
 async function pickType() {
@@ -332,7 +344,11 @@ const tips = computed(() => rr.value.tips || [])
 .wallet .section-title .k-meta { font-weight: 400; }
 .wallet .owner-card { gap: 12px; height: auto; padding: 12px; border: 0; border-radius: 12px; }
 .wallet .owner-card image { width: 48px; height: 48px; }
-.wallet .owner-line { gap: 8px; }
+.wallet .owner-info { flex: 1; min-width: 0; }
+.wallet .owner-line { gap: 6px; flex-wrap: wrap; }
+.wallet .owner-card image, .wallet .owner-action { flex-shrink: 0; }
+.wallet .owner-action { font-size: 12px; color: var(--k-ochre); }
+.wallet .owner-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wallet .owner-name { font-family: var(--k-sans); font-size: 16px; font-weight: 700; }
 .wallet .owner-days { margin-top: 4px; font-size: 12px; }
 .wallet .balance-card { margin-top: 8px; padding: 14px 12px 12px; border: 0; border-radius: 12px; background: linear-gradient(180deg, #FFF8EE, var(--k-paper) 70%); }

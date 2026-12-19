@@ -26,6 +26,8 @@ function getNativeRecorder() {
 // #endif
 
 export const requestId = () => 'voice_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2,12)
+// 聊天框里没发出去的字：切后台回来、打开设置时聊天组件会被卸载重建，按房间和账号记下来再取回
+export const chatDrafts = {}
 const voiceGame = game => game === 'party' || game === 'undercover' ? game : 'werewolf'
 
 export const sendVoice = (code, filePath, data, game = 'werewolf') =>

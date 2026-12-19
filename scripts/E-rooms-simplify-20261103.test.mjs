@@ -295,6 +295,37 @@ function rooms(stubs = {}) {
   return { ...h, log, s }
 }
 
+test('换住客群码取消不上传不保存，确认后只更新图片和有效期', async t => {
+  const writes = []
+  const h = rooms({ apiStaffStayGroup: async (id, body) => writes.push([id, plain(body)]) })
+  t.after(h.stop)
+  let job = h.run('updateGroupQr(42)')
+  await flush()
+  assert.equal(h.run('datePick.value.title'), '群码有效期至')
+  h.run('closeDatePick(null)')
+  await job
+  assert.deepEqual(h.log.uploads, [])
+  assert.deepEqual(writes, [])
+  assert.deepEqual(h.log.toasts, [])
+  job = h.run('updateGroupQr(42)')
+  await flush()
+  h.run("closeDatePick('2026-11-08')")
+  await job
+  assert.equal(h.log.uploads.length, 1)
+  assert.deepEqual(writes, [[42, { qr: '/up/a.jpg', expire: '2026-11-08' }]])
+  assert.deepEqual(h.log.toasts, ['住客群码已更新'])
+})
+
+test('群码上传没有返回图片，禁止写空群码或提示成功', async t => {
+  const h = rooms({ uploadTo: async () => ({ data: {} }), apiStaffStayGroup: () => assert.fail('不能清空旧图') })
+  t.after(h.stop)
+  const job = h.run('updateGroupQr(42)')
+  await flush()
+  h.run("closeDatePick('2026-11-08')")
+  await assert.rejects(job, /群码上传失败/)
+  assert.deepEqual(h.log.toasts, [])
+})
+
 test('K3 卡片第四个按钮按状态变：草稿 / 驳回 / 下架 →「提交审核」、上线 →「下架」、审核中 →「审核中」；「房态」跳房型页 ?s=3；「更多」只剩 4 项', async (t) => {
   const h = rooms()
   t.after(h.stop)

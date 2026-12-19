@@ -1,0 +1,347 @@
+/* 12-13 小窝蹦跳：和大院子同一套高清跳跃图。普通跳 39 帧（cells-normal），大跳 54 帧（cells-high）。
+   裁切窗口和每帧补间（--n / --h）按年龄由 loft-art.js 算好写在行内样式里；下面四段帧动画与 PetHabitat 一字不差。
+   动画都写在这一份里：分成两份样式时，编译会给每份的动画名各加编号，互相引用就对不上。
+   图层一直挂着：.air 时跳跃图露出、站姿收起；.hopping 时动画在播（连跳之间摘掉一下，下一跳从第一帧重播）；.landed 时跳跃图收回、站姿回来。 */
+.hop-frames{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:0;transform-origin:50% 99.04%}
+.original-hop{position:absolute;pointer-events:none;overflow:hidden;display:block;transform-origin:0 98.75477%}
+.original-hop__sheet{position:absolute;left:-1.25%;top:-1.02302%;max-width:none;width:922.5%;height:612.27621%;will-change:transform}
+.original-hop__sheet.hd{opacity:0}.original-hop__sheet.hd.ready{opacity:1}
+.actor.hopping .original-hop__sheet{animation:cells-normal .64s steps(1,end) both}
+.actor.hopping .original-hop{animation:eyes-normal .64s linear both}
+.actor.hopping.high .original-hop__sheet{animation:cells-high .9s steps(1,end) both}
+.actor.hopping.high .original-hop{animation:eyes-high .9s linear both}
+.actor.hopping .figure{animation:lift .64s linear both}
+.actor.hopping.high .figure{animation:lift-high .9s linear both}
+/* 上下楼（.far）：同一套大跳放慢到 1.35 秒，帧、眼睛补间、起落弧线一起放慢，起落时刻的比例不变（loft-motion.js 的 AIR.far） */
+.actor.hopping.high.far .original-hop__sheet,.actor.hopping.high.far .original-hop{animation-duration:1.35s}
+.actor.hopping.high.far .figure{animation:lift-far 1.35s linear both}
+/* 起跳、落地换图（过渡图没下载好时用，下载好了见后面的 .turned）：一刀切换，任何一刻站姿和跳跃图不同时露出（12-13 用的交叉淡入淡出会叠出两个脑袋）。
+   起跳：站姿 70 毫秒内绕脚底歪一下、压扁或拉长（--hold-to），到第 70 毫秒消失，同一刻跳跃图出现（steps 一步到位，不半透明）。
+   落地：跳跃图立刻收起（摘掉 .air 就回到透明），站姿从 --pose-from 直起来。变形量按年龄由 loft-art.js 的 HOP_MORPH 写在 .figure 上，按眼睛位置算的。 */
+.actor.air .stand{animation:hold-lean 70ms linear both,hold-hide 70ms steps(1,end) both}
+.actor.air .hop-frames{animation:frames-show 70ms steps(1,end) both}
+.actor.landed .stand{animation:pose-in 150ms ease-out}
+@keyframes hold-lean{from{transform:none}to{transform:var(--hold-to)}}
+@keyframes hold-hide{from{opacity:1}to{opacity:0}}
+@keyframes frames-show{from{opacity:0}to{opacity:1}}
+@keyframes pose-in{from{transform:var(--pose-from)}to{transform:none}}
+/* 12-16 站着 ↔ 跳的过渡图（.turned：这一下过渡图已经下载好）。站姿、过渡图、跳跃图任何一刻只露一张，都是一步到位换，不半透明。
+   起跳：过渡图 6 格放完，正好露出跳跃图第 6 格（普通跳 6/39、大跳 6/54、上下楼放慢的 6/54）；落地：过渡图 9 格、150 毫秒，放完露出站姿。
+   起跳和落地的动画名字不能一样：刚落地就又起跳时，名字没变浏览器不会重播，会空一下。 */
+.turn-frames{position:absolute;overflow:hidden;pointer-events:none;opacity:0}
+.turn-sheet{position:absolute;left:-1.25%;top:-1.02302%;max-width:none;width:922.5%;height:204.09207%;will-change:transform}
+.actor.turned.air .stand{animation:stand-off .1s linear both}
+.actor.turned.air .turn-frames{animation:turn-off 98.46154ms steps(1,end) both}
+.actor.turned.air .turn-sheet{animation:turn-up 98.46154ms steps(6,end) both}
+.actor.turned.air .hop-frames{animation:frames-show 98.46154ms steps(1,end) both}
+.actor.turned.air.high .turn-frames,.actor.turned.air.high .turn-sheet,.actor.turned.air.high .hop-frames{animation-duration:.1s;animation-delay:-3ms}
+.actor.turned.air.high.far .turn-frames,.actor.turned.air.high.far .turn-sheet,.actor.turned.air.high.far .hop-frames{animation-duration:.15s}
+.actor.turned.landed .stand{animation:stand-back 150ms steps(1,end) -3ms both}
+.actor.turned.landed .turn-frames{animation:turn-gone 150ms steps(1,end) -3ms both}
+.actor.turned.landed .turn-sheet{animation:turn-down 150ms steps(9,end) -3ms both}
+@keyframes stand-off{from,to{opacity:0}}
+@keyframes stand-back{from{opacity:0}to{opacity:1}}
+@keyframes turn-off{from{opacity:1}to{opacity:0}}
+@keyframes turn-gone{from{opacity:1}to{opacity:0}}
+@keyframes turn-up{from{transform:translate(0,0)}to{transform:translate(-66.66667%,0)}}
+@keyframes turn-down{from{transform:translate(0,-50%)}to{transform:translate(-100%,-50%)}}
+/* 12-16 戴的东西：位置和每一刻跟到哪都由 loft-wear.js 算好写在行内样式里（--a 普通跳、--b 大跳、--d 落地、--c 连跳之间停着那一下）。
+   高清跳跃图没下载好时（没有 .live）跟着站着的那张一起蹦，自己不另外动。 */
+.wears{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:0;transform-origin:50% 99.04%}.wears.on{opacity:1}
+.accessory{position:absolute;display:block;border-radius:7px;transform-origin:50% 50%}
+.actor.air .live .accessory{transform:var(--c)}
+.actor.hopping .live .accessory{animation:wear-normal .64s linear both}
+.actor.hopping.high .live .accessory{animation:wear-high .9s linear both}
+.actor.hopping.high.far .live .accessory{animation-duration:1.35s}
+/* 大跳每张图、落地过渡每张图正好都是 1/60 秒，换图的那一刻和屏幕刷新撞在同一刻：图层和位移层谁先换全凭舍入，落地那一下整只会错开一格（量到 12.5%）。
+   一起提前 3 毫秒，让每次刷新都落在一张图的中间。 */
+.actor.hopping.high .original-hop__sheet,.actor.hopping.high .original-hop,.actor.hopping.high .figure,.actor.hopping.high.far .figure,.actor.hopping.high .live .accessory{animation-delay:-3ms}
+.actor.landed .live .accessory{animation:wear-land 150ms linear}
+@keyframes wear-land{0%{transform:var(--d0)}22.22222%{transform:var(--d1)}44.44444%{transform:var(--d2)}66.66667%{transform:var(--d3)}100%{transform:none}}
+@keyframes wear-normal{
+0%{transform:var(--a0)}
+5.12821%{transform:var(--a1)}
+7.69231%{transform:var(--a2)}
+10.25641%{transform:var(--a3)}
+15.38462%{transform:var(--a4)}
+20.51282%{transform:var(--a5)}
+23.07692%{transform:var(--a6)}
+28.20513%{transform:var(--a7)}
+30.76923%{transform:var(--a8)}
+35.89744%{transform:var(--a9)}
+46.15385%{transform:var(--a10)}
+48.71795%{transform:var(--a11)}
+56.41026%{transform:var(--a12)}
+61.53846%{transform:var(--a13)}
+66.66667%{transform:var(--a14)}
+71.79487%{transform:var(--a15)}
+74.35897%{transform:var(--a16)}
+76.92298%{transform:var(--a17)}
+76.92308%{transform:var(--a18)}
+82.05128%{transform:var(--a19)}
+84.61538%{transform:var(--a20)}
+89.74359%{transform:var(--a21)}
+92.30769%{transform:var(--a22)}
+97.4359%,100%{transform:var(--a23)}
+}
+@keyframes wear-high{
+0%{transform:var(--b0)}
+3.7037%{transform:var(--b1)}
+5.55556%{transform:var(--b2)}
+7.40741%{transform:var(--b3)}
+11.11111%{transform:var(--b4)}
+14.81481%{transform:var(--b5)}
+16.66667%{transform:var(--b6)}
+20.37037%{transform:var(--b7)}
+22.22222%{transform:var(--b8)}
+38.88889%{transform:var(--b9)}
+40.74074%{transform:var(--b10)}
+46.2963%{transform:var(--b11)}
+51.85185%{transform:var(--b12)}
+55.55556%{transform:var(--b13)}
+59.25926%{transform:var(--b14)}
+70.37037%{transform:var(--b15)}
+74.07407%{transform:var(--b16)}
+75.92583%{transform:var(--b17)}
+75.92593%{transform:var(--b18)}
+79.62963%{transform:var(--b19)}
+81.48148%{transform:var(--b20)}
+85.18519%{transform:var(--b21)}
+87.03704%{transform:var(--b22)}
+88.88889%{transform:var(--b23)}
+94.44444%{transform:var(--b24)}
+98.14815%,100%{transform:var(--b25)}
+}
+/* 高清跳跃图还没下载好或下载失败（.frameless，蛋不算）：不露跳跃图层，站着的那张跟着 .figure 的起落弧线自己蹲一下、蹦起来、落地压一下。
+   起跳、着地的时刻和 lift / lift-high 一致（普通跳 38.5% / 76.9%，大跳 27.8% / 75.9%）。 */
+.actor.frameless .hop-frames,.actor.frameless.air .hop-frames{animation:none;opacity:0}
+.actor.frameless.air .stand,.actor.frameless.landed .stand{animation:none}
+.actor.frameless.hopping .stand,.actor.frameless.hopping .wears{animation:stand-hop .64s linear both}
+.actor.frameless.hopping.high .stand,.actor.frameless.hopping.high .wears{animation:stand-hop-high .9s linear both}
+.actor.frameless.hopping.high.far .stand,.actor.frameless.hopping.high.far .wears{animation-duration:1.35s}
+@keyframes stand-hop{0%,24%{transform:none}35%{transform:scale(1.06,.9)}41%{transform:scale(.95,1.07)}56%{transform:none}72%{transform:scale(.97,1.04)}79%{transform:scale(1.08,.9)}90%{transform:scale(.98,1.02)}100%{transform:none}}
+@keyframes stand-hop-high{0%,13%{transform:none}25%{transform:scale(1.07,.88)}31%{transform:scale(.94,1.08)}48%{transform:none}70%{transform:scale(.97,1.04)}78%{transform:scale(1.09,.88)}90%{transform:scale(.98,1.02)}100%{transform:none}}
+/* 起跳、最高点、着地的时刻和图集对齐（普通跳第 15 / 30 帧，大跳第 15 / 41 帧）；着地前多落 13.49% 接上着地那一帧，和大院子的弧线同理 */
+@keyframes lift{
+0%,38.46154%{transform:translateY(0);animation-timing-function:cubic-bezier(.5,1,.89,1)}
+55.00699%{transform:translateY(-62%);animation-timing-function:cubic-bezier(.11,0,.5,0)}
+76.92298%{transform:translateY(13.49%)}
+76.92308%,100%{transform:translateY(0)}
+}
+@keyframes lift-high{
+0%,27.77778%{transform:translateY(0);animation-timing-function:cubic-bezier(.5,1,.89,1)}
+48.48485%{transform:translateY(-119%);animation-timing-function:cubic-bezier(.11,0,.5,0)}
+75.92583%{transform:translateY(13.49%)}
+75.92593%,100%{transform:translateY(0)}
+}
+/* 上下楼本身就要跳一层楼高，额外的弧线低一些（-80%，平常大跳 -119%），起跳、快落地时一帧不会挪太远；起落时刻和着地前多落的 13.49% 与 lift-high 相同 */
+@keyframes lift-far{
+0%,27.77778%{transform:translateY(0);animation-timing-function:cubic-bezier(.5,1,.89,1)}
+48.48485%{transform:translateY(-80%);animation-timing-function:cubic-bezier(.11,0,.5,0)}
+75.92583%{transform:translateY(13.49%)}
+75.92593%,100%{transform:translateY(0)}
+}
+/* 还是蛋：不换成小袋鼠，蛋自己蹲一下、蹦起来、落地压扁；平时隔一会儿自己晃两下 */
+.actor.egg .stand{transform-origin:50% 100%}
+.actor.egg.air .stand,.actor.egg.landed .stand{animation:none}
+.actor.egg.hopping .stand{animation:egg-hop .64s linear both}
+.actor.egg.hopping.high .stand{animation:egg-hop .9s linear both}
+.actor.egg.hopping.high.far .stand{animation-duration:1.35s}
+.actor.egg:not(.air) .portrait.on{transform-origin:50% 100%;animation:egg-wobble 3.6s ease-in-out infinite}.actor.egg.dozing .portrait.on{animation:none}
+@keyframes egg-hop{0%{transform:none}30%{transform:scale(1.1,.86)}40%{transform:scale(.92,1.1)}56%{transform:rotate(-7deg)}74%{transform:scale(.95,1.06) rotate(3deg)}84%{transform:scale(1.13,.85)}92%{transform:scale(.97,1.03)}100%{transform:none}}
+@keyframes egg-wobble{0%,60%,100%{transform:none}68%{transform:rotate(-8deg)}76%{transform:rotate(7deg)}84%{transform:rotate(-4deg)}91%{transform:rotate(2deg)}}
+@keyframes cells-normal{
+0%{transform:translate(0.00000%,0.00000%)}
+2.5641%{transform:translate(-11.11111%,0.00000%)}
+5.12821%{transform:translate(-22.22222%,0.00000%)}
+7.69231%{transform:translate(-33.33333%,0.00000%)}
+10.25641%{transform:translate(-44.44444%,0.00000%)}
+12.82051%{transform:translate(-55.55556%,0.00000%)}
+15.38462%{transform:translate(-66.66667%,0.00000%)}
+17.94872%{transform:translate(-77.77778%,0.00000%)}
+20.51282%{transform:translate(-88.88889%,0.00000%)}
+23.07692%{transform:translate(0.00000%,-16.66667%)}
+25.64103%{transform:translate(-11.11111%,-16.66667%)}
+28.20513%{transform:translate(-22.22222%,-16.66667%)}
+30.76923%{transform:translate(-33.33333%,-16.66667%)}
+33.33333%{transform:translate(-44.44444%,-16.66667%)}
+35.89744%{transform:translate(-55.55556%,-16.66667%)}
+38.46154%{transform:translate(-66.66667%,-16.66667%)}
+41.02564%{transform:translate(-77.77778%,-16.66667%)}
+43.58974%{transform:translate(-88.88889%,-16.66667%)}
+46.15385%{transform:translate(0.00000%,-33.33333%)}
+48.71795%{transform:translate(-11.11111%,-33.33333%)}
+51.28205%{transform:translate(-22.22222%,-33.33333%)}
+53.84615%{transform:translate(-33.33333%,-33.33333%)}
+56.41026%{transform:translate(-44.44444%,-33.33333%)}
+58.97436%{transform:translate(-55.55556%,-33.33333%)}
+61.53846%{transform:translate(-66.66667%,-33.33333%)}
+64.10256%{transform:translate(-77.77778%,-33.33333%)}
+66.66667%{transform:translate(-88.88889%,-33.33333%)}
+69.23077%{transform:translate(0.00000%,-50.00000%)}
+71.79487%{transform:translate(-11.11111%,-50.00000%)}
+74.35897%{transform:translate(-22.22222%,-50.00000%)}
+76.92308%{transform:translate(-33.33333%,-50.00000%)}
+79.48718%{transform:translate(-44.44444%,-50.00000%)}
+82.05128%{transform:translate(-55.55556%,-50.00000%)}
+84.61538%{transform:translate(-66.66667%,-50.00000%)}
+87.17949%{transform:translate(-77.77778%,-50.00000%)}
+89.74359%{transform:translate(-88.88889%,-50.00000%)}
+92.30769%{transform:translate(0.00000%,-66.66667%)}
+94.87179%{transform:translate(-11.11111%,-66.66667%)}
+97.4359%{transform:translate(-22.22222%,-66.66667%)}
+100%{transform:translate(0.00000%,0.00000%)}}
+@keyframes eyes-normal{
+0%,2.5641%,5.12821%,7.69231%,10.25641%,12.82051%,15.38462%,17.94872%,20.51282%,23.07692%,25.64103%,28.20513%,30.76923%,33.33333%,35.89744%,38.46154%,41.02564%,43.58974%,46.15385%,48.71795%,51.28205%,53.84615%,56.41026%,58.97436%,61.53846%,64.10256%,66.66667%,69.23077%,71.79487%,74.35897%,76.92308%,79.48718%,82.05128%,84.61538%,87.17949%,89.74359%,92.30769%,94.87179%,97.4359%,100%{transform:none}
+2.564%{transform:var(--n0)}
+5.12811%{transform:var(--n1)}
+7.69221%{transform:var(--n2)}
+10.25631%{transform:var(--n3)}
+12.82041%{transform:var(--n4)}
+15.38452%{transform:var(--n5)}
+17.94862%{transform:var(--n6)}
+20.51272%{transform:var(--n7)}
+23.07682%{transform:var(--n8)}
+25.64093%{transform:var(--n9)}
+28.20503%{transform:var(--n10)}
+30.76913%{transform:var(--n11)}
+33.33323%{transform:var(--n12)}
+35.89734%{transform:var(--n13)}
+38.46144%{transform:var(--n14)}
+41.02554%{transform:var(--n15)}
+43.58964%{transform:var(--n16)}
+46.15375%{transform:var(--n17)}
+48.71785%{transform:var(--n18)}
+51.28195%{transform:var(--n19)}
+53.84605%{transform:var(--n20)}
+56.41016%{transform:var(--n21)}
+58.97426%{transform:var(--n22)}
+61.53836%{transform:var(--n23)}
+64.10246%{transform:var(--n24)}
+66.66657%{transform:var(--n25)}
+69.23067%{transform:var(--n26)}
+71.79477%{transform:var(--n27)}
+74.35887%{transform:var(--n28)}
+76.92298%{transform:var(--n29)}
+79.48708%{transform:var(--n30)}
+82.05118%{transform:var(--n31)}
+84.61528%{transform:var(--n32)}
+87.17939%{transform:var(--n33)}
+89.74349%{transform:var(--n34)}
+92.30759%{transform:var(--n35)}
+94.87169%{transform:var(--n36)}
+97.4358%{transform:var(--n37)}
+99.9999%{transform:var(--n38)}
+}
+@keyframes cells-high{
+0%{transform:translate(0.00000%,0.00000%)}
+1.85185%{transform:translate(-11.11111%,0.00000%)}
+3.7037%{transform:translate(-22.22222%,0.00000%)}
+5.55556%{transform:translate(-33.33333%,0.00000%)}
+7.40741%{transform:translate(-44.44444%,0.00000%)}
+9.25926%{transform:translate(-55.55556%,0.00000%)}
+11.11111%{transform:translate(-66.66667%,0.00000%)}
+12.96296%{transform:translate(-77.77778%,0.00000%)}
+14.81481%{transform:translate(-88.88889%,0.00000%)}
+16.66667%{transform:translate(0.00000%,-16.66667%)}
+18.51852%{transform:translate(-11.11111%,-16.66667%)}
+20.37037%{transform:translate(-22.22222%,-16.66667%)}
+22.22222%{transform:translate(-33.33333%,-16.66667%)}
+24.07407%{transform:translate(-44.44444%,-16.66667%)}
+25.92593%{transform:translate(-55.55556%,-16.66667%)}
+27.77778%{transform:translate(-66.66667%,-16.66667%)}
+29.62963%{transform:translate(-33.33333%,-66.66667%)}
+31.48148%{transform:translate(-77.77778%,-16.66667%)}
+33.33333%{transform:translate(-44.44444%,-66.66667%)}
+35.18519%{transform:translate(-88.88889%,-16.66667%)}
+37.03704%{transform:translate(-55.55556%,-66.66667%)}
+38.88889%{transform:translate(0.00000%,-33.33333%)}
+40.74074%{transform:translate(-11.11111%,-33.33333%)}
+42.59259%{transform:translate(-22.22222%,-33.33333%)}
+44.44444%{transform:translate(-66.66667%,-66.66667%)}
+46.2963%{transform:translate(-33.33333%,-33.33333%)}
+48.14815%{transform:translate(-44.44444%,-33.33333%)}
+50%{transform:translate(-77.77778%,-66.66667%)}
+51.85185%{transform:translate(-55.55556%,-33.33333%)}
+53.7037%{transform:translate(-66.66667%,-33.33333%)}
+55.55556%{transform:translate(-88.88889%,-66.66667%)}
+57.40741%{transform:translate(-77.77778%,-33.33333%)}
+59.25926%{transform:translate(0.00000%,-83.33333%)}
+61.11111%{transform:translate(-88.88889%,-33.33333%)}
+62.96296%{transform:translate(-11.11111%,-83.33333%)}
+64.81481%{transform:translate(0.00000%,-50.00000%)}
+66.66667%{transform:translate(-22.22222%,-83.33333%)}
+68.51852%{transform:translate(-11.11111%,-50.00000%)}
+70.37037%{transform:translate(-33.33333%,-83.33333%)}
+72.22222%{transform:translate(-22.22222%,-50.00000%)}
+74.07407%{transform:translate(-44.44444%,-83.33333%)}
+75.92593%{transform:translate(-33.33333%,-50.00000%)}
+77.77778%{transform:translate(-44.44444%,-50.00000%)}
+79.62963%{transform:translate(-55.55556%,-50.00000%)}
+81.48148%{transform:translate(-66.66667%,-50.00000%)}
+83.33333%{transform:translate(-55.55556%,-83.33333%)}
+85.18519%{transform:translate(-77.77778%,-50.00000%)}
+87.03704%{transform:translate(-88.88889%,-50.00000%)}
+88.88889%{transform:translate(0.00000%,-66.66667%)}
+90.74074%{transform:translate(-66.66667%,-83.33333%)}
+92.59259%{transform:translate(-11.11111%,-66.66667%)}
+94.44444%{transform:translate(-77.77778%,-83.33333%)}
+96.2963%{transform:translate(-22.22222%,-66.66667%)}
+98.14815%{transform:translate(-88.88889%,-83.33333%)}
+100%{transform:translate(-88.88889%,-83.33333%)}}
+@keyframes eyes-high{
+0%,1.85185%,3.7037%,5.55556%,7.40741%,9.25926%,11.11111%,12.96296%,14.81481%,16.66667%,18.51852%,20.37037%,22.22222%,24.07407%,25.92593%,27.77778%,29.62963%,31.48148%,33.33333%,35.18519%,37.03704%,38.88889%,40.74074%,42.59259%,44.44444%,46.2963%,48.14815%,50%,51.85185%,53.7037%,55.55556%,57.40741%,59.25926%,61.11111%,62.96296%,64.81481%,66.66667%,68.51852%,70.37037%,72.22222%,74.07407%,75.92593%,77.77778%,79.62963%,81.48148%,83.33333%,85.18519%,87.03704%,88.88889%,90.74074%,92.59259%,94.44444%,96.2963%,98.14815%,100%{transform:none}
+1.85175%{transform:var(--h0)}
+3.7036%{transform:var(--h1)}
+5.55546%{transform:var(--h2)}
+7.40731%{transform:var(--h3)}
+9.25916%{transform:var(--h4)}
+11.11101%{transform:var(--h5)}
+12.96286%{transform:var(--h6)}
+14.81471%{transform:var(--h7)}
+16.66657%{transform:var(--h8)}
+18.51842%{transform:var(--h9)}
+20.37027%{transform:var(--h10)}
+22.22212%{transform:var(--h11)}
+24.07397%{transform:var(--h12)}
+25.92583%{transform:var(--h13)}
+27.77768%{transform:var(--h14)}
+29.62953%{transform:var(--h15)}
+31.48138%{transform:var(--h16)}
+33.33323%{transform:var(--h17)}
+35.18509%{transform:var(--h18)}
+37.03694%{transform:var(--h19)}
+38.88879%{transform:var(--h20)}
+40.74064%{transform:var(--h21)}
+42.59249%{transform:var(--h22)}
+44.44434%{transform:var(--h23)}
+46.2962%{transform:var(--h24)}
+48.14805%{transform:var(--h25)}
+49.9999%{transform:var(--h26)}
+51.85175%{transform:var(--h27)}
+53.7036%{transform:var(--h28)}
+55.55546%{transform:var(--h29)}
+57.40731%{transform:var(--h30)}
+59.25916%{transform:var(--h31)}
+61.11101%{transform:var(--h32)}
+62.96286%{transform:var(--h33)}
+64.81471%{transform:var(--h34)}
+66.66657%{transform:var(--h35)}
+68.51842%{transform:var(--h36)}
+70.37027%{transform:var(--h37)}
+72.22212%{transform:var(--h38)}
+74.07397%{transform:var(--h39)}
+75.92583%{transform:var(--h40)}
+77.77768%{transform:var(--h41)}
+79.62953%{transform:var(--h42)}
+81.48138%{transform:var(--h43)}
+83.33323%{transform:var(--h44)}
+85.18509%{transform:var(--h45)}
+87.03694%{transform:var(--h46)}
+88.88879%{transform:var(--h47)}
+90.74064%{transform:var(--h48)}
+92.59249%{transform:var(--h49)}
+94.44434%{transform:var(--h50)}
+96.2962%{transform:var(--h51)}
+98.14805%{transform:var(--h52)}
+}

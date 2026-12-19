@@ -37,8 +37,8 @@ function openPicker(options, cancelValue) {
 }
 
 /** 一屏列表单选：返回下标，取消返回 -1 */
-export const pickFromList = (items, { title = '请选择', value = -1 } = {}) =>
-  openPicker({ mode: 'list', title, items: items.map(String), value }, -1)
+export const pickFromList = (items, { title = '请选择', value = -1, identityList = false } = {}) =>
+  openPicker({ mode: 'list', title, items: items.map(String), value, ...(identityList ? { identityList } : {}) }, -1)
 
 /** 时刻：返回 'HH:mm'，取消返回 null；step 为分钟间隔 */
 export const pickTime = ({ title = '选择时间', value = '', step = 5 } = {}) =>

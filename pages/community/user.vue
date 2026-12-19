@@ -7,7 +7,7 @@
       <view v-else-if="error" class="profile-error"><view class="profile-error__ico"><k-icon name="user-round-x" :size="28" color="red" /></view><text>{{ error }}</text><button class="profile-secondary" @click="load(true)">重新加载</button></view>
       <view v-else-if="u.userId" class="profile-info">
         <view class="profile-head">
-          <image class="avatar" :class="{'member-frame':u.member?.frame}" :src="avatar" mode="aspectFill" @click="previewAvatar" @error="failedImages.avatar = true" />
+          <image class="avatar" :class="{'member-frame':u.member?.frame}" :src="avatar" mode="aspectFill" :aria-label="u.avatar && !failedImages.avatar ? '查看头像' : '默认头像'" :aria-disabled="!u.avatar || failedImages.avatar" @click="previewAvatar" @error="failedImages.avatar = true" />
           <view class="profile-heading"><view class="k-row k-gap6"><text class="profile-name">{{ u.name }}</text><k-chip v-if="u.petTitle || u.honoraryTitle" tone="ochre">{{ u.petTitle || u.honoraryTitle }}</k-chip></view><button class="profile-number" @click="copyNumber"><text>袋鼠号：{{ u.userId }}</text><k-icon name="copy" :size="12" color="white" /></button><member-mark :member="u.member" /></view>
           <button v-if="!u.isMe" class="profile-more" aria-label="更多操作" @click="moreActions"><k-icon name="ellipsis" :size="24" color="white" /></button>
         </view>
@@ -154,7 +154,7 @@ const copyNumber = () => copy(String(u.value.userId), '袋鼠号已复制')
 const postTitle = p => displayWording((p.topicLabel ? p.topicLabel + '｜' : '') + p.title, [u.value.name])
 const postCover = p => Array.isArray(p.images) && p.images[0] && !failedImages.value['p' + p.postId] ? absUrl(p.images[0]) : ''
 const openActivity = a => go(R.activity + '?id=' + a.activityId + '&channel=community')
-const previewAvatar = () => { if (u.value.avatar) uni.previewImage({ urls: [avatar.value] }) }
+const previewAvatar = () => { if (u.value.avatar && !failedImages.value.avatar) uni.previewImage({ urls: [avatar.value] }) }
 const relation = computed(() => {
   if (u.value.isMe) return '你正在查看自己的主页'
   if (u.value.blocked) return '你已屏蔽对方'

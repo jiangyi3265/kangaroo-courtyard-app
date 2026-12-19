@@ -2,7 +2,7 @@
   <view class="job-search" :class="{ 'job-search--travel': theme === 'travel', 'job-search--user': theme === 'travel' && userIcons }">
     <view class="js-box" :class="{ 'js-box--focus': focused }">
       <k-icon name="search" :size="16" color="muted" />
-      <input class="js-input" :value="modelValue" maxlength="30" confirm-type="search" :aria-label="placeholder" :placeholder="placeholder" placeholder-class="js-placeholder" @input="input" @focus="focus" @blur="blur" @confirm="search" />
+      <input class="js-input" :value="modelValue" maxlength="64" confirm-type="search" :aria-label="placeholder" :placeholder="placeholder" placeholder-class="js-placeholder" @input="input" @focus="focus" @blur="blur" @confirm="search" />
       <view v-if="modelValue" class="js-clear" aria-role="button" aria-label="清空搜索" hover-class="k-press" @click="clear"><k-icon name="x" :size="16" color="muted" /></view>
       <view class="js-go" aria-role="button" aria-label="搜索岗位" hover-class="k-press-s" @click="search"><text v-if="theme === 'travel'">搜索</text><k-icon v-else name="search" :size="16" color="white" /></view>
     </view>
@@ -15,7 +15,7 @@
           <text v-if="cities.includes(cityItem.city)" class="js-city__selected">已选</text><text v-else-if="cityItem.count" class="js-city__count">{{ cityItem.count }} 个岗位</text>
           <k-icon :name="cities.includes(cityItem.city) ? 'circle-check' : 'plus'" :size="16" :color="accent" />
         </view>
-        <text v-if="!suggestions.length" class="js-state">{{ loading ? '正在查找城市…' : failed ? '城市联想暂不可用，可重试或直接搜索岗位' : '没有匹配城市，可按当前文字搜索岗位' }}</text>
+        <text v-if="!suggestions.length" class="js-state">{{ loading ? '正在查找城市…' : failed ? '城市联想暂不可用，可重试或直接搜索岗位' : '点「搜索」查找岗位，也可以直接说想去哪、做什么' }}</text>
         <view v-if="failed" class="js-retry" hover-class="k-press" @click="loadCities"><text>重新加载城市</text></view>
       </scroll-view>
       <view class="js-keyword" hover-class="k-press" @click="search"><k-icon name="search" :size="16" :color="accent" /><text>搜索“{{ modelValue }}”相关岗位</text><k-icon name="chevron-right" :size="12" color="muted" /></view>

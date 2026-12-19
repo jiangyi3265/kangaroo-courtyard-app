@@ -353,6 +353,7 @@ function harness(){
  const imagePreview={value:null},imageSaveError={value:''},imageSaving={value:true};
  const imageDraft={value:null},imageSending={value:false},imageSendError={value:''};
  const msgs={value:[{msgId:7,type:'image'}]},draft={value:''},sending={value:false},messagesReady={value:true},messageError={value:''},conv={value:{convId:2}},s={value:1};
+ const retryRead={value:{convId:2}};
  ${declaration('closeImagePreview')}
  ${declaration('releaseImages')}
  ${declaration('clearPrivateState')}
@@ -362,7 +363,7 @@ function harness(){
  ${declaration('loadImage')}
  ${declaration('previewImageMessage')}
  ${declaration('loadMessages')}
- this.api={loadImage,previewImageMessage,loadMessages,clearPrivateState,closeImagePreview,mediaUrls,mediaResources,imagePreview,imageSaving,msgs};`,c);
+ this.api={loadImage,previewImageMessage,loadMessages,clearPrivateState,closeImagePreview,mediaUrls,mediaResources,imagePreview,imageSaving,msgs,retryRead};`,c);
  return {api:c.api,finish:()=>finish({url:'blob:already-authorized-before-recall',release:()=>released++}),released:()=>released};
 }
 test('late thumbnail cannot restore a message invalidated by a newer real list response',async()=>{
@@ -381,6 +382,7 @@ test('late preview cannot reopen a message invalidated by a newer real list resp
 });
 test('identity/private-state reset releases an in-flight save busy flag',()=>{
  const h=harness();assert.equal(h.api.imageSaving.value,true);h.api.clearPrivateState();assert.equal(h.api.imageSaving.value,false);
+ assert.equal(h.api.retryRead.value,null);
 });
 test('current image thumbnail still renders after its authorized response',async()=>{const h=harness(),pending=h.api.loadImage({msgId:7});h.finish();await pending;assert.equal(h.api.mediaUrls.value['7'],'blob:already-authorized-before-recall');assert.equal(h.released(),0)});
 test('current image preview opens but explicitly closed pending preview cannot reopen',async()=>{const a=harness(),ok=a.api.previewImageMessage({msgId:7});a.finish();await ok;assert.equal(a.api.imagePreview.value.msgId,7);const b=harness(),stale=b.api.previewImageMessage({msgId:7});b.api.closeImagePreview();b.finish();await stale;assert.equal(b.api.imagePreview.value,null);assert.equal(b.released(),1)});

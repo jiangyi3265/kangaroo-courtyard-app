@@ -1,18 +1,29 @@
 <template>
   <view class="k-page progress" :class="[$userSurface, { 'progress--nobar': s === 3 }]">
     <k-topbar title="审核进度" back custom-back @back="onBack" />
-      <departure-notice v-if="detail?.jobType === 'volunteer'" ref="departureNotice" :app-id="appId" />
+    <departure-notice v-if="detail?.jobType === 'volunteer'" :app-id="appId" :auto-prompt="detail.status === 'submitted'" />
     <k-order-mediation order-type="application" :order-id="appId" :volunteer-dispute="detail?.jobType === 'volunteer'" />
     <!-- 到店岗位：和报名页同一条 7 步进度（2026-10-18，见 ./apply-flow.js），按报名真实状态点亮，下面一句话说现在在等什么；线上任务照旧是交付六步 -->
     <view v-if="(detail || designMode) && !isOnline" class="steps steps--flow"><job-flow-steps :current="current" :arrival-enabled="canOpenArrival" @arrival="openArrival" :end-enabled="detail?.status === 'onboarded' || detail?.status === 'completed'" @end="go(R.jobInterview + '?appId=' + appId)" /><text v-if="flowTip" class="steps__tip">{{ flowTip }}</text></view>
     <view v-else-if="detail || designMode" class="steps"><k-steps :steps="stepNames" :current="current" /></view>
+    <city-companions v-if="isVolunteer" :detail="detail"/>
 
     <!-- 2026-11-03 主人圈掉到店岗位顶上这颗「联系主理人」：下面安全卡已有「联系 TA」，只给线上任务留着 -->
     <view v-if="detail && isOnline" class="contact-entry"><k-button type="outline" block icon="message-circle" @click="contactOwner">{{ contactLabel }}</k-button></view>
     <!-- 安全负责人、分享给亲友（2026-10-31 主人）：报名成功页离开后在这里还能找到；线上任务不出，已结束的报名组件自己不显示 -->
-    <view v-if="detail && !isOnline" class="safety-entry"><safety-share compact :app-id="appId" :status="detail.status" @ready="onTrip" /></view>
+    <view v-if="detail && !isOnline" class="safety-entry"><safety-share compact :app-id="appId" :status="detail.status" :refresh-key="contactRefresh" @ready="onTrip" /></view>
     <!-- 1 报名已提交 -->
-    <view v-if="s === 1" class="k-body k-pad-bottom">
+    <view v-if="s === 1" class="k-body k-pad-bottom" :class="{ 'progress-waiting': awaitingReview && !isOnline }">
+      <view v-if="canMulti" class="more-jobs">
+        <view class="more-jobs__head">
+          <view class="k-flex1">
+            <text class="more-jobs__title">用这份简历再投几家</text>
+            <text class="more-jobs__plan">{{ detail.arrivalDate }} 到岗 · {{ detail.stayDays }} 天</text>
+          </view>
+          <k-button type="secondary" size="sm" :disabled="multiLoading || multiBusy || withdrawing || loadState !== 'ready'" :label="multiLoading ? '读取中…' : multiPlan ? '收起岗位' : '一键多投'" @click="toggleMulti" />
+        </view>
+        <multi-apply v-if="multiPlan" :job="multiPlan" :job-id="detail.jobId" :arrival="detail.arrivalDate" :days="Number(detail.stayDays)" :gender="multiPlan.gender" :submit-tick="multiTick" @picked="multiCount = $event" @busy="multiBusy = $event" @login="go(R.login)" />
+      </view>
       <k-card :pad="16">
         <view class="hero">
           <view class="hero__art"><k-icon name="clipboard-list" :size="32" color="red" /></view>
@@ -25,10 +36,22 @@
         <view v-if="reviewEtaText" class="row"><view class="row__label"><k-icon name="clock" :size="16" color="muted" /><text>预计审核时长</text></view><text class="row__value">{{ reviewEtaText }}</text></view>
         <view class="row"><view class="row__label"><k-icon name="file-text" :size="16" color="muted" /><text>当前状态</text></view><view class="status"><text>{{ statusText }}</text></view></view>
         <view v-if="urgentInfo && (urgentInfo.urgent || urgentInfo.canUrgent)" class="row"><view class="row__label"><k-icon name="zap" :size="16" color="muted" /><text>加急投递</text></view><k-chip v-if="urgentInfo.urgent" tone="red" icon="zap">已加急</k-chip><k-button v-else type="secondary" size="xs" :label="urgentBusy ? '正在加急…' : urgentInfo.label" :disabled="urgentBusy" @click="onUrgent" /></view>
-        <view class="tip k-mt8"><text class="tip__title">温馨提示</text><text class="tip__text k-pre">{{ tipText }}</text></view>
+        <view class="tip k-mt8">
+          <view class="tip__head">
+            <text class="tip__title">温馨提示</text>
+            <k-subscribe v-if="awaitingReview && !isOnline" compact focused scenes="apply_progress" label="订阅微信提醒" />
+          </view>
+          <text class="tip__text k-pre">{{ tipText }}</text>
+        </view>
       </k-card>
       <!-- 撤回报名是危险操作：提醒红描边，不用实心主色（主人定：删除 / 危险操作保持红色）；主色实心给左边的「查看岗位 / 重新报名 / 签约到店」 -->
-      <k-bottom flat pad="12px 16px"><view class="k-flex1"><k-button block :disabled="blank" @click="onLeftAction">{{ leftActionText }}</k-button></view><view class="k-flex1 danger"><k-button type="outline" block :disabled="blank || !canWithdraw" @click="withdraw">撤回报名</k-button></view></k-bottom>
+      <k-bottom flat pad="12px 16px">
+        <view class="k-flex1">
+          <k-button v-if="canMulti && multiCount" block :disabled="multiBusy || withdrawing || loadState !== 'ready'" :label="multiBusy ? '投递中…' : '一键投递（' + multiCount + ' 家）'" @click="multiTick++" />
+          <k-button v-else block :disabled="blank || multiBusy" @click="onLeftAction">{{ leftActionText }}</k-button>
+        </view>
+        <view class="k-flex1 danger"><k-button type="outline" block :disabled="blank || !canWithdraw || multiBusy" @click="withdraw">撤回报名</k-button></view>
+      </k-bottom>
     </view>
 
     <!-- 2 审核通过 -->
@@ -50,7 +73,7 @@
       <view class="hero hero--plain">
         <view class="hero__art"><k-icon name="file-x" :size="32" color="red" /></view>
         <text class="hero__title">审核未通过</text>
-        <text class="hero__desc">很抱歉，本次报名未通过主理人审核。</text>
+        <text class="hero__desc">本次报名未通过审核。</text>
       </view>
       <k-card class="k-mt12 reason" :pad="14">
         <text class="reason__label">未通过原因</text>
@@ -61,7 +84,7 @@
       <view class="k-col k-gap8 k-mt8">
         <view v-for="a in actions" :key="a.text" class="action" hover-class="k-press" @click="a.fn"><k-icon :name="a.icon" :size="18" color="ink2" /><text>{{ a.text }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
       </view>
-      <text class="cheer">别灰心，合适的相遇需要一点时间，期待你下次的加入～</text>
+      <text v-if="recruitmentEnabled" class="cheer">别灰心，合适的相遇需要一点时间，期待你下次的加入～</text>
       <view class="k-home-indicator" />
     </view>
 
@@ -84,23 +107,25 @@
           </view>
         </view>
       </view>
-      <view class="tip tip--card k-mt16"><text class="tip__title">温馨提示</text><text class="tip__text">有可选时段时请选择并确认；暂无时段请联系当地主理人安排，稍后刷新。</text></view>
-      <k-bottom flat pad="12px 16px"><view class="contact"><k-button block type="outline" icon="message-circle" label="联系当地主理人" @click="contactOwner" /></view><view class="k-flex1"><k-button block :disabled="!canBook || booking" :label="booking ? '提交中…' : '确认面试时间'" @click="confirmTime" /></view></k-bottom>
+      <view class="tip tip--card k-mt16"><text class="tip__title">温馨提示</text><text class="tip__text">{{ isVolunteer ? '有合适的时段就选好并确认。想另约时间，可以联系门店。' : '有可选时段时请选择并确认；暂无时段请联系当地主理人安排，稍后刷新。' }}</text></view>
+      <k-bottom flat pad="12px 16px"><view class="contact"><k-button block type="outline" icon="message-circle" :label="contactLabel" @click="contactOwner" /></view><view class="k-flex1"><k-button block :disabled="!canBook || booking" :label="booking ? '提交中…' : '确认面试时间'" @click="confirmTime" /></view></k-bottom>
       </template>
       <view v-if="detail?.jobType === 'volunteer' && offerCount > 0" class="tip tip--card"><text class="tip__title">等商家确认时间</text><text class="tip__text">确认后你会收到面试通知，可从消息进入腾讯会议。</text></view>
     </view>
-    <k-subscribe scenes="apply_progress" label="订阅报名与面试提醒" />
+    <k-subscribe v-if="s !== 1 || isOnline || !awaitingReview" focused scenes="apply_progress" label="订阅报名与面试提醒" />
   </view>
 </template>
 
 <script setup>
 import DepartureNotice from './components/departure-notice.vue'
-const departureNotice = ref(null)
+import CityCompanions from './components/city-companions.vue'
+import MultiApply from './components/multi-apply.vue'
 import { ref, computed } from 'vue'
 import { onShareAppMessage, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { getMessageScopeKey } from '@/common/experience.js'
+import { recruitmentEnabled } from '@/common/features.js'
 import { useScreen, go, replace, back, toast } from '@/common/screen.js'
-import { apiApplicationDetail, apiBookInterview, apiInterviewSlots, apiWithdrawApplication, apiUrgentInfo, apiUrgentApply } from '@/common/api.js'
+import { apiApplicationDetail, apiBookInterview, apiInterviewSlots, apiWithdrawApplication, apiUrgentInfo, apiUrgentApply, apiResume } from '@/common/api.js'
 import { modal } from '@/common/ui.js'
 import R from '@/common/routes.js'
 import { watch } from 'vue'
@@ -172,7 +197,7 @@ const detail = ref(null)
 // 分享给亲友：读到行程发行程卡片，没读到（线上任务、已结束）右上角转发发岗位详情
 const trip = ref(null)
 const onTrip = (value) => { trip.value = value }
-onShareAppMessage(() => tripShareMessage(trip.value, jobShareFallback(detail.value?.jobId, detail.value?.jobTitle)))
+onShareAppMessage(() => tripShareMessage(trip.value, jobShareFallback(detail.value?.jobId, detail.value?.jobTitle, recruitmentEnabled.value)))
 const offerCount = ref(null)
 const slots = ref(null) // null 表示还没拉到真实时段
 const picked = ref(-1)
@@ -188,6 +213,37 @@ let loadedScope = null
 const pageContext = () => ({ epoch: pageEpoch, id: appId.value, scope: getMessageScopeKey() })
 const isCurrent = ctx => visible && ctx.epoch === pageEpoch && ctx.id === appId.value && ctx.scope === getMessageScopeKey()
 const readyForAction = () => visible && loadState.value === 'ready' && loadedScope === getMessageScopeKey()
+
+// 第二步只复用这笔报名自己的到岗日期和时长，不从最近一笔报名草稿猜测。
+const canMulti = computed(() => {
+  const d = detail.value
+  return !!(recruitmentEnabled.value && appId.value && d?.status === 'submitted' && ['volunteer', 'parttime', 'fulltime'].includes(d.jobType)
+    && d.jobId && d.arrivalDate && Number(d.stayDays) > 0)
+})
+const multiPlan = ref(null), multiLoading = ref(false), multiBusy = ref(false)
+const multiTick = ref(0), multiCount = ref(0)
+function resetMulti() {
+  multiPlan.value = null
+  multiLoading.value = multiBusy.value = false
+  multiTick.value = multiCount.value = 0
+}
+watch([canMulti, appId], resetMulti, { flush: 'sync' })
+async function toggleMulti() {
+  if (!readyForAction() || !canMulti.value || multiBusy.value || multiLoading.value || withdrawing.value) return
+  if (multiPlan.value) return resetMulti()
+  const ctx = pageContext()
+  multiLoading.value = true
+  try {
+    const resume = (await apiResume()).data
+    if (!isCurrent(ctx) || !readyForAction() || !canMulti.value) return
+    if (!resume) return toast('请先完善简历再投递')
+    multiPlan.value = { jobType: detail.value.jobType, city: trip.value?.city || '', gender: resume.gender || '' }
+  } catch (e) {
+    if (isCurrent(ctx)) toast(e?.message || '简历暂时读不到，请重试')
+  } finally {
+    if (isCurrent(ctx)) multiLoading.value = false
+  }
+}
 
 // 设计走查路径：只有它能用 DESIGN
 const designMode = computed(() => explicitScreen.value && !appId.value)
@@ -319,13 +375,16 @@ const s = useScreen(4, {
   }
 })
 const offerRefresh = ref(0)
+const contactRefresh = ref(0)
 onShow(() => {
+  contactRefresh.value++
   visible = true
   loadDetail()
 })
 const leaveProgress = () => {
   visible = false
   pageEpoch++
+  multiLoading.value = false
   picked.value = -1
   booking.value = urgentBusy.value = withdrawing.value = false
 }
@@ -358,7 +417,12 @@ const current = computed(() => {
   return blank.value ? 0 : ({ 1: 2, 2: 3, 3: 2, 4: 3 })[s.value] || 1
 })
 // 进度条下面一句话：现在在等什么（只说系统里真有记录的事；订票、进群是和主理人线下确认的）
-const flowTip = computed(() => (detail.value && !isOnline.value ? flowHint(detail.value.workEndTime ? 'completed' : detail.value.status, detail.value.arrivalStep) : ''))
+const flowTip = computed(() => {
+  if (!detail.value || isOnline.value) return ''
+  const status = detail.value.workEndTime ? 'completed' : detail.value.status
+  if (!recruitmentEnabled.value && status === 'review_rejected') return '这次没有通过门店审核'
+  return flowHint(status, detail.value.arrivalStep)
+})
 const canOpenArrival = computed(() => !!detail.value && !isOnline.value && ['contract_signed', 'onboarded', 'completed'].includes(detail.value.status))
 const openArrival = () => { if (canOpenArrival.value) go(R.jobContract + '?appId=' + appId.value + '&s=5') }
 
@@ -382,9 +446,14 @@ const heroTitle = computed(() => {
 const ENDED = ['withdrawn', 'terminated']
 const ended = computed(() => !!detail.value && ENDED.indexOf(detail.value.status) >= 0)
 const heroDesc = computed(() => {
+  if (awaitingReview.value && isVolunteer.value) return '换工报名已提交，审核结果会通过消息通知你。'
   if (awaitingReview.value) return '感谢你的信任，我们已收到你的报名信息，\n正在为你安排' + (detail.value && detail.value.contactSpecialist ? '袋鼠工作人员' : '当地主理人') + '审核。'
-  if (ended.value && detail.value.status === 'withdrawn') return '你已撤回这次报名，\n如仍感兴趣可以重新报名。'
-  if (ended.value) return '这次报名已结束。\n' + (detail.value.terminateReason ? '原因：' + detail.value.terminateReason : '可以看看其他岗位或重新报名。')
+  if (ended.value && detail.value.status === 'withdrawn') return recruitmentEnabled.value ? '你已撤回这次报名，\n如仍感兴趣可以重新报名。' : '你已撤回这次报名。'
+  if (ended.value) {
+    const reason = detail.value.terminateReason ? '原因：' + detail.value.terminateReason : ''
+    const next = reason || (recruitmentEnabled.value ? '可以看看其他岗位或重新报名。' : '')
+    return '这次报名已结束。' + (next ? '\n' + next : '')
+  }
   if (detail.value) return '当前进度以下方的状态为准。'
   if (loadState.value === 'loading') return '正在读取报名进度…'
   if (loadState.value === 'failed') return (loadError.value || '报名进度加载失败') + '\n请稍后重试。'
@@ -405,8 +474,9 @@ const statusText = computed(() => {
 const reviewEtaText = computed(() => (awaitingReview.value ? '48 小时内' : ''))
 const tipText = computed(() => {
   if (isOnline.value) return ended.value ? '这次接单申请已结束，如有疑问可联系发布方。' : '任务全国可接、远程完成，无需到店。审核通过后在任务页提交成果。'
-  if (awaitingReview.value && urgentInfo.value?.urgent) return '你已加急：门店那边会排在前面并标「加急」，\n请保持电话畅通，方便沟通后续安排。'
-  if (awaitingReview.value) return '平台要求门店在 48 小时内处理报名，\n请保持电话畅通，方便沟通后续安排。'
+  if (awaitingReview.value && urgentInfo.value?.urgent) return '你已加急：门店那边会排在前面并标「加急」，\n请保持订阅小程序通知，后续有进展会有微信提醒。'
+  if (awaitingReview.value) return '平台要求门店在 48 小时内处理报名，\n请保持订阅小程序通知，后续有进展会有微信提醒。'
+  if (ended.value && isVolunteer.value) return '这次换工报名已结束，处理记录可在消息中查看。'
   if (ended.value) return '这次报名不会再有面试或录用安排，\n如有疑问可联系当地主理人。'
   if (detail.value) return '后续安排会通过消息通知你，\n请保持电话畅通。'
   if (loadErrorCode.value === 401) return '报名进度只对本人可见，\n请先登录后再进入。'
@@ -420,10 +490,10 @@ const rejectTitle = computed(() => {
   return designMode.value ? DESIGN.rejectTitle : ''
 })
 // 设计稿把未通过原因拆成标题+说明两行，后端只有 rejectReason 一个字段，说明行无数据来源
-const rejectText = computed(() => (designMode.value ? DESIGN.rejectText : (detail.value && !detail.value.rejectReason ? (contactSpecialist.value ? '发布方没有填写具体原因，可点下方「联系袋鼠工作人员」了解。' : '当地主理人没有填写具体原因，可点下方「联系当地主理人」了解。') : '')))
+const rejectText = computed(() => isVolunteer.value && !detail.value?.rejectReason ? '未填写具体原因，如有疑问可联系门店。' : (designMode.value ? DESIGN.rejectText : (detail.value && !detail.value.rejectReason ? (contactSpecialist.value ? '发布方没有填写具体原因，可点下方「联系袋鼠工作人员」了解。' : '当地主理人没有填写具体原因，可点下方「联系当地主理人」了解。') : '')))
 const options = computed(() => slots.value || (designMode.value ? DESIGN.options : []))
 const slotsHint = computed(() => {
-  if (options.value.length) return '主理人已为你提供以下可选时段'
+  if (options.value.length) return isVolunteer.value ? '门店已开放以下面试时段' : '主理人已为你提供以下可选时段'
   if (slotsState.value === 'loading') return '正在加载可选时段…'
   return slotsState.value === 'failed' ? (slotsError.value || '面试时段加载失败') : '当前没有可选的面试时段'
 })
@@ -434,14 +504,15 @@ const canBook = computed(() => options.value.length > 0 && (designMode.value || 
 // 线上任务专员发布的任务（详情里 contactSpecialist = true，2026-10-16 主人拍板）：「联系当地主理人」改叫「联系袋鼠工作人员」（2026-11-03 主人：统一叫法，用户只见「袋鼠工作人员」「当地主理人」两个词），
 // 点进去还是这份报名的门店会话，发布的专员一定在里面（服务端 KgChatReception.publishers），顶栏写「专员 · 昵称」
 const contactSpecialist = computed(() => !!detail.value?.contactSpecialist)
-const contactLabel = computed(() => (contactSpecialist.value ? '联系袋鼠工作人员' : '联系当地主理人'))
+const contactLabel = computed(() => isVolunteer.value ? '联系门店' : (contactSpecialist.value ? '联系袋鼠工作人员' : '联系当地主理人'))
 // 会话页靠 appId 找到这条报名对应的门店会话；不带参数时会被弹回消息中心（2026-09-30 审计发现）
 const contactOwner = () => {
   const id = appId.value || detail.value?.appId
   if (!id) return toast('请先选择一份报名')
   go(R.chat + '?appId=' + id)
 }
-const openApply = () => go(R.jobApply + (detail.value?.jobId ? '?jobId=' + detail.value.jobId : ''))
+const openHistory = () => go(R.orders + (detail.value?.jobType ? '?cat=' + encodeURIComponent(detail.value.jobType) : ''))
+const openApply = () => recruitmentEnabled.value ? go(R.jobApply + (detail.value?.jobId ? '?jobId=' + detail.value.jobId : '')) : openHistory()
 // 左侧按钮原来固定是「修改报名信息」，实际只是重新走一遍报名，对在途报名提交必然被拒，商家确认录用之后更是找不到签约入口
 // （2026-09-28 复核发现）。按真实状态切换含义，不增加任何控件：
 //   商家已确认录用 / 已签约 → 「签约到店」（进责任书页）；已驳回 / 已撤回 / 已终止 → 「重新报名」；其余在途状态 → 「查看岗位」
@@ -449,18 +520,22 @@ const REAPPLY_OK = ['review_rejected', 'withdrawn', 'terminated', 'user_rejected
 const leftActionText = computed(() => {
   const st = detail.value?.status
   if (st === 'store_confirmed' || st === 'contract_signed') return st === 'contract_signed' ? '查看责任书' : '签约到店'
+  if (!recruitmentEnabled.value) return '查看我的行程'
   return REAPPLY_OK.indexOf(st) >= 0 ? '重新报名' : '查看岗位'
 })
 const onLeftAction = () => {
   const st = detail.value?.status
   const id = appId.value || detail.value?.appId
   if (st === 'store_confirmed' || st === 'contract_signed') return go(R.jobContract + '?appId=' + id)
+  if (!recruitmentEnabled.value) return openHistory()
   if (REAPPLY_OK.indexOf(st) >= 0) return openApply()
   go(R.jobDetail + (detail.value?.jobId ? '?jobId=' + detail.value.jobId : ''))
 }
 const actions = computed(() => [
-  { icon: 'file-text', text: isOnline.value ? '补充资料重新申请' : '修改时间重新提交', fn: () => openApply() },
-  { icon: 'search', text: '查看相似机会', fn: () => go(R.jobsList + (isOnline.value ? '?type=online' : '')) },
+  ...(recruitmentEnabled.value ? [
+    { icon: 'file-text', text: isOnline.value ? '补充资料重新申请' : '修改时间重新提交', fn: openApply },
+    { icon: 'search', text: '查看相似机会', fn: () => recruitmentEnabled.value ? go(R.jobsList + (isOnline.value ? '?type=online' : '')) : openHistory() }
+  ] : [{ icon: 'file-text', text: '查看我的行程', fn: openHistory }]),
   { icon: 'message-circle', text: contactLabel.value, fn: () => contactOwner() }
 ])
 // ---------------------------------------------------------------------------
@@ -470,6 +545,7 @@ const actions = computed(() => [
 // 整个页面没有任何提交成果的入口（2026-10-02 复核发现）
 // ---------------------------------------------------------------------------
 const isOnline = computed(() => detail.value?.jobType === 'online')
+const isVolunteer = computed(() => detail.value?.jobType === 'volunteer')
 // 线上任务的步骤条（简版，与交付页同一套）：报名 → 已接单 → 素材已发 → 已交付 → 验收通过 → 结算（待打款 / 已登记打款 / 已到账）。
 // 步骤名和当前步取交付接口里服务端推好的 flow（按报名状态、门店素材发送时间、成果轮次、结算单），本页不自己推
 const ONLINE_STEPS = ['报名', '已接单', '素材已发', '已交付', '验收通过', '结算']
@@ -487,8 +563,13 @@ watch(detail, async (d) => {
   }
 })
 const passTitle = computed(() => (isOnline.value ? '接单申请已通过' : '审核通过'))
-const passDesc = computed(() => (isOnline.value ? '发布方已通过你的接单申请。无需到店，请远程完成任务，并在下方提交成果。' : '恭喜你！主理人已通过你的报名申请。'))
-const passTips = computed(() => (isOnline.value ? ONLINE_TIPS.map((t) => ({ ...t, text: t.text.replace('联系当地主理人', contactLabel.value) })) : INTERVIEW_TIPS))
+const passDesc = computed(() => (isOnline.value ? '发布方已通过你的接单申请。无需到店，请远程完成任务，并在下方提交成果。' : '你的报名已通过审核。'))
+const VOLUNTEER_TIPS = [
+  { icon: 'alarm-clock', text: '请提交你方便视频面试的候选时段，等待门店确认。' },
+  INTERVIEW_TIPS[1],
+  { icon: 'calendar-check', text: '安排面试时遇到困难，可以通过上方联系卡寻求帮助。' }
+]
+const passTips = computed(() => isVolunteer.value ? VOLUNTEER_TIPS : (isOnline.value ? ONLINE_TIPS.map((t) => ({ ...t, text: t.text.replace('联系当地主理人', contactLabel.value) })) : INTERVIEW_TIPS))
 const passActionText = computed(() => (isOnline.value ? '提交成果 / 结算' : detail.value?.jobType === 'volunteer' ? '安排视频面试时间' : '请选择视频面试时间'))
 const openDeliver = () => go(R.jobDeliver + '?appId=' + (appId.value || detail.value?.appId))
 const openSlots = () => {
@@ -516,7 +597,7 @@ const doWithdraw = async (ctx) => {
     if (isCurrent(ctx)) toast(e?.message || '撤回失败，请重试')
   } finally { if (isCurrent(ctx)) withdrawing.value = false }
 }
-const withdraw = () => { const ctx = pageContext(); uni.showModal({ title: '撤回报名', content: '撤回后需重新提交报名，确定撤回吗？', confirmColor: '#C04437', success: (r) => { if (r.confirm) doWithdraw(ctx) } }) }
+const withdraw = () => { const ctx = pageContext(); uni.showModal({ title: '撤回报名', content: recruitmentEnabled.value ? '撤回后需重新提交报名，确定撤回吗？' : '撤回后本次报名将结束，确定撤回吗？', confirmColor: '#C04437', success: (r) => { if (r.confirm) doWithdraw(ctx) } }) }
 
 // ---------------------------------------------------------------------------
 // 加急投递：还在等门店审核的报名，可以花积分标成「加急」，门店的报名列表会把它排在最前面并标红色「加急」。
@@ -607,6 +688,10 @@ const confirmTime = async () => {
 .progress .k-bottom :deep(.k-button.is-primary) { background: linear-gradient(135deg, #8E5E37 0%, #6E4628 100%); box-shadow: 0 6px 14px rgba(110, 70, 40, .26); }
 .contact-entry { padding: 10px 16px 0; }
 .safety-entry { padding: 0 16px; }
+.more-jobs { margin-bottom: 12px; }
+.more-jobs__head { display: flex; align-items: center; gap: 8px; padding: 14px; background: var(--k-paper); border-radius: 12px; }
+.more-jobs__title { display: block; color: var(--k-ink); font-size: 15px; font-weight: 600; }
+.more-jobs__plan { display: block; margin-top: 4px; font-size: 12px; color: var(--k-muted); }
 .steps { padding: 12px 8px 6px; }
 /* 7 步进度：白卡浮在奶白底上，下面一句当前在等什么 */
 .steps--flow { margin: 8px 16px 0; padding: 14px 6px 12px; border-radius: 18px; background: var(--k-paper); box-shadow: 0 8px 24px rgba(120, 84, 48, .08), 0 0 0 1px rgba(160, 120, 80, .1); }
@@ -779,6 +864,10 @@ const confirmTime = async () => {
 .progress .steps--flow { margin: 4px 16px 0; padding-left: 0; padding-right: 0; background: transparent; box-shadow: none; }
 /* 订阅提醒：放到主卡下面，一行 13/500 暖棕文字链接，不加底卡；底栏留白挪到它下面 */
 .progress .k-body.k-pad-bottom { padding-bottom: 0; }
+.progress .k-body.k-pad-bottom.progress-waiting { padding-bottom: calc(96px + var(--k-safe-bottom)); }
+.tip__head { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; }
+.progress .tip__head :deep(.subscribe-entry) { padding:0; }
+.progress .tip__head :deep(.subscribe-entry button) { height:36px; min-height:36px; color:var(--k-red-deep); }
 .progress :deep(.subscribe-entry) { padding: 12px 16px calc(88px + var(--k-safe-bottom)); }
 .progress :deep(.subscribe-entry button) { min-height: 32px; height: 32px; padding: 0; border-radius: 0; background: transparent; font-size: 13px; font-weight: 500; line-height: 32px; }
 /* 主卡里只有一种线：hero 下面的分隔线也改成发丝线 */

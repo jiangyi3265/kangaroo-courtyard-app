@@ -2,6 +2,7 @@
   <k-feature-gate feature="recruitment">
   <view class="k-page ap-page" :class="$userSurface">
     <k-topbar :title="isOnline ? '申请接单' : '报名加入'" back />
+    <departure-notice v-if="saved && !closedReason && jobType === 'volunteer' && appId" :app-id="appId" auto-prompt />
     <view class="ap">
       <!-- 7 步进度（2026-10-18，和进度页同一套，见 ./apply-flow.js）：报名页就是第 1 步「提交资料」；线上任务没有到店这一套，不出 -->
       <view v-if="!closedReason && jobType && !isOnline" class="ap-card ap-flow"><job-flow-steps :current="saved ? 2 : 1" /></view>
@@ -20,7 +21,7 @@
       <view v-else-if="saved" class="ap-card ap-done">
         <view class="ap-done__icon"><k-icon name="check" :size="24" color="white" /></view>
         <text class="ap-done__title">{{ isOnline ? '申请已提交' : '简历已投递' }}</text>
-        <text class="ap-done__text">{{ isOnline ? '发布方审核通过后，就可以远程开始任务、在任务页提交成果。' : '主理人会尽快看你的简历，确认信息后通知你约视频时间。审核结果会发到「消息」里。' }}</text>
+        <text class="ap-done__text">{{ isOnline ? '发布方审核通过后，就可以远程开始任务、在任务页提交成果。' : '主理人会催促店家尽快看你的简历，确认信息后通知你约视频时间。\n审核结果会发到「消息」里。' }}</text>
       </view>
 
       <view v-else-if="jobReady" class="ap-form">
@@ -61,36 +62,43 @@
         </view>
 
         </view>
-        <!-- 2 到岗安排（线下岗位）：到岗时间默认 = 岗位开始日期，更早的日子选不了；预计时长默认 = 岗位最短期限，只能更长 -->
+        <!-- 2 到岗安排。全职由本人填写时长，其他岗位可以快捷选。 -->
         <template v-if="!isOnline">
           <view class="ap-sec"><text class="ap-sec__title">到岗安排</text></view>
           <view class="ap-card ap-plan">
             <!-- 到岗时间点开是月历（k-date-picker）：默认选中岗位开始日，之前的日子置灰点不了（2026-10-19 主人：「默认从他招募那天，之前是灰色的」）。
                  之前是原生日期滚轮：小程序里只是滚不到更早的日子、看不到灰色，网页版从 1876 年起都能滚 -->
             <view class="ap-row" hover-class="k-press-s" @click="openArrival">
-              <view class="ap-row__icon"><k-icon name="calendar-days" :size="18" color="ink2" /></view>
-              <view class="ap-row__main"><text class="ap-row__label">到岗时间</text><text class="ap-row__hint">{{ arrivalHint }}</text></view>
-              <text class="ap-row__value">{{ arrivalLabel }}</text>
-              <k-icon name="chevron-right" :size="12" color="muted" />
+              <view class="ap-row__icon"><k-icon name="calendar-days" :size="21" color="red" /></view>
+              <text class="ap-row__label">到岗时间</text>
+              <view class="ap-row__value"><text>{{ arrivalLabel }}</text><k-icon name="chevron-right" :size="14" color="red" /></view>
+              <text class="ap-row__hint">{{ arrivalHint }}</text>
             </view>
             <view class="ap-plan__line" />
             <view class="ap-row ap-row--top">
-              <view class="ap-row__icon"><k-icon name="hourglass" :size="18" color="ink2" /></view>
-              <view class="ap-row__main"><text class="ap-row__label">预计时长</text><text class="ap-row__hint">{{ minDays > 0 ? '最短' + durationLabel(minDays) + '，可以选更长' : '选你打算待多久' }}</text></view>
-              <text class="ap-row__value">{{ daysLabel }}</text>
+              <view class="ap-row__icon"><k-icon name="hourglass" :size="21" color="red" /></view>
+              <text class="ap-row__label">预计时长</text>
+              <text v-if="jobType !== 'fulltime'" class="ap-row__value">{{ daysLabel }}</text>
+              <text class="ap-row__hint">{{ jobType === 'fulltime' ? '请填写 ' + (minDays || 1) + ' 至 365 天' : minDays > 0 ? '至少 ' + minDays + ' 天，可选更长时间' : '选你打算待多久' }}</text>
             </view>
+            <view v-if="jobType === 'fulltime'" class="ap-other-box">
+              <input v-model="otherDays" class="ap-other-box__input" type="number" maxlength="3" placeholder="请输入预计工作天数" placeholder-class="k-placeholder" aria-label="全职预计工作天数" :disabled="submitting" />
+              <text class="ap-other-box__unit">天</text>
+            </view>
+            <template v-else>
             <!-- 常用时长：按个数排列数（1–5 个一行、6 个两行三列，见 apply-flow.durationColumns），每行排满、胶囊一样宽；
                  「其他天数」单独一整行，像个输入框，点了自己填（2026-10-19：之前它挤在胶囊里，第二行只剩它一个） -->
             <view class="ap-durs" :class="'ap-durs--' + durCols">
-              <view v-for="opt in durations" :key="opt.days" class="ap-dur" :class="{ on: days === opt.days }" hover-class="k-press-s" @click="pickDays(opt.days)"><text>{{ opt.label }}</text></view>
+              <view v-for="opt in durations" :key="opt.days" class="ap-dur" :class="{ on: days === opt.days }" hover-class="k-press-s" @click="pickDays(opt.days)" role="button" :aria-pressed="days === opt.days"><text>{{ opt.label === opt.days + '天' ? '最短' : opt.label }}</text><text class="ap-dur__days">{{ opt.days }}天</text></view>
             </view>
             <view class="ap-other" :class="{ on: customDays }" hover-class="k-press-s" @click="askDays">
               <text class="ap-other__label">其他天数</text>
-              <text class="ap-other__value">{{ customDays ? days + '天' : (minDays > 0 ? '自己填，至少 ' + minDays + ' 天' : '自己填') }}</text>
+              <text class="ap-other__value">{{ customDays ? days + '天' : (otherOpen ? '收起' : '自定义') }}</text>
               <k-icon :name="otherOpen ? 'chevron-up' : 'chevron-down'" :size="12" :color="customDays ? 'red' : 'muted'" />
             </view>
             <!-- 2026-11-03 主人：简化 —— 点「其他天数」在胶囊下面出一个数字框 + 「确定」（原来弹系统输入框） -->
             <view v-if="otherOpen" class="ap-other-box"><input v-model="otherDays" class="ap-other-box__input" type="number" maxlength="3" :placeholder="minDays > 0 ? '至少 ' + minDays + ' 天，最多 365 天' : '最多 365 天'" placeholder-class="k-placeholder" :focus="true" @confirm="applyOther" /><text class="ap-other-box__unit">天</text><view class="ap-other-box__ok" hover-class="k-press-s" @click="applyOther"><text>确定</text></view></view>
+            </template>
           </view>
         </template>
         <!-- 线上任务：接单说明（选填） -->
@@ -102,8 +110,9 @@
       </view>
 
       <!-- 报名结束页（2026-10-31 主人）：安全负责人 + 分享给亲友 + 再投几家。线上任务不出；放在上面的 v-if 链之外，不动链本身 -->
+      <city-companions v-if="saved && !closedReason && cityDetail" :detail="cityDetail" inset />
       <k-order-mediation v-if="saved && jobType === 'volunteer' && appId" order-type="application" :order-id="appId" volunteer-dispute />
-      <safety-share v-if="saved && !isOnline && appId" :app-id="appId" @ready="onTrip" />
+      <safety-share v-if="saved && !isOnline && appId" :app-id="appId" :refresh-key="contactRefresh" @ready="onTrip" />
       <multi-apply v-if="saved && !isOnline" :submit-tick="multiTick" :job="job" :job-id="jobId" :arrival="arrival" :days="days" :gender="card.gender" @picked="pickedCount = $event" @busy="multiBusy = $event" @login="askLogin" />
     </view>
 
@@ -116,11 +125,12 @@
   </k-feature-gate>
 </template>
 <script setup>
+import DepartureNotice from './components/departure-notice.vue'
 import { displayWording } from '@/common/display-wording.js'
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import { back, go, replace, toast, decodeQuery } from '@/common/screen.js'
-import { apiJobDetail, apiSubmitApplication, apiMyApplications, apiResume } from '@/common/api.js'
+import { apiJobDetail, apiSubmitApplication, apiApplicationDetail, apiMyApplications, apiResume } from '@/common/api.js'
 import { visitSubscriptions, askOnVisit } from '@/common/visit-subscriptions.js'
 import { confirm, modal, todayCn } from '@/common/ui.js'
 import { absUrl } from '@/common/upload.js'
@@ -128,6 +138,7 @@ import { bindShareAfterApply } from '@/common/share.js'
 import { loadApplicationDraft, saveApplicationDraft, ensureSession, experience } from '@/common/experience.js'
 import R from '@/common/routes.js'
 import JobFlowSteps from './components/job-flow-steps.vue'
+import CityCompanions from './components/city-companions.vue'
 import SafetyShare from './components/safety-share.vue'
 import MultiApply from './components/multi-apply.vue'
 import { jobShareFallback, tripShareMessage } from './trip-share.js'
@@ -137,7 +148,7 @@ import { applicationDraftForJob, arrivalStart, defaultArrival, arrivalText, defa
 // 报名页（2026-10-18 主人重做）：顶上 7 步进度（这一页是第 1 步「提交资料」）→ 我的简历 → 到岗时间 + 预计时长 → 「确认投递」。
 // 姓名 / 年龄 / 手机 / 技能不再在这里填：用「我的简历」投递（服务端从简历取，见 KgApplicationServiceImpl.resumeFallback），
 // 线下岗位没有简历先去「我的 → 简历」填一次，填完回来自动刷新。线上任务独立填写称呼、手机和选填说明，不读取或要求简历。
-// 到岗时间默认 = 岗位开始日期（已过就是今天），更早的日子选不了；预计时长默认 = 岗位最短期限（30 天就是「一个月」），只能选更长。
+// 到岗时间默认岗位开始日期（已过就是今天），预计时长遵守岗位最短期限。
 // 服务端照旧校验到岗日期不早于开始日、天数不少于最短期限（老版本小程序还在用同一个接口）。
 // ---------------------------------------------------------------------------
 let pageClosed = false
@@ -168,7 +179,21 @@ onLoad(q0 => {
 })
 // 去简历页填完 / 去登录回来：重新读简历（简历卡自动换成填好的样子）
 let resumeOpened = false
+const contactRefresh = ref(0)
+const cityDetail = ref(null)
+// 投递已成功后再读人数，统计失败不影响投递。换账号、换岗位或返回页面时丢弃旧请求。
+watch([saved, appId, jobType, contactRefresh], async ([done, id, type], _, onCleanup) => {
+  cityDetail.value = null
+  if (!done || !id || type !== 'volunteer') return
+  let stale = false
+  onCleanup(() => { stale = true })
+  try {
+    const { data } = await apiApplicationDetail(id)
+    if (!stale && String(data?.appId) === String(id)) cityDetail.value = data
+  } catch { /* 进度页会重新读取 */ }
+})
 onShow(() => {
+  contactRefresh.value++
   today.value = todayCn()
   if (!jobReady.value || saved.value) return
   const loggedIn = resumeState.value === 'guest' && !!experience.account
@@ -309,7 +334,8 @@ function restoreDraft() {
   const draft = applicationDraftForJob(loadApplicationDraft(), jobId.value)
   arrival.value = defaultArrival(d.startDate, today.value, draft.arrival)
   const savedDays = Number(draft.days)
-  days.value = Number.isInteger(savedDays) && savedDays >= Math.max(1, Number(d.minDays) || 1) && savedDays <= 365 ? savedDays : defaultDuration(d.minDays, d.jobType)
+  // 旧全职草稿的 days 可能来自旧版自动预选，不代用户填写。
+  days.value = d.jobType !== 'fulltime' && Number.isInteger(savedDays) && savedDays >= Math.max(1, Number(d.minDays) || 1) && savedDays <= 365 ? savedDays : defaultDuration(d.minDays, d.jobType)
   note.value = typeof draft.note === 'string' ? draft.note : ''
 }
 
@@ -329,7 +355,7 @@ async function submit() {
   if (!isOnline.value) {
     today.value = todayCn()
     if (!arrival.value || arrival.value < minArrival.value) { toast('请选择 ' + arrivalText(minArrival.value) + ' 或之后的到岗时间'); return }
-    if (otherOpen.value && !applyOther()) return
+    if ((jobType.value === 'fulltime' || otherOpen.value) && !applyOther()) return
     if (minDays.value > 0 && days.value < minDays.value) { toast('这个岗位最短要待 ' + minDays.value + ' 天'); return }
   }
   if (experience.account && (isOnline.value ? contactReady.value : card.value.ready)) askOnVisit()
@@ -526,7 +552,7 @@ onBeforeUnmount(() => { pageClosed = true; formGeneration++; resumeRequest++; jo
 .ap-done { padding: 14px 14px 14px 18px; display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 14px; align-items: start; }
 .ap-done__icon { grid-row: 1 / 3; width: 44px; height: 44px; margin-top: 3px; border-radius: 50%; background: linear-gradient(135deg, #F0A35A 0%, #E07E2E 100%); box-shadow: 0 0 0 6px rgba(154, 107, 63, .12); display: flex; align-items: center; justify-content: center; }
 .ap-done__title { font-family: var(--k-display-font); font-size: 19px; line-height: 26px; font-weight: 900; color: var(--k-ink); }
-.ap-done__text { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--k-ink2); }
+.ap-done__text { white-space:pre-line; margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--k-ink2); }
 @import "flow-premium.scss";
 </style>
 
@@ -675,10 +701,51 @@ onBeforeUnmount(() => { pageClosed = true; formGeneration++; resumeRequest++; jo
 .ap-page.user-surface {
   .ap-card, .ap-job { border-radius: 12px; }
   .ap-job__img { border-radius: 9px; }
-  .ap-row { min-height: 44px; }
-  .ap-row__value { min-width: 0; }
   .ap-sec__title { color: var(--k-ink); }
   .ap-other-box:focus-within { box-shadow: inset 0 0 0 1px var(--k-red-line); }
   .ap-empty__art { background-color: var(--user-icon-field); }
+}
+
+/* 到岗时间和时长各占一行，提示另起一行，不挤压日期和天数。 */
+.ap-page .ap-plan {
+  padding: 0 16px 5px;
+  .ap-row {
+    display: grid; grid-template-columns: 36px minmax(0, 1fr) auto;
+    align-items: center; gap: 2px 10px; padding: 15px 0; box-sizing: border-box;
+  }
+  .ap-row__icon {
+    grid-row: 1 / 3; width: 36px; height: 36px;
+    background: var(--k-red-soft); border-radius: 11px;
+  }
+  .ap-row__label { font-size: 15px; line-height: 22px; font-weight: 600; }
+  .ap-row__hint { grid-column: 2 / -1; font-size: 12px; line-height: 18px; }
+  .ap-row .ap-row__value {
+    display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0; padding: 0;
+    font-size: 15px; line-height: 22px; font-weight: 600; color: var(--k-red-deep);
+  }
+  .ap-plan__line, .ap-durs, .ap-other, .ap-other-box { margin-left: 0; }
+  .ap-dur {
+    flex-direction: column; gap: 2px; height: 54px; border: 0; border-radius: 10px;
+    font-size: 14px; font-weight: 500; color: var(--k-ink); background: var(--k-page);
+    transition: background-color .18s, color .18s;
+  }
+  .ap-dur__days { font-size: 11px; font-weight: 400; color: var(--k-muted); font-variant-numeric: tabular-nums; }
+  .ap-dur.on { color: var(--k-paper); background: var(--k-red); font-weight: 600; }
+  .ap-dur.on .ap-dur__days { color: var(--k-paper); }
+  .ap-durs--5 .ap-dur { font-size: 13px; }
+  .ap-other { margin-top: 14px; height: 46px; }
+  .ap-other__label { font-weight: 500; }
+  .ap-other-box { margin: 0 0 10px; padding-right: 3px; border-radius: 10px; }
+  .ap-other-box__input { font-size: 14px; }
+  .ap-other-box__ok { height: 36px; border-radius: 8px; }
+}
+@media (max-width: 359px) {
+  .ap-page .ap-plan {
+    padding-left: 12px; padding-right: 12px;
+    .ap-row { column-gap: 6px; }
+    .ap-row__label, .ap-row .ap-row__value { font-size: 14px; }
+    .ap-durs--5 { gap: 4px; }
+    .ap-durs--5 .ap-dur { font-size: 12px; }
+  }
 }
 </style>

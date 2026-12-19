@@ -1,6 +1,6 @@
 // 2026-10-30 商家端（V63）：node --test，不需要构建、不发真实请求。
 // 守住这几件事：
-//   · 成为商家：不问「想招的人」，填完即开通，刷新账号后进商家端；没自动开通的只看进度；已是商家的不再给表；
+//   · 成为商家：门店手机号手填，提交后看审核进度，收到已开通结果后刷新商家身份；
 //   · 合作商家与只读城市负责人用三栏；商家服务人由业务栏处理本城申请；全权限城市负责人使用完整工作台；
 //   · 商家首页四个发布板块及经营入口；「线上任务」直接进发布，代运营、抖音卖房单独进入表单；
 //   · 代运营 / 抖音卖房表单、需求进度、被退回后修改；线上任务回发布表单里改；
@@ -27,7 +27,6 @@ const vite = await createServer({ configFile: false, server: { middlewareMode: t
 const session = await vite.ssrLoadModule('/common/experience.js')
 const logic = await vite.ssrLoadModule('/pages/staff/merchant-request-logic.js')
 const merchantDraft = await vite.ssrLoadModule('/pages/profile/merchant-draft.js')
-const { createPhoneBinding } = await vite.ssrLoadModule('/pages/auth/phone-binding.js')
 await vite.close()
 
 /** 在沙箱里跑页面的 script setup：导入一律先给永远不返回的函数，再用 stubs 覆盖用得到的那几个 */
@@ -69,10 +68,10 @@ test('experience：三个新标志只看当前门店的角色；切到别的门�
 })
 
 // ---------------------------------------------------------------- 底栏
-function tabbarOf({ threeTab = false, service = false, online = false, active = 'work', mode = 'staff' } = {}) {
+function tabbarOf({ threeTab = false, service = false, online = false, recruitment = true, active = 'work', mode = 'staff' } = {}) {
   const h = runSetup('components/k-tabbar/k-tabbar.vue', {
     threeTabStaff: { value: threeTab }, merchantService: { value: service }, onlineStaff: { value: online }, unreadCount: { value: 0 },
-    communityEnabled: { value: true },
+    communityEnabled: { value: true }, recruitmentEnabled: { value: recruitment },
     defineProps: () => ({ active, mode, theme: '', badge: '' })
   })
   return { keys: h.json('items.value.map(i => i.key)'), labels: h.json('items.value.map(i => i.label)'), on: h.run('on.value'), stop: h.stop }
@@ -95,6 +94,11 @@ test('底栏：合作商家和只读城市负责人三栏；商家服务人有�
   assert.deepEqual(user.keys, ['home', 'community', 'publish', 'messages', 'profile'], '身份是用户时不受影响')
   assert.equal(user.on, 'business')
 })
+test('招聘关闭时仅去掉员工发布，保留业务、线上专员报名和用户攒局发布', () => {
+  assert.deepEqual(tabbarOf({ recruitment: false }).labels, ['工作台', '业务', '消息', '我的'])
+  assert.deepEqual(tabbarOf({ recruitment: false, online: true }).labels, ['工作台', '报名', '消息', '我的'])
+  assert.deepEqual(tabbarOf({ recruitment: false, mode: 'user' }).keys, ['home', 'community', 'publish', 'messages', 'profile'])
+})
 test('底栏：所有员工模式页面传的 active 都是这四个值之一（商家打开任何一页都有高亮）', () => {
   const walk = (dir) => fs.readdirSync(path.join(APP, dir), { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(dir + '/' + e.name) : (e.name.endsWith('.vue') ? [dir + '/' + e.name] : []))
   const found = []
@@ -110,6 +114,20 @@ test('底栏：所有员工模式页面传的 active 都是这四个值之一（
         assert.match(sfc('pages/staff/business.vue').template.content, /<k-service-work\s+v-else-if="merchantService"\s+active-tab="business"\s*\/>/)
         values = ['work', 'business']
       }
+      if (rel === 'pages/staff/components/k-city-work.vue' && bound?.[1] === 'activeTab') {
+        assert.match(sfc(rel).scriptSetup.content, /activeTab:\s*\{\s*type:\s*String,\s*default:\s*'work'\s*\}/)
+        const entries = ['pages/staff/index.vue','pages/staff/business.vue'].flatMap(page =>
+          [...sfc(page).template.content.matchAll(/<k-city-work\s+[^>]*\/>/g)].map(m=>m[0]))
+        assert.equal(entries.length,3)
+        assert.match(entries[0], /v-else-if="cityLead && !cityLeadDaily"/)
+        assert.match(entries[1], /v-else-if="cityLead && \(!cityLeadFull \|\| !currentStaffStore\?\.storeId\)"/)
+        assert.match(entries[2], /v-else-if="areaBusiness" active-tab="business"/)
+        values=entries.map(el => {
+          assert.doesNotMatch(el, /:active-tab=/)
+          return / active-tab="([^"]+)"/.exec(el)?.[1] || 'work'
+        })
+        assert.deepEqual(values,['work','work','business'])
+      }
       found.push(rel)
       assert.ok(values.length > 0, rel + ' ' + tag)
       for (const v of values) assert.ok(['work', 'business', 'messages', 'profile'].includes(v), rel + ' ' + tag)
@@ -120,11 +138,12 @@ test('底栏：所有员工模式页面传的 active 都是这四个值之一（
 })
 
 // ---------------------------------------------------------------- 成为商家
-function merchantPage({ apply, grants = [], account = { id: 7, nickname: '阿杰', phoneVerified: true, phone: '139****5678' }, stubs = {} } = {}) {
+function merchantPage({ apply, phone = '13800001234', grants = [], account = { id: 7, nickname: '阿杰', phoneVerified: true, phone: '139****5678' }, stubs = {} } = {}) {
   const log = { toasts: [], posted: [], alerts: [], launched: [], refreshed: 0, store: [], modes: [] }
   const staffStores = vue.ref(grants)
   const h = runSetup('pages/profile/merchant.vue', {
     ...merchantDraft, toast: m => log.toasts.push(m), errText: (e, d) => (e && e.message) || d, experience: vue.reactive({ account }), staffStores,
+    readMerchantDraft: () => null, saveMerchantDraft: () => true, removeMerchantDraft() {},
     apiMerchantApply: async () => ({ data: { latest: null } }),
     apiSubmitMerchantApply: async (b) => { log.posted.push(plain(b)); return apply(b) },
     alert: async (t, m) => { log.alerts.push([t, m]) },
@@ -133,90 +152,80 @@ function merchantPage({ apply, grants = [], account = { id: 7, nickname: '阿杰
     uni: { reLaunch: o => log.launched.push(o.url), pageScrollTo() {} },
     ...stubs
   })
+  h.run('restoreDraft(); initialized = true')
+  h.run('contactPhone.value = ' + JSON.stringify(phone))
   h.run("Object.assign(form, { contactName: '阿杰', city: '大理', storeType: 'homestay', storeName: '喜洲小院' })")
   return { h, log }
 }
-test('成为商家：旧账号有号码但未完成验证，完整申请也不能提交', async (t) => {
-  const { h, log } = merchantPage({
-    account: { id: 7, nickname: '阿杰', phoneBound: true, phoneVerified: false, phone: '139****5678' }
-  })
-  t.after(h.stop)
-  await h.run('submit()')
-  assert.deepEqual(log.posted, [])
-  assert.match(log.toasts.at(-1), /验证|授权/)
-  assert.equal(h.run('form.storeName'), '喜洲小院')
-  assert.deepEqual(log.launched, [])
-})
-test('成为商家：取消微信授权可继续填草稿，重新授权成功后可在同一表单提交', async (t) => {
-  const account = { id: 7, nickname: '阿杰', phoneVerified: false, phone: '' }
-  const versions = { termsVersion: 'aaaaaaaaaaaaaaaa', privacyVersion: 'bbbbbbbbbbbbbbbb' }
-  const consentRows = Object.entries(versions).map(([k, version]) => ({ doc: k.replace('Version', ''), version }))
-  const requests = []
-  let onLoad, onShow, h
-  const bindWechatPhone = createPhoneBinding({
-    restore: async () => {}, login: () => assert.fail('登录过的商家无需再次登录'),
-    account: () => h.sandbox.experience.account,
-    async verify(code) {
-      assert.equal(code, 'test-wechat-code')
-      requests.push('verify')
-      return { data: { ...account, phoneVerified: true, phoneBound: true, phone: '138****1234' } }
-    },
-    accept: bound => { h.sandbox.experience.account = bound }
-  })
-  const page = merchantPage({ account, apply: async () => ({ data: { approved: false, message: '已提交' } }),
-    stubs: {
-      onLoad(fn) { onLoad = fn }, onShow(fn) { onShow = fn },
-      ensureSession: async () => {}, apiMerchantApply: async () => ({ data: {} }),
-      readMerchantDraft: () => null, saveMerchantDraft: () => true, removeMerchantDraft() {},
-      bindWechatPhone, refreshAccount: async () => {}, getSessionRevision: () => 1,
-      loadLegalVersions: async () => versions,
-      apiMeAuthorizations: async () => ({ data: { consents: consentRows } }),
-      post: async (path, input) => {
-        assert.equal(path, '/app/me/consent/legal')
-        assert.deepEqual(plain(input), versions)
-        requests.push('consent')
-      }
+test('成为商家：已验证、未验证或未绑号都须手填门店手机，副号与同号提交均不改变账号', async (t) => {
+  for (const account of [
+    { id: 7, phoneBound: false, phoneVerified: false },
+    { id: 7, phoneBound: true, phoneVerified: false, phone: '139****5678' },
+    { id: 7, phoneBound: true, phoneVerified: true, phone: '139****5678' }
+  ]) {
+    const before = plain(account)
+    const { h, log } = merchantPage({ account, phone: '', apply: async () => ({ data: { approved: false, latest: { status: 'new' } } }) })
+    t.after(h.stop)
+    for (const phone of ['', '139****5678', '1390000567', '139000056789', '1390000a678', '03900005678', '+8613900005678']) {
+      await h.run('contactPhone.value = ' + JSON.stringify(phone) + '; submit()')
+      assert.match(log.toasts.at(-1), /手机号|门店联系电话/)
+      assert.equal(log.posted.length, 0)
     }
-  })
-  h = page.h
-  t.after(h.stop)
-  await onLoad({})
-  await onShow()
-  await flush()
-  h.run("Object.assign(form, { contactName: '阿杰', city: '大理', storeType: 'homestay', storeName: '喜洲小院' })")
-  const prior = h.json('form')
-  await h.run("verifyMerchantPhone({ detail: { errMsg: 'getPhoneNumber:fail user deny' } })")
-  assert.deepEqual(requests, [])
-  assert.deepEqual(h.json('form'), prior)
-  assert.equal(h.sandbox.experience.account.phoneVerified, false)
-  await h.run("verifyMerchantPhone({ detail: { code: 'test-wechat-code', errMsg: 'getPhoneNumber:ok' } })")
-  assert.deepEqual(requests, ['consent', 'verify'])
-  assert.deepEqual(h.json('form'), prior)
-  assert.equal(h.sandbox.experience.account.phone, '138****1234')
-  await h.run('submit()')
-  assert.equal(page.log.posted.length, 1)
-  assert.equal(page.log.posted[0].useVerifiedPhone, true)
-  assert.equal(page.log.posted[0].expectedPhoneMask, '138****1234')
-  assert.equal('phone' in page.log.posted[0], false)
-  assert.deepEqual(page.log.launched, [])
+    const selected = account.phoneVerified ? '13900005678' : '13800001234'
+    await h.run('contactPhone.value = ' + JSON.stringify(' ' + selected + ' ') + '; submit()')
+    assert.deepEqual(log.posted, [{ contactName: '阿杰', city: '大理', storeType: 'homestay', storeName: '喜洲小院', intro: '', phone: selected, useVerifiedPhone: false }])
+    assert.deepEqual(plain(h.sandbox.experience.account), before)
+    assert.equal(h.run('contactPhone.value'), '')
+    assert.equal(h.run('waiting.value'), true)
+    assert.deepEqual(log.launched, [])
+    assert.equal(log.refreshed, 0)
+  }
 })
-test('成为商家：其他设备更换手机号时保留表单，显示新号码后可重新提交', async (t) => {
-  const { h, log } = merchantPage({ apply: async ({ expectedPhoneMask }) => {
-    if (expectedPhoneMask === '139****5678') throw Object.assign(new Error('手机号已更新，请确认后重新提交'), { code: 409 })
-    return { data: { approved: false } }
+test('成为商家：门店手机号只在当前页面使用，草稿不写入，返回选城市不丢失，清空或恢复须重填', async (t) => {
+  let saved, hide, unload, onShow
+  const { h } = merchantPage({ stubs: {
+    onHide(fn) { hide = fn }, onUnload(fn) { unload = fn }, onShow(fn) { onShow = fn },
+    readMerchantDraft: () => saved,
+    saveMerchantDraft(owner, form) { assert.equal(owner, 7); saved = plain(form); return true },
+    removeMerchantDraft() { saved = null }, confirm: async () => true, refreshAccount: async () => {}
   } })
   t.after(h.stop)
-  h.sandbox.refreshAccount = async () => { h.sandbox.experience.account.phone = '135****2233' }
-  const prior = h.json('form')
+  await h.run('load()')
+  hide()
+  await onShow()
+  await flush()
+  assert.equal(h.run('contactPhone.value'), '13800001234')
+  assert.equal(h.run('saveDraft(true)'), true)
+  assert.deepEqual(saved, { contactName: '阿杰', city: '大理', storeType: 'homestay', storeName: '喜洲小院', intro: '' })
+  h.run('restoreDraft()')
+  assert.equal(h.run('form.storeName'), '喜洲小院')
+  assert.equal(h.run('contactPhone.value'), '')
+  await h.run("contactPhone.value = '13800001234'; discardDraft()")
+  assert.equal(h.run('contactPhone.value'), '')
+  assert.equal(saved, null)
+  h.run("contactPhone.value = '13800001234'")
+  unload()
+  assert.equal(h.run('contactPhone.value'), '')
+  assert.doesNotMatch(JSON.stringify(saved), /13800001234/)
+})
+test('成为商家：账号来回切换清空号码并忽略先前的提交结果，连点只提交一次', async (t) => {
+  let done
+  const { h, log } = merchantPage({ apply: () => new Promise(resolve => { done = resolve }) })
+  t.after(h.stop)
+  const first = h.run('submit()')
   await h.run('submit()')
   assert.equal(log.posted.length, 1)
-  assert.deepEqual(h.json('form'), prior)
+  h.sandbox.experience.account = { id: 8, phone: '139****5678' }
+  assert.equal(h.run('contactPhone.value'), '')
+  assert.equal(h.run('form.storeName'), '')
+  h.sandbox.experience.account = { id: 7 }
+  await flush()
+  h.run("contactPhone.value = '13700004321'")
+  done({ data: { approved: true, storeId: 77 } })
+  await first
+  assert.equal(h.run('contactPhone.value'), '13700004321')
   assert.equal(h.run('waiting.value'), false)
-  assert.equal(h.run('verifiedPhone.value'), '135****2233')
-  assert.match(log.toasts.at(-1), /重新提交/)
-  await h.run('submit()')
-  assert.deepEqual(log.posted.map(b => b.expectedPhoneMask), ['139****5678', '135****2233'])
-  assert.equal(h.run('waiting.value'), true)
+  assert.deepEqual(log.alerts, [])
   assert.deepEqual(log.launched, [])
 })
 test('成为商家：待审和已联系的申请重进只看进度，退回后返回可再申请', async (t) => {
@@ -270,15 +279,22 @@ test('成为商家：另一设备已提交时刷新进度，更早的请求不�
   await h.run('submit()')
   assert.equal(log.posted.length, 1)
 })
-test('成为商家：从协议返回时刷新申请，保留已经读完的文档', async (t) => {
-  const h = merchantPage({}).h
+test('成为商家：手机号与账号绑定独立，提交失败可原样重试', async (t) => {
+  let calls = 0
+  const { h, log } = merchantPage({ apply: async () => {
+    if (++calls === 1) throw new Error('网络连接失败')
+    return { data: { approved: false } }
+  } })
   t.after(h.stop)
-  h.run("phoneConsentVersions.value = { termsVersion: 'v1', privacyVersion: 'v2' }; phoneReads.value = { terms: 'v1' }")
-  await h.run('load()')
-  assert.equal(h.run('phoneReads.value.terms'), 'v1')
-  assert.equal(h.run('phoneConsentVersions.value.privacyVersion'), 'v2')
+  await h.run('submit()')
+  assert.equal(h.run('contactPhone.value'), '13800001234')
+  h.sandbox.experience.account = { id: 7, phoneVerified: true, phone: '135****2233' }
+  await h.run('submit()')
+  assert.equal(log.posted.length, 2)
+  assert.deepEqual(log.posted[0], log.posted[1])
+  assert.equal(h.run('waiting.value'), true)
 })
-test('成为商家：页面没有「想招的人」；提交即开通，刷新账号、切到新门店、进商家端', async (t) => {
+test('成为商家：页面没有「想招的人」，兼容收到已通过结果后刷新账号、切到新门店、进商家端', async (t) => {
   const tpl = sfc('pages/profile/merchant.vue').template.content
   assert.ok(!tpl.includes('想招的人'))
   assert.ok(!sfc('pages/profile/merchant.vue').scriptSetup.content.includes('toggleWant'))
@@ -286,9 +302,9 @@ test('成为商家：页面没有「想招的人」；提交即开通，刷新�
   t.after(h.stop)
   await h.run('submit()')
   assert.equal(log.posted.length, 1)
-  assert.equal(log.posted[0].useVerifiedPhone, true)
-  assert.equal(log.posted[0].expectedPhoneMask, '139****5678')
-  assert.ok(!('phone' in log.posted[0]), '服务端使用已验证号码，申请不传明文手机号')
+  assert.equal(log.posted[0].useVerifiedPhone, false)
+  assert.equal(log.posted[0].phone, '13800001234')
+  assert.ok(!('expectedPhoneMask' in log.posted[0]))
   assert.ok(!('wantTypes' in log.posted[0]), '不传想招的人')
   assert.deepEqual(log.alerts, [['已开通', '已通过，可以开始发布招募了']])
   assert.equal(log.refreshed, 1)
@@ -442,7 +458,7 @@ test('进度条：招募、线上类、退回、关闭各画各的；当前一�
   assert.equal(states('volunteer', 'dispatched'), 'done,now,todo')
   assert.equal(states('fulltime', 'published'), 'done,done,done')
   // 2026-11-03 主人：简化商家端——招募三步「已提交 → 袋鼠核实中 → 已上架」，线上类三步「已提交 → 袋鼠处理中 → 已完成」，不再分谁核实谁处理
-  assert.deepEqual(labels('parttime', 'unassigned'), ['已提交', '袋鼠核实中', '已上架'])
+  assert.deepEqual(labels('parttime', 'unassigned'), ['已提交', '等待平台安排', '已上架'])
   assert.equal(states('online_task', 'pending_verify'), 'done,now,todo')
   assert.equal(states('managed', 'forwarded'), 'done,now,todo')
   assert.equal(states('cloud_chain', 'accepted'), 'done,now,todo')
@@ -570,7 +586,7 @@ test('发布招募：商家看到的是「已提交 → 袋鼠核实中 → 已�
   assert.doesNotMatch(d.scriptSetup.content, /confirm\('提交(招募|审核)'/)
   assert.match(d.template.content, /\{\{ merchantStaff \? '提交' : '提交审核' \}\}/)
   assert.match(d.template.content, /submitted\.message \? '已提交' : '已提交，等平台审核'/)
-  assert.match(d.scriptSetup.content, /const doneToList = \(\) => \{ if \(merchantStaff\.value\) return uni\.reLaunch\(\{ url: R\.staff \}\)/)
+  assert.match(d.scriptSetup.content, /if \(merchantStaff\.value\) return uni\.reLaunch\(\{ url: staffStoreUrl\(R\.staff, submitted\.value\?\.storeId\) \}\)/)
   assert.match(d.scriptSetup.content, /message: res\.data && res\.data\.message \}/)
 })
 function onlinePage(stubs) {
@@ -653,12 +669,13 @@ test('线上任务：商家新发提示走核实流程，提交后回首页；�
 })
 
 // ---------------------------------------------------------------- 我的
-test('我的：当前商家有身份和体验反馈，商家及其他员工都可以直接返回用户首页', async (t) => {
+test('我的：商家及其他员工有身份和意见反馈，都可以直接返回用户首页', async (t) => {
   const d = sfc('pages/profile/index.vue')
   assert.match(d.template.content, /\{\{ staffRoleLine \}\}/)
-  assert.match(d.template.content, /<view\b[^>]*v-if="merchantStaff"[^>]*@click="go\(R\.support\)"[^>]*>[^]*?体验反馈<\/text>/)
+  const staffLinks = d.template.content.split('class="mine-links staff-account__links"')[1].split('@click="openStaff"')[0]
+  assert.match(staffLinks, /<view class="mrow" hover-class="k-press" @click="go\(R\.feedback\)"><k-icon[^>]+\/><text[^>]*>意见反馈<\/text>/)
   assert.match(d.template.content, /@click="openStaff"><k-icon[^>]+\/><text[^>]*>返回用户首页<\/text>/)
-  assert.match(d.template.content, /onlyMerchant \? '商家工作台' : '员工工作台'/)
+  assert.match(d.template.content, /onlyMerchant \? '商家工作台' : '返回员工端'/)
   for (const role of ['merchant', 'keeper']) {
     const calls = []
     const grant = { roleCode: role, roleName: role === 'merchant' ? '合作商家' : '小院主理人', storeName: '喜洲小院' }
@@ -695,4 +712,111 @@ test('新页在 staff 分包；main.js 白名单同步；主包 api.js 和路由
   // 不能和页面同名：pages/staff/merchant-request.js 是页面编译产物，同名会被打到包根目录、算进主包
   assert.ok(!fs.existsSync(path.join(APP, 'pages/staff/merchant-request.js')))
   assert.ok(!/@\/common\/api\.js/.test(home), '首页直接用 common/request.js')
+})
+
+// 同时有城市鼠与商家身份时按原门店选到「我的需求」，不能把商家店当作城市鼠授权。
+test('城市鼠当前没有门店时，主动选择本人商家身份直达原店需求，失效身份不切换', async t => {
+  const storage = new Map(), launched = [], tips = []
+  globalThis.uni = { getStorageSync:k=>storage.get(k), setStorageSync:(k,v)=>storage.set(k,v), removeStorageSync:k=>storage.delete(k) }
+  session.logout()
+  t.after(() => session.logout())
+  const grants = [
+    { cityId:7, city:'伊犁哈萨克自治州', roleCode:'manager', active:true },
+    { storeId:110, storeName:'启程青旅', roleCode:'merchant', active:true },
+    { storeId:111, storeName:'另一家', roleCode:'merchant', active:true },
+    { storeId:112, storeName:'旧店', roleCode:'merchant', active:false }
+  ]
+  session.acceptAuthenticatedAccount({ id:'case399', staffGrants:grants })
+  session.experience.mode='staff'
+  session.setStaffStore('city:7')
+  assert.equal(session.currentStaffStore.value.storeId, undefined)
+  const src = sfc('pages/staff/index.vue').scriptSetup.content
+  const block = src.slice(src.indexOf('const merchantDesks ='), src.indexOf('const refreshingScope ='))
+  const ctx = vm.createContext({
+    ...session, ref:vue.ref, computed:vue.computed, R, isMouse:vue.computed(()=>session.currentStaffStore.value.roleCode==='manager'),
+    toast:msg=>tips.push(msg), uni:{reLaunch:o=>launched.push(o.url)}, refreshAccount:async()=>{},
+    pickPaged:async names=>{assert.deepEqual(plain(names),['启程青旅','另一家']);return 0}
+  })
+  vm.runInContext(block,ctx)
+  const enter = () => vm.runInContext('openMerchantRequests()',ctx)
+  await enter()
+  assert.equal(session.currentStaffStore.value.roleCode, 'merchant')
+  assert.equal(session.currentStaffStore.value.storeId, 110)
+  assert.deepEqual(launched, [R.staff+'?storeId=110'])
+  assert.deepEqual(plain(session.staffIdentities.value.find(g=>g.roleCode==='manager').members), [])
+  const work = runSetup('pages/staff/components/k-merchant-work.vue', {
+    ...session, ...logic, ensureSession:async()=>{}, R, getCurrentPages:()=>[{options:{storeId:'110'}}],
+    get:async (url,q)=>{ assert.equal(q.storeId,110);return {data:{rows:[{requestId:35,storeId:110}]}} }
+  })
+  t.after(work.stop)
+  await work.run('applyMessageStore().then(load)')
+  assert.equal(work.run('merchantTab.value'), 'requests')
+  assert.equal(work.run('rows.value[0].storeId'),110)
+  session.setStaffStore('city:7')
+  ctx.pickPaged = async()=>-1
+  await enter()
+  assert.equal(session.currentStaffStore.value.roleCode,'manager')
+  ctx.pickPaged = async()=>0
+  ctx.refreshAccount = async()=>{session.experience.account.staffGrants=grants.filter(g=>g.storeId!==110)}
+  await enter()
+  assert.equal(session.currentStaffStore.value.roleCode,'manager')
+  assert.match(tips.at(-1), /身份已变更/)
+  assert.equal(launched.length,1)
+})
+
+test('招募需求从待完善到已上架，返回页面重新取同店进度，重复刷新和编辑时不重复请求', async t => {
+  let first, show, hide, calls=0, state='dispatched'
+  const page=runSetup('pages/staff/merchant-request.vue',{
+    ...logic, R, onLoad:fn=>{first=fn}, onShow:fn=>{show=fn}, onHide:fn=>{hide=fn},
+    ensureSession:async()=>{}, experience:vue.reactive({account:{id:5}, mode:'staff'}),
+    get:async(url,q)=>{
+      calls++
+      assert.equal(url,logic.REQUEST_API+'/35')
+      assert.equal(q.storeId,'110')
+      return {data:{requestId:35,storeId:110,requestType:'volunteer',status:state,statusLabel:state==='dispatched'?'城市鼠完善中':'已上架'}}
+    }
+  })
+  t.after(page.stop)
+  await first({id:35,storeId:'110'})
+  show()
+  await flush()
+  assert.equal(calls,1)
+  assert.equal(page.run('staffWording(detail.value.statusLabel)'),'袋鼠核实中')
+  assert.match(page.template,/审核待办只发给处理人/)
+  assert.equal(page.run('steps.value[1].state'),'now')
+  state='published'
+  hide();show()
+  await flush()
+  assert.equal(page.run('steps.value[2].state'),'done')
+  assert.equal(calls,2)
+  await page.run('Promise.all([load(),load()])')
+  assert.equal(calls,3)
+  page.run("editing.value=true; form.content='保留草稿'")
+  hide();show()
+  await flush()
+  assert.equal(page.run('form.content'),'保留草稿')
+  assert.equal(calls,3)
+})
+
+test('派单打开原店待完善的岗位；审核结果只打开原店列表；授权已变时不误入其他店', async () => {
+  const source=sfc('pages/staff/jobs.vue').scriptSetup.content
+  const body=source.slice(source.indexOf('async function openJobEntry()'), source.indexOf('// 之前从卡片去'))
+  const open=async (url, allowed) => {
+    let current=42
+    const loads=[], edits=[]
+    const ctx=vm.createContext({
+      pageAlive:true, entryLoading:vue.ref(false), jobsError:vue.ref(''), entryReady:false, entryKind:'', s:vue.ref(1),
+      entryQuery:Object.fromEntries(new URL(url,'https://example.invalid').searchParams),
+      ensureSession:async()=>{}, currentStaffStoreId:()=>current,
+      selectStaffStore:async id=>{if(allowed)current=Number(id)},
+      loadJobs:async()=>{loads.push(current);return true},
+      editDraft:job=>edits.push(job.jobId), errText:e=>e.message
+    })
+    await vm.runInContext(body+'\nopenJobEntry()',ctx)
+    return [loads, edits, ctx.jobsError.value]
+  }
+  const route='/pages/staff/jobs?storeId=110'
+  assert.deepEqual(await open(route+'&jobId=77',true),[[110],[77],''])
+  assert.deepEqual(await open(route,true),[[110],[],''])
+  assert.deepEqual(await open(route+'&jobId=77',false),[[],[],'无法进入指定门店，请核对门店授权'])
 })

@@ -24,6 +24,7 @@ export const R = {
   legal: '/pages/auth/legal',                 // 协议与隐私全文（后台通知公告发布）
   notice: '/pages/notice/index',              // 小程序公告：?s=1 全部公告 / ?id=编号 或 ?key=online-guide 看一条（后台「小程序公告」编辑）
   staysList: '/pages/stays/list',             // 13 旅居搜索与房源列表
+  cityGuide: '/pages/stays/city-guide',
   stayDetail: '/pages/stays/detail',          // 14 房源详情与 Vlog
   stayBooking: '/pages/stays/booking',        // 15 房型日历与活动加购
   stayPay: '/pages/stays/pay',                // 16 订单确认与微信支付
@@ -41,6 +42,7 @@ export const R = {
   userProfile: '/pages/community/user',       // 用户个人主页（?uid=）：资料、关注 / 私信、TA 的动态
   messages: '/pages/messages/index',          // 25 消息：系统通知 / 评论 / 赞三个入口 + 订单、进度、私信、群聊列表
   inbox: '/pages/notice/inbox',               // 消息分组子页：?type=system|comment|like（员工身份 system|apply|order）
+  feedback: '/pages/notice/feedback',
   support: '/pages/notice/support',           // 客服中心：常见问题、小袋鼠助手、转人工、电话（原消息页 ?s=4）
   reminders: '/pages/messages/reminders',     // 49 三方流程提醒
   profile: '/pages/profile/index',            // 26 个人主页积分与设置

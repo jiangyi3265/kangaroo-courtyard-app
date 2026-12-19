@@ -13,7 +13,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { activitySchedule } from '../pages/community/activity-schedule.js'
+import { activitySchedule, checkActivitySchedule } from '../pages/community/activity-schedule.js'
+import { ideaRows } from '../pages/community/activity-ideas.js'
 import { normalizeClock } from '../common/manual-time.js'
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -148,6 +149,53 @@ function mine(stubs = {}) {
   })
   return { ...h, log }
 }
+
+test('#420 直接套用灵感并撤销，连续选保留最初手写内容，地点、收费、人数不变且不自动发出', async t => {
+  const drafts = ideaRows(0)
+  const h = mine({ drafts, checkActivitySchedule, communityEnabled: vue.ref(true), confirm: () => assert.fail('不得再弹确认层') })
+  t.after(h.stop)
+  h.run("activityTitle.value='原题'; intro.value='我的手写'; place.value='小院'; people.value=8; feeKind.value='paid'; fee.value='20'; agreed.value=true")
+  const original = plain(h.run('ideaFields()'))
+  await h.run('chooseIdea(drafts[0])')
+  assert.equal(h.run('activityTitle.value'), drafts[0].title)
+  assert.equal(h.run('intro.value'), drafts[0].intro)
+  assert.equal(h.run('agreed.value'), false)
+  assert.deepEqual(plain(h.run('[place.value,people.value,feeKind.value,fee.value]')), ['小院',8,'paid','20'])
+  assert.deepEqual(plain(h.run('schedule.value')), activitySchedule(drafts[0]))
+  assert.equal(h.run('canUndoIdea.value'), true)
+  assert.match(h.template, /已按模板填入成功/)
+  assert.match(h.template, /活动内容/)
+  assert.doesNotMatch(h.template, /活动介绍/)
+  await h.run('chooseIdea(drafts[1])')
+  h.run('undoIdea()')
+  assert.deepEqual(plain(h.run('ideaFields()')), original)
+  await h.run('chooseIdea(drafts[2])')
+  h.run("intro.value='套用后新写的内容'; undoIdea()")
+  assert.equal(h.run('intro.value'), '套用后新写的内容')
+  assert.equal(h.log.created.length, 0)
+  assert.equal(h.log.toasts.length, 0)
+})
+
+test('#420 过期灵感、编辑中、关闭社区都不允许套用', async t => {
+  const h = mine({ drafts:ideaRows(0), past:ideaRows(0,null,0), checkActivitySchedule, communityEnabled: vue.ref(true) })
+  t.after(h.stop)
+  await h.run('chooseIdea(past[0])')
+  assert.match(h.log.toasts[0], /时间已过/)
+  await h.run('editId.value=9; chooseIdea(drafts[0])')
+  await h.run('editId.value=null; communityEnabled.value=false; chooseIdea(drafts[1])')
+  assert.equal(h.run('activityTitle.value'), '')
+})
+
+test('#420 发布结果以服务端为准，同步动态成功不会盖掉审核状态', async t => {
+  for (const status of ['open','pending']) {
+    const h = mine({ apiCreateActivity:async () => ({data:{activityId:42,status}}) })
+    t.after(h.stop)
+    h.run("agreed.value=true; status.value={phoneVerified:true}; place.value='小院'; activityTitle.value='读书会'")
+    await h.run('publish()')
+    assert.match(h.log.toasts[0], status==='open' ? /^已发布/ : /^已提交审核/)
+    assert.match(h.log.toasts[0], /已同步到社区/)
+  }
+})
 
 test('#238 用户活动只填确定字段，保留自选结束日，换账号后确认不写入', async t => {
   const activityText = await import('../common/activity-text.js')

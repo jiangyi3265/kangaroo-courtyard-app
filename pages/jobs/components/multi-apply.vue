@@ -1,12 +1,24 @@
 <template>
-  <!-- 一键多投（2026-10-31 主人）：报名成功页下面「再投几家」。选城市 + 类型，极简卡片：点文字进详情，点右边圆圈勾选，一次最多 5 家；
+  <!-- 一键多投：选城市 + 类型，点文字进详情，点右边按钮选择，一次最多 5 家；
        底部「一键投递（N 家）」在页面的底栏（apply.vue），点了让 submitTick 加一，这里接着 submit()。投完这一块换成逐家结果，「再选几家」回到列表。 -->
   <view class="ma">
     <view class="ma-head">
-      <text class="ma-title">{{ listOpen ? '再投几家' : '投递结果' }}</text>
+      <text class="ma-title">{{ listOpen ? '一键多投' : '投递结果' }}</text>
       <text v-if="listOpen && picks.length" class="ma-count">已选 {{ picks.length }}/{{ MAX_PICK }}</text>
     </view>
-    <text v-if="listOpen" class="ma-sub">用同一份简历，到岗时间和时长按每家的要求自动调整</text>
+    <template v-if="listOpen">
+      <text v-if="relaxed" class="ma-sub">按你选择的最低条件推荐，不影响原报名。选择「不限」会包含未注明该项的岗位。</text>
+      <text v-else class="ma-sub">默认只推荐住宿和排班都不低于已投岗位的机会，原岗位未填的条件不限。</text>
+      <view class="ma-rule" role="button" :aria-expanded="rulesOpen" hover-class="k-press-s" @click="rulesOpen = !rulesOpen">
+        <text v-if="baselineText" class="ma-rule__base">已投岗位 · {{ baselineText }}</text>
+        <text>{{ rulesOpen ? '收起规则' : '查看排序规则' }}</text>
+      </view>
+      <view v-if="rulesOpen" class="ma-rules">
+        <text>住宿　{{ ROOM_RULE }}</text>
+        <text>排班　{{ REST_RULE }}</text>
+        <text>未列出的房型或排班只匹配同一档。</text>
+      </view>
+    </template>
 
     <!-- 投递结果：逐家显示，已投递的点进去看进度；失败的写服务端原话，可以重试 -->
     <view v-if="results.length" class="ma-group ma-results">
@@ -26,24 +38,54 @@
 
     <template v-if="listOpen">
       <view class="ma-filters">
-        <view class="ma-city" role="button" :aria-label="'选择城市，现在是' + (city || '全部城市')" hover-class="k-press-s" @click="pickCity"><k-icon name="map-pin" :size="14" color="muted" /><text class="ma-city__name">{{ city || '全部城市' }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view>
+        <view class="ma-city" role="button" :aria-label="'选择城市，现在是' + (city || '全部城市')" hover-class="k-press-s" @click="cityOpen = true"><k-icon name="map-pin" :size="14" color="muted" /><text class="ma-city__name">{{ city || '全部城市' }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view>
         <view class="ma-types"><view v-for="chip in TYPE_CHIPS" :key="chip[1]" class="ma-type" :class="{ on: type === chip[1] }" role="button" :aria-pressed="type === chip[1]" hover-class="k-press-s" @click="pickType(chip[1])"><text>{{ chip[0] }}</text></view></view>
       </view>
+      <multi-apply-city v-if="cityOpen" :type="type" :city="city" @close="cityOpen = false" @choose="pickCity" />
 
+      <view v-if="adjustable" class="ma-adjust">
+        <view class="ma-adjust__buttons">
+          <view v-for="field in limitFields" :key="field.key" class="ma-limit" :class="{ on: activeLimit === field.key || field.changed }"
+            role="button" :aria-label="'选择' + field.name + '，当前' + field.label" :aria-expanded="activeLimit === field.key"
+            hover-class="k-press-s" @click="toggleLimit(field.key)">
+            <text class="ma-limit__name">{{ field.name }}</text>
+            <text class="ma-limit__value">{{ field.label }}</text>
+            <k-icon :name="activeLimit === field.key ? 'chevron-up' : 'chevron-down'" :size="14" color="red" />
+          </view>
+        </view>
+        <view v-if="editingField" class="ma-adjust__panel">
+          <text>选择能接受的最低{{ editingField.name }}条件</text>
+          <view class="ma-adjust__opts">
+            <view v-for="option in editingField.options" :key="option.text" class="ma-opt" :class="{ on: option.code === editingField.value }"
+              role="button" hover-class="k-press-s" :aria-pressed="option.code === editingField.value"
+              @click="setLimit(editingField.key, option.code)">{{ option.text }}</view>
+          </view>
+        </view>
+        <view class="ma-adjust__foot">
+          <text>点住宿或排班调整要求</text>
+          <view v-if="relaxed" class="ma-adjust__reset" role="button" hover-class="k-press-s" @click="resetLimits">恢复原条件</view>
+        </view>
+      </view>
       <view v-if="listState === 'loading'" class="ma-state"><text>正在找合适的岗位…</text></view>
-      <view v-else-if="listState === 'failed'" class="ma-state" role="button" hover-class="k-press-s" @click="load()"><text>岗位暂时读不到，点这里重试</text></view>
-      <view v-else-if="!cards.length" class="ma-state"><text>{{ city ? '这个城市暂时没有其他合适的岗位，换个城市看看' : '暂时没有其他合适的岗位，过两天再来看看' }}</text></view>
-      <view v-else class="ma-group">
+      <view v-else-if="listState === 'failed'" class="ma-state" role="button" hover-class="k-press-s" @click="load()"><text>{{ baseline ? '岗位暂时读不到，点这里重试' : '原岗位条件读取失败，点这里重试' }}</text></view>
+      <view v-else-if="!cards.length" class="ma-state"><text>{{ hasMore ? '这几页没有合适的岗位，可以再看看' : limits.roomType || limits.restMode ? '暂无匹配岗位，试试放宽上方住宿或排班要求' : '当前条件下暂无岗位，试试换个城市或类型' }}</text></view>
+      <view v-else-if="cards.length" class="ma-group">
         <view v-for="jobItem in cards" :key="jobItem.jobId" class="ma-card" :class="{ on: jobItem.picked }">
           <view class="ma-card__main" role="button" :aria-label="'查看' + jobItem.title" hover-class="k-press" @click="openJob(jobItem)">
             <image class="ma-card__img" :src="jobItem.img" mode="aspectFill" />
-            <view class="ma-card__text"><text class="ma-card__name">{{ displayWording(jobItem.title, [jobItem.storeName]) }}</text><text class="ma-card__meta">{{ jobItem.meta }}</text></view>
+            <view class="ma-card__text">
+              <text class="ma-card__name">{{ displayWording(jobItem.title, [jobItem.storeName]) }}</text>
+              <text v-if="jobItem.conditions" class="ma-card__conditions">{{ jobItem.conditions }}</text>
+              <text class="ma-card__meta">{{ jobItem.meta }}</text>
+            </view>
           </view>
-          <view class="ma-card__pick" role="checkbox" :aria-checked="jobItem.picked" :aria-label="(jobItem.picked ? '取消选择' : '选择') + jobItem.title" hover-class="k-press-s" @click.stop="toggle(jobItem)"><view class="ma-dot" :class="{ on: jobItem.picked }"><k-icon v-if="jobItem.picked" name="check" :size="14" color="white" /></view></view>
+          <view class="ma-card__pick" role="checkbox" :aria-checked="jobItem.picked" :aria-label="(jobItem.picked ? '取消选择' : '选择') + jobItem.title" hover-class="k-press-s" @click.stop="toggle(jobItem)">
+            <text class="ma-pick-label" :class="{ on: jobItem.picked }">{{ jobItem.picked ? '已选' : '选择' }}</text>
+          </view>
         </view>
       </view>
       <view v-if="canMore" class="ma-more" role="button" hover-class="k-press-s" @click="more"><text>{{ loadingMore ? '正在读取…' : '再看看' }}</text></view>
-      <text class="ma-foot">确认后，简历会发给选中的每家店的主理人</text>
+      <text class="ma-foot">沿用同一份简历，到岗时间和时长按每家店的要求自动调整，确认后再投递。</text>
     </template>
 
     <!-- 提交前确认：逐家列清日期和时长，按这家要求调过的写明。用底部弹层不用微信自带弹窗（那个居中、折行后看不清哪句是哪家的） -->
@@ -53,6 +95,7 @@
       <text class="ma-sheet__title">投给这 {{ confirming.length }} 家</text>
       <view v-for="planItem in confirming" :key="planItem.jobId" class="ma-sheet__row">
         <text class="ma-sheet__name">{{ displayWording(planItem.title, [planItem.storeName]) }}</text>
+        <text v-if="planItem.conditions" class="ma-card__conditions">{{ planItem.conditions }}</text>
         <view class="ma-sheet__plan"><text>{{ planItem.planText }}</text><text v-if="planItem.moved" class="ma-sheet__moved">已按这家调整</text></view>
       </view>
       <text class="ma-sheet__foot">确认后，简历会发给这 {{ confirming.length }} 家店的主理人</text>
@@ -69,16 +112,15 @@ import { displayWording } from '@/common/display-wording.js'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { experience } from '@/common/experience.js'
 import { onShow } from '@dcloudio/uni-app'
-import { apiJobList, apiMyApplications, apiSubmitApplication } from '@/common/api.js'
+import { apiJobDetail, apiJobList, apiMyApplications, apiSubmitApplication } from '@/common/api.js'
 import { bindShareAfterApply } from '@/common/share.js'
-import { selectCity } from '@/common/city-picker.js'
 import { absUrl } from '@/common/upload.js'
 import { go, toast } from '@/common/screen.js'
 import { todayCn } from '@/common/ui.js'
 import R from '@/common/routes.js'
 import { coordinatorCity } from '../city-coordinator.js'
-import { loadJobCities } from '../job-city-source.js'
-import { MAX_PICK, PAGE_SIZE, TYPE_CHIPS, appliedSet, candidates, cardMeta, collectCandidates, genderParam, makeRow, planFor, planText, stateText, submitAll, summaryText, togglePick } from '../multi-apply.js'
+import MultiApplyCity from './multi-apply-city.vue'
+import { MAX_PICK, PAGE_SIZE, TYPE_CHIPS, ROOM_RULE, REST_RULE, appliedSet, candidates, cardMeta, collectCandidates, conditionText, lowerChoices, genderParam, makeRow, multiConditions, planFor, planText, stateText, submitAll, summaryText, togglePick } from '../multi-apply.js'
 
 defineOptions({ options: { virtualHost: true, styleIsolation: 'apply-shared' } })
 const props = defineProps({
@@ -93,6 +135,9 @@ const emit = defineEmits(['picked', 'busy', 'login'])
 
 const SHOW_STEP = 5 // 一次露几家，页面不堆成一长串；「再看看」往下放
 const city = ref('')
+const cityOpen = ref(false)
+const rulesOpen = ref(false)
+const baselineText = ref('')
 const type = ref('volunteer')
 const rows = ref([])
 const shownCount = ref(SHOW_STEP)
@@ -111,17 +156,70 @@ let applied = new Set()
 const setPicks = (next) => { picks.value = next; emit('picked', next.length) }
 const setBusy = (v) => { busy.value = v; emit('busy', v) }
 
-const keep = (list) => candidates(list, { currentJobId: props.jobId, appliedJobIds: applied })
+const baseline = ref(null), limits = ref({}), activeLimit = ref('')
+const limitFields = computed(() => {
+  if (!baseline.value) return []
+  const choices = lowerChoices(baseline.value)
+  return ['roomType', 'restMode'].map(key => {
+    const value = limits.value[key]
+    return {
+      key, name: key === 'roomType' ? '住宿' : '排班', options: choices[key], value,
+      label: choices[key].find(opt => opt.code === value)?.text || '不限', changed: value !== baseline.value[key]
+    }
+  })
+})
+const editingField = computed(() => limitFields.value.find(field => field.key === activeLimit.value))
+const adjustable = computed(() => limitFields.value.length > 0)
+const relaxed = computed(() => limitFields.value.some(field => field.changed))
+function toggleLimit(key) {
+  if (busy.value || left || confirming.value.length) return
+  activeLimit.value = activeLimit.value === key ? '' : key
+}
+function changeLimits(next) {
+  limits.value = next
+  conditions = multiConditions(next)
+  const retained = keep(picks.value)
+  if (retained.length !== picks.value.length) {
+    setPicks(retained)
+    toast('已取消不符合当前要求的勾选')
+  }
+  return load()
+}
+function setLimit(key, code) {
+  const field = limitFields.value.find(item => item.key === key)
+  if (busy.value || left || confirming.value.length || !field || !field.options.some(opt => opt.code === code)) return
+  activeLimit.value = ''
+  if (field.value === code) return
+  return changeLimits({ ...limits.value, [key]: code })
+}
+function resetLimits() {
+  if (!baseline.value || busy.value || left || confirming.value.length) return
+  activeLimit.value = ''
+  return changeLimits({ ...baseline.value })
+}
+let conditions
+const keep = (list) => candidates(list, { currentJobId: props.jobId, appliedJobIds: applied, conditions })
 const load = async ({ append = false } = {}) => {
   const version = ++loadVersion
-  if (append) loadingMore.value = true
-  else { listState.value = 'loading'; rows.value = []; shownCount.value = SHOW_STEP; pageNum = 0; hasMore.value = false }
+  loadingMore.value = append
+  if (!append) { listState.value = 'loading'; rows.value = []; shownCount.value = SHOW_STEP; pageNum = 0; hasMore.value = false }
   try {
+    // 成功页传的是岗位详情，进度页只传城市和类型。原岗条件未读到时不可降级为不限。
+    if (!conditions) {
+      const source = 'roomType' in props.job && 'restMode' in props.job ? props.job : (await apiJobDetail(props.jobId)).data
+      if (version !== loadVersion || left) return
+      if (!source || !('roomType' in source && 'restMode' in source)) throw new Error('原岗位条件读取失败')
+      baseline.value = { roomType: source.roomType || '', restMode: source.restMode || '' }
+      limits.value = { ...baseline.value }
+      conditions = multiConditions(source)
+      baselineText.value = conditionText(source)
+    }
+    const params = { type: type.value, cities: city.value || undefined, gender: genderParam(props.gender), ...conditions.params }
     const got = await collectCandidates(
-      (p) => apiJobList({ type: type.value, cities: city.value || undefined, gender: genderParam(props.gender), pageNum: p, pageSize: PAGE_SIZE }),
+      (p) => apiJobList({ ...params, pageNum: p, pageSize: PAGE_SIZE }),
       { startPage: pageNum + 1, need: SHOW_STEP + 1, keep }
     )
-    if (version !== loadVersion) return
+    if (version !== loadVersion || left) return
     const known = new Set(rows.value.map(j => String(j.jobId)))
     rows.value = append ? rows.value.concat(got.rows.filter(j => !known.has(String(j.jobId)))) : got.rows
     pageNum = got.pageNum
@@ -162,7 +260,7 @@ onUnmounted(() => { left = true })
 const cards = computed(() => {
   const picked = new Set(picks.value.map(j => String(j.jobId)))
   return rows.value.slice(0, shownCount.value).map(j => ({
-    jobId: j.jobId, title: j.title, meta: cardMeta(j), img: absUrl(j.cover) || '/static/media/cover-empty.png', picked: picked.has(String(j.jobId))
+    jobId: j.jobId, title: j.title, storeName: j.storeName, conditions: conditionText(j), meta: cardMeta(j), img: absUrl(j.cover) || '/static/media/cover-empty.png', picked: picked.has(String(j.jobId))
   }))
 })
 const canMore = computed(() => listState.value === 'ready' && (shownCount.value < rows.value.length || hasMore.value))
@@ -173,11 +271,9 @@ const more = async () => {
 }
 
 const pickType = (value) => { if (type.value !== value) { type.value = value; load() } }
-const pickCity = async () => {
-  let items
-  try { items = await loadJobCities(type.value) } catch (e) { return toast('城市列表读取失败，请重试') }
-  const picked = await selectCity({ title: '想去哪个城市', value: city.value, allowAll: true, items })
-  if (picked === null || picked === city.value) return
+const pickCity = (picked) => {
+  cityOpen.value = false
+  if (picked === city.value) return
   city.value = picked
   load()
 }
@@ -222,7 +318,7 @@ function submit() {
   const today = todayCn()
   confirming.value = picks.value.map(job => {
     const plan = planFor(job, { arrival: props.arrival, days: props.days, today })
-    return { jobId: job.jobId, title: job.title, ...plan, planText: planText(plan) }
+    return { jobId: job.jobId, title: job.title, conditions: conditionText(job), ...plan, planText: planText(plan) }
   })
 }
 const closeConfirm = () => { confirming.value = [] }
@@ -272,10 +368,9 @@ watch(() => props.submitTick, (now, before) => { if (now !== before) submit() })
 .ma-card__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ma-card__name { font-size: 15px; line-height: 22px; font-weight: 700; color: var(--k-ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ma-card__meta { font-size: 13px; line-height: 18px; color: var(--k-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* 圆圈的点击区 52×76，比画出来的大，手抖也点得到 */
-.ma-card__pick { flex: 0 0 auto; width: 52px; align-self: stretch; display: flex; align-items: center; justify-content: center; }
-.ma-dot { width: 26px; height: 26px; border: 2px solid #C9B7A3; border-radius: 50%; background: var(--k-paper); display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
-.ma-dot.on { border-color: #8A603D; background: #8A603D; }
+.ma-card__pick { flex: 0 0 72px; align-self: stretch; display: flex; align-items: center; justify-content: center; }
+.ma-pick-label { min-width: 50px; line-height: 30px; border-radius: 16px; border: 1px solid var(--k-red-line); text-align: center; font-size: 13px; color: var(--k-red-deep); font-weight: 600; }
+.ma-pick-label.on { background: var(--k-red-deep); color: var(--k-paper); border-color: var(--k-red-deep); }
 .ma-state { margin-top: 10px; min-height: 76px; padding: 14px; border: 1px solid #E9DFD3; border-radius: 15px; background: var(--k-paper); display: flex; align-items: center; justify-content: center; text-align: center; font-size: 14px; line-height: 22px; color: var(--k-ink2); box-sizing: border-box; }
 .ma-more { margin-top: 10px; height: 44px; border-radius: 22px; background: #F3EBDD; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; color: var(--k-red-deep); }
 .ma-foot { display: block; margin-top: 10px; font-size: 13px; line-height: 20px; color: var(--k-muted); }
@@ -303,13 +398,16 @@ watch(() => props.submitTick, (now, before) => { if (now !== before) submit() })
   .ma-type { font-size: 13px; }
 }
 /* 2026-11-17 改版「小而精」：白卡 12 圆角、不描边；城市和类型两个选择器收到 36 高；岗位行封面 8 圆角、标题 14 / 600；
-   勾选圆圈的可点范围不变（整行高、52 宽）。选城市、三种类型、勾选、再看看、重试、确认弹层都照旧。 */
+   岗位选择按钮占整行高。选城市、三种类型、勾选、再看看、重试、确认弹层都照旧。 */
 .ma { margin-top: 16px; }
 .ma-head { padding: 0 2px; }
 .ma-title { font-family: var(--k-sans); font-size: 15px; color: var(--k-ink); }
 .ma-count { font-size: 12px; font-weight: 600; }
-.ma-sub { padding: 0 2px; font-size: 11px; line-height: 16px; }
-.ma-filters { margin-top: 8px; }
+.ma-sub { padding: 0 2px; font-size: 12px; line-height: 18px; }
+.ma-rule { min-height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 2px; color: var(--k-red-deep); font-size: 12px; }
+.ma-rule__base { flex: 1; min-width: 0; color: var(--k-ink2); }
+.ma-rules { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; background: var(--k-paper); font-size: 12px; line-height: 19px; color: var(--k-ink2); }
+.ma-filters { margin-top: 0; }
 .ma-city { height: 36px; padding: 0 8px 0 10px; border: 0; border-radius: 18px; gap: 4px; font-size: 13px; font-weight: 500; }
 /* 三种类型：白底的一条，选中的是里面一颗 30 高的暖棕胶囊；每一格用透明边把可点范围撑满 36（原来 34，不能缩） */
 .ma-types { height: 36px; padding: 0; gap: 0; border-radius: 18px; background: var(--k-paper); }
@@ -321,8 +419,7 @@ watch(() => props.submitTick, (now, before) => { if (now !== before) submit() })
 .ma-card__img { width: 48px; height: 48px; border-radius: 8px; background: #F5F1EB; }
 .ma-card__name { font-size: 14px; line-height: 20px; font-weight: 600; }
 .ma-card__meta { font-size: 11px; line-height: 16px; }
-.ma-dot { width: 22px; height: 22px; border-width: 1.5px; border-color: var(--k-line2); }
-.ma-dot.on { border-color: var(--k-red-deep); background: var(--k-red-deep); }
+.ma-card__conditions { font-size: 12px; line-height: 17px; color: var(--k-red-deep); }
 .ma-state { margin-top: 8px; min-height: 68px; border: 0; border-radius: 12px; font-size: 13px; line-height: 20px; color: var(--k-muted); }
 .ma-more { margin-top: 8px; height: 40px; border-radius: 20px; background: var(--k-paper); box-shadow: inset 0 0 0 1px var(--k-red-line); font-size: 13px; font-weight: 500; }
 .ma-foot { margin-top: 8px; padding: 0 2px; font-size: 11px; line-height: 16px; }
@@ -347,4 +444,23 @@ watch(() => props.submitTick, (now, before) => { if (now !== before) submit() })
 /* 分隔线改发丝线 */
 .ma-card + .ma-card, .ma-result + .ma-result { border-top: 0; background-image: linear-gradient(to bottom, var(--k-line) 50%, transparent 50%); background-size: 100% 1px; background-repeat: no-repeat; background-position: left top; }
 .ma-sheet__row { border-bottom: 0; background-image: linear-gradient(to top, var(--k-line) 50%, transparent 50%); background-size: 100% 1px; background-repeat: no-repeat; background-position: left bottom; }
+.ma-adjust { margin-top: 10px; font-size: 13px; line-height: 20px; color: var(--k-ink2); }
+.ma-adjust__buttons, .ma-adjust__foot { display: flex; align-items: center; gap: 8px; }
+.ma-limit {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0 9px; display: flex; align-items: center; gap: 5px;
+  border: 1px solid var(--k-red-line); border-radius: 10px; background: var(--k-paper); box-sizing: border-box;
+}
+.ma-limit__name { flex-shrink: 0; color: var(--k-ink2); }
+.ma-limit__value { flex: 1; text-align: right; font-weight: 600; color: var(--k-red-deep); }
+.ma-adjust__panel { padding: 12px; margin-top: 6px; background: var(--k-paper); border-radius: 12px; }
+.ma-adjust__opts { display: flex; flex-wrap: wrap; margin-top: 8px; gap: 6px; }
+.ma-opt { padding: 9px 11px; border-radius: 9px; background: var(--k-page); border: 1px solid var(--k-line); }
+.ma-limit.on, .ma-opt.on { border-color: var(--k-red); background: var(--k-red-soft); color: var(--k-red-deep); }
+.ma-opt.on { font-weight: 600; }
+.ma-adjust__foot { justify-content: space-between; min-height: 32px; padding: 0 2px; font-size: 12px; color: var(--k-muted); }
+.ma-adjust__reset { padding: 9px 0 9px 6px; color: var(--k-red-deep); font-size: 13px; font-weight: 600; }
+@media (max-width: 359px) {
+  .ma-limit { padding: 0 6px; gap: 3px; font-size: 12px; }
+  .ma-card__pick { flex-basis: 64px; }
+}
 </style>

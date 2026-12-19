@@ -5,9 +5,10 @@ import vm from 'node:vm'
 
 const source = fs.readFileSync(new URL('../components/k-tabbar/k-tabbar.vue', import.meta.url), 'utf8')
 const script = source.split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm, '')
-function tabbar(three = false, online = false, storeId = 1, service = false) {
+function tabbar(three = false, online = false, storeId = 1, service = false, mode = 'staff') {
   const calls = []
-  const ctx = { computed: fn => ({ get value() { return fn() } }), defineOptions() {}, defineProps: () => ({ mode: 'staff', active: 'business' }),
+  const ctx = { computed: fn => ({ get value() { return fn() } }), defineOptions() {}, defineProps: () => ({ mode, active: 'business' }),
+    communityEnabled: { value: true },
     useUserIcons: () => ({ value: false }), askOnVisit() {},
     unreadCount: { value: 2 }, onlineStaff: { value: online }, merchantService: { value: service }, threeTabStaff: { value: three }, currentStaffStore: { value: { storeId } },
     getCurrentPages: () => [{ route: 'pages/staff/business' }], uni: { navigateTo: x => calls.push(['navigate', x.url]), reLaunch: x => calls.push(['relaunch', x.url]), showToast: x => calls.push(['toast', x.title]) } }
@@ -21,13 +22,40 @@ test('business center uses the same role-aware footer as the workbench', () => {
   assert.match(business, /<k-tabbar active="business" mode="staff"\s*\/>/)
   assert.doesNotMatch(business, /class="business-tabs"|const tabs =|const tabGo =/)
 })
-test('manager navigation provides five entries and publishing opens the real staff form', () => {
+test('store navigation provides five entries and publishing opens the real staff form', () => {
   const bar = tabbar()
+  bar.ctx.currentStaffStore.value = { roleCode:'keeper', storeId:1 }
   assert.deepEqual(Array.from(bar.items.value, x => x.label), ['工作台', '业务', '发布', '消息', '我的'])
   bar.open(bar.items.value[2])
   assert.deepEqual(bar.calls, [['navigate', '/pages/staff/jobs?s=2&kind=volunteer']])
   bar.open(bar.items.value[1])
   assert.equal(bar.calls[1][0], 'relaunch')
+})
+test('城市鼠有门店和无门店都只显示四项，切换身份不遗留发布按钮', () => {
+  const bar = tabbar()
+  const oldAction = bar.items.value.find(item=>item.key === 'publish')
+  for (const storeId of [8,null]) {
+    bar.ctx.currentStaffStore.value = { roleCode:'manager', storeId, cityId:35 }
+    assert.deepEqual(Array.from(bar.items.value, item=>item.label),['工作台','业务','消息','我的'])
+    if (storeId) bar.open(oldAction)
+  }
+  assert.deepEqual(bar.calls,[])
+  bar.ctx.currentStaffStore.value = { roleCode:'keeper', storeId:8 }
+  assert.equal(bar.items.value[2].key, 'publish')
+})
+test('大区经理、门店员工沿用各自底栏，回到用户端仍能打开社区发布', () => {
+  const bar = tabbar()
+  for (const roleCode of ['city_lead','staff','keeper']) {
+    bar.ctx.currentStaffStore.value = { roleCode, storeId: 8 }
+    assert.deepEqual(Array.from(bar.items.value, x => x.key), ['work','business','publish','messages','profile'])
+  }
+  bar.ctx.threeTabStaff.value = true
+  bar.ctx.currentStaffStore.value = {roleCode:'city_lead',storeId:null}
+  assert.deepEqual(Array.from(bar.items.value, x => x.key), ['work','messages','profile'])
+  const user = tabbar(false,false,null,false,'user')
+  user.ctx.currentStaffStore.value = { roleCode:'manager',storeId:null }
+  user.open(user.items.value.find(item=>item.key==='publish'))
+  assert.deepEqual(user.calls,[['navigate','/pages/community/publish']])
 })
 test('online staff publish into online task flow and merchant permissions retain their existing navigation', () => {
   const online = tabbar(false, true)

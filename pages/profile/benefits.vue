@@ -93,17 +93,26 @@ function introParts(value){
   return short===text ? {text,short:text,long:false} : {text,short:short.trimEnd()+'…',long:true}
 }
 const intro=computed(()=>introParts(detail.value?.intro)), introOpen=ref(false)
-async function fetchList(append=false) {
+async function fetchList(append=false, restorePages=1) {
   if(append && (loading.value || !hasMore.value)) return
   const token=++request, next=append?page.value+1:1
   loading.value=true; error.value=''
   try {
-    const {data}=await apiMemberBenefits({keyword:keyword.value,city:city.value,category:category.value,pageNum:next})
-    if(token!==request)return
-    rows.value=append?rows.value.concat(data.rows || []):(data.rows || []);total.value=data.total || 0;hasMore.value=!!data.hasMore;page.value=next;member.value=data.member
+    const filters={keyword:keyword.value,city:city.value,category:category.value}
+    let data, lastPage=next
+    const fresh=[]
+    for (let n=next; n<=Math.max(next,restorePages); n++) {
+      data=(await apiMemberBenefits({...filters,pageNum:n})).data
+      if(token!==request)return
+      fresh.push(...(data.rows || []));lastPage=n
+      if(!data.hasMore)break
+    }
+    const all=append?rows.value.concat(fresh):fresh
+    rows.value=[...new Map(all.map(row=>[row.benefitId,row])).values()]
+    total.value=data.total || 0;hasMore.value=!!data.hasMore;page.value=lastPage;member.value=data.member
     levels.value=benefitLevels(data);executionEnabled.value=data.executionEnabled===true
   } catch(e) {if(token===request){error.value=e?.message || '权益读取失败，请重试';if(!append)rows.value=[]}}
-  finally{if(token===request){loading.value=false;listInterrupted=false}}
+  finally{if(token===request)loading.value=false}
 }
 const reload=()=>fetchList(false)
 async function loadDetail(){const token=++request;loading.value=true;error.value='';detail.value=null;try{const {data}=await apiMemberBenefit(benefitId.value);if(token===request)detail.value=data}catch(e){if(token===request)error.value=e?.message || '权益暂不可用'}finally{if(token===request)loading.value=false}}
@@ -114,11 +123,9 @@ const openBenefit=item=>go(R.memberBenefits+'?id='+item.benefitId)
 const copyAddress=()=>uni.setClipboardData({data:detail.value.address})
 const callShop=()=>{const phone=String(detail.value.phone || '').replace(/[\s-]/g,'');if(!/^\+?\d{5,20}$/.test(phone))return toast('请按店铺说明联系商家');uni.makePhoneCall({phoneNumber:phone})}
 onLoad(query=>{benefitId.value=query.id || null})
-// 之前：每次回到列表（看完权益详情、选完城市）都从第 1 页重新拉，「加载更多」翻过的后几页和滚动位置全丢。
-// 现在：列表已经加载过、且离开时没有请求被打断，就保持原样；首次进入、上次请求被 onHide 打断或列表为空时才重新拉
-let listInterrupted=true
-onShow(()=>benefitId.value?loadDetail():((listInterrupted || !rows.value.length) && reload()))
-onHide(()=>{if(loading.value)listInterrupted=true;request++;loading.value=false})
+// 返回时复核已经翻过的页，保留筛选和滚动位置，也能看到刚改名或下架的权益。
+onShow(()=>benefitId.value?loadDetail():fetchList(false,page.value))
+onHide(()=>{request++;loading.value=false})
 onReachBottom(()=>{if(!benefitId.value)fetchList(true)})
 onPullDownRefresh(()=>Promise.resolve(benefitId.value?loadDetail():reload()).finally(()=>uni.stopPullDownRefresh()))
 </script>

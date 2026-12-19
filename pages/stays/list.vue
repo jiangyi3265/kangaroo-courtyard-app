@@ -70,7 +70,7 @@
               <text class="pv__name">{{ h.name }}</text>
               <view class="pv__line" :class="{ 'pv__line--stack': !h.rate && !!h.sub }"><text v-if="previewNationwide && h.city" class="pv__location">{{ h.city }}</text>
               <view class="pv__meta"><template v-if="h.rate"><k-icon name="star" :size="12" color="ochre" fill /><text class="pv__score">{{ h.rate.score }}</text><text class="pv__sub">{{ h.rate.count }}</text></template><text v-else class="pv__sub">{{ h.sub || '暂无评价' }}</text></view></view>
-              <view class="k-row pv__price"><text class="yen">¥</text><text class="pv__num">{{ h.price }}</text><text class="home__unit">{{ h.priceLabel }}</text></view><text v-if="h.periodText" class="stay-period-options">{{ h.periodText }}</text>
+              <view class="k-row pv__price"><text class="yen">¥</text><text class="pv__num">{{ h.price }}</text><text class="home__unit">{{ h.priceLabel }}</text></view><text v-if="h.periodText" class="stay-period-options">{{ h.periodText }}</text><text v-if="h.direct" class="stay-period-options">大床房按间，其他房型按床位</text>
             </view>
           </view>
         </view>
@@ -149,7 +149,7 @@
       <view class="k-body k-pad-tab">
         <view class="src-row">
           <view class="k-row k-gap6 src-tabs">
-            <view v-for="t in srcTabs" :key="t.key" class="pill" :class="{ on: src === t.key }" hover-class="k-press-s" @click="setSrc(t.key)"><text>{{ t.label }}</text><text class="pill__n">{{ t.count }}</text></view>
+            <view v-for="t in srcTabs" :key="t.key" class="pill" aria-role="radio" :aria-checked="src === t.key" :class="{ on: src === t.key }" hover-class="k-press-s" @click="setSrc(t.key)"><text>{{ t.label }}</text><text class="pill__n">{{ t.count }}</text></view>
           </view>
           <view class="more-filter" hover-class="k-press" @click="s = 4"><k-icon name="sliders-horizontal" :size="14" color="ink" /><text>更多筛选</text></view>
         </view>
@@ -168,7 +168,7 @@
             <text v-if="h.where" class="home__meta home__where k-mt4">{{ h.where }}</text>
             <view class="k-between k-mt8 home__foot">
               <view class="k-row k-gap6 home__avail"><text class="k-green avail" :style="h.available ? '' : 'color: var(--k-muted)'">{{ h.availText }}</text><text class="k-small k-muted">{{ h.dates }}</text></view>
-              <view class="k-row home__price"><text class="yen">¥</text><text class="price">{{ h.price }}</text><text class="home__unit">{{ h.priceLabel }}</text></view><text v-if="h.periodText" class="stay-period-options">{{ h.periodText }}</text>
+              <view class="k-row home__price"><text class="yen">¥</text><text class="price">{{ h.price }}</text><text class="home__unit">{{ h.priceLabel }}</text></view><text v-if="h.periodText" class="stay-period-options">{{ h.periodText }}</text><text v-if="h.direct" class="stay-period-options">大床房按间，其他房型按床位</text>
             </view>
             <view v-if="h.tags.length" class="home__tagline"><text v-for="t in h.tags" :key="t" class="home__tag">{{ t }}</text></view>
           </view>
@@ -205,7 +205,7 @@
             <text class="home__meta k-mt8">{{ b.where }}</text>
             <view class="bird__price k-mt12">
               <text class="strike">¥{{ b.old }}</text>
-              <text class="yen">¥</text><text class="price">{{ b.price }}</text><text class="home__unit">/晚起</text>
+              <text class="yen">¥</text><text class="price">{{ b.price }}</text><text class="home__unit">/晚起{{ b.priceUnit ? ' · ' + b.priceUnit : '' }}</text>
             </view>
             <text class="bird__left k-mt4">仅剩 {{ b.left }} 间</text>
             <view class="bird__line" />
@@ -289,7 +289,7 @@
 </template>
 
 <script setup>
-import { periodDisplay } from './period-price.js'
+import { periodDisplay, roomPriceUnit } from './period-price.js'
 import { stayBookingEnabled, refreshFeatures } from '@/common/features.js'
 import { watch as watchStayGate } from 'vue'
 import { publicShare, shareWithCover, timelineShare, showPublicShareMenu } from '@/common/public-share.js'
@@ -307,7 +307,7 @@ import { locateCity } from '@/common/locate.js'
 // ---------------------------------------------------------------------------
 import { absUrl } from '@/common/upload.js'
 import { ref, reactive, computed, watch, onUnmounted } from 'vue'
-import { onReachBottom, onShareAppMessage, onShareTimeline, onShow } from '@dcloudio/uni-app'
+import { onReachBottom, onShareAppMessage, onShareTimeline, onShow, onHide } from '@dcloudio/uni-app'
 import { useScreen, go, back, toast } from '@/common/screen.js'
 import { apiStayCities, apiStayAreas, apiStayList, apiStayPromos, apiStayFavorite } from '@/common/api.js'
 import { errText, sheet, yuan, shiftDate, pad2, serverTs, todayCn } from '@/common/ui.js'
@@ -506,7 +506,7 @@ async function loadPreviews() {
   }
 }
 const previews = computed(() => previewRows.value.map(h => ({
-  stayId: h.stayId, name: h.stayName, city: h.city, img: h.cover, price: h.displayPriceFen == null ? '--' : yuan(h.displayPriceFen), priceLabel: h.displayPriceLabel || '7晚参考价起', ...periodDisplay(h, true), src: srcLabel(h.operateMode),
+  stayId: h.stayId, name: h.stayName, city: h.city, img: h.cover, price: h.displayPriceFen == null ? '--' : yuan(h.displayPriceFen), priceLabel: h.displayPriceLabel || '7晚参考价起', ...periodDisplay(h, true), src: srcLabel(h.operateMode), direct: h.operateMode === 'direct',
   rate: ratingParts(h.rating, h.reviewCount), sub: whereLine(h.district, h.areaDesc) || (h.tags || []).slice(0, 2).join(' · ')
 })))
 const dateOpen = ref(false)
@@ -582,7 +582,7 @@ const pageNum = ref(1)
 const hasMore = ref(false)
 const sort = ref('')
 const homes = computed(() => rows.value.map(h => ({
-  stayId: h.stayId, name: h.stayName, src: srcLabel(h.operateMode), img: h.cover, tags: (h.tags || []).slice(0, 3), where: whereLine(h.district, h.areaDesc),
+  stayId: h.stayId, name: h.stayName, src: srcLabel(h.operateMode), direct: h.operateMode === 'direct', img: h.cover, tags: (h.tags || []).slice(0, 3), where: whereLine(h.district, h.areaDesc),
   rate: ratingParts(h.rating, h.reviewCount), price: h.displayPriceFen == null ? '--' : yuan(h.displayPriceFen), priceLabel: h.displayPriceLabel || '7晚参考价起', ...periodDisplay(h, true), availText: h.availText, available: h.available, safeCert: h.safeCert,
   favorite: h.favorite, dates: h.dateText ? dateRange(dotText(state.checkIn), dotText(state.checkOut)) : ''
 })))
@@ -676,20 +676,27 @@ const listLoaded = ref(false)
 const listLoading = ref(false)
 const listError = ref('')
 let listSeq = 0
-async function loadList(append = false) {
+async function loadList(append = false, restorePages = 0) {
   if (append && (listLoading.value || !hasMore.value)) return
   const seq = ++listSeq, city = state.city
   const next = append ? pageNum.value + 1 : 1
   listLoading.value = true
   listError.value = ''
-  if (!append) { rows.value = []; listLoaded.value = false; hasMore.value = false; counts.value = { all: 0, direct: 0, managed: 0 } }
+  if (!append && !restorePages) { rows.value = []; listLoaded.value = false; hasMore.value = false; counts.value = { all: 0, direct: 0, managed: 0 } }
   try {
-    const d = (await apiStayList(listParams({ pageNum: next, pageSize: 10 }))).data || {}
-    if (seq !== listSeq || city !== state.city) return
-    rows.value = append ? rows.value.concat(d.rows || []) : (d.rows || [])
+    const query = listParams({ pageSize: 10 }), fresh = []
+    let d, lastPage = next
+    for (let n = next; n <= Math.max(next, restorePages); n++) {
+      d = (await apiStayList({ ...query, pageNum: n })).data || {}
+      if (seq !== listSeq || city !== state.city || disposed) return
+      fresh.push(...(d.rows || [])); lastPage = n
+      if (!d.hasMore) break
+    }
+    const all = append ? rows.value.concat(fresh) : fresh
+    rows.value = [...new Map(all.map(row => [row.stayId, row])).values()]
     counts.value = d.counts || counts.value
     hasMore.value = !!d.hasMore
-    pageNum.value = next
+    pageNum.value = lastPage
     listLoaded.value = true
   } catch (e) {
     if (seq !== listSeq || city !== state.city) return
@@ -742,7 +749,7 @@ const countdown = computed(() => {
 })
 const birds = computed(() => (promo.value.rows || []).map(b => ({
   promoId: b.promoId, stayId: b.stayId, name: `${b.stayName} · ${b.typeName}`, src: srcLabel(b.opType), img: b.cover, where: b.areaDesc,
-  old: yuan(b.strikeFen), price: yuan(b.priceFen), left: b.remain, range: `${dayText(b.stayStart)}–${dayText(b.stayEnd)}`,
+  priceUnit: roomPriceUnit(b, b.opType === 'direct'), old: yuan(b.strikeFen), price: yuan(b.priceFen), left: b.remain, range: `${dayText(b.stayStart)}–${dayText(b.stayEnd)}`,
   refundable: b.refundable, safeCert: b.safeCert
 })))
 const openPromo = (b) => go(R.stayDetail + '?stayId=' + b.stayId + '&promoId=' + b.promoId)
@@ -826,7 +833,16 @@ const pageShareMessage = () => publicShare('/pages/stays/list', {city:state.city
 
 onShareAppMessage((event) => shareWithCover(pageShareMessage(event)))
 onShareTimeline(() => timelineShare(pageShareMessage()))
-onShow(showPublicShareMenu)
+let refreshOnReturn = false
+onHide(() => { refreshOnReturn = true })
+onShow(() => {
+  showPublicShareMenu()
+  if (!refreshOnReturn) return
+  refreshOnReturn = false
+  if (!initialized || !stayBookingEnabled.value) return
+  if (s.value === 2) loadList(false, Math.max(1, pageNum.value))
+  if (s.value === 1) loadPreviews()
+})
 watchStayGate(stayBookingEnabled, enabled => {
   if (enabled) init()
   else { initialized = false; initVersion++; stopPromos() }

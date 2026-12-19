@@ -8,7 +8,7 @@ const internalPages = new Set([
 
 export function isUserIconPage(path = '') {
   const route = (path || '').replace(/^\//, '').split('?')[0]
-  return route.startsWith('pages/') && !/^pages\/(werewolf|staff|manage)\//.test(route) && !internalPages.has(route)
+  return route.startsWith('pages/') && !/^pages\/(werewolf|staff|manage|host)\//.test(route) && !internalPages.has(route)
 }
 
 export const useUserIcons = () => inject(userIconScope, originalIcons)

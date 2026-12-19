@@ -1,5 +1,5 @@
 /* 用户端的纸面、浅杏色控件和导航；根节点决定样式的作用域。 */
-.user-surface {
+.user-surface, .staff-surface {
   --k-page: #F8F6F2;
   --k-bg: var(--k-page);
   --k-fill: #F1ECE6;

@@ -11,7 +11,7 @@ export const salaryOption = (type) => SALARY_OPTIONS.find(o => o.value === type)
 export function jobBenefits(form) {
   return {
     boardEnabled: typeof form.boardEnabled === 'boolean' ? form.boardEnabled : form.pay === 'board',
-    salaryEnabled: typeof form.salaryEnabled === 'boolean' ? form.salaryEnabled : form.pay === 'salary'
+    salaryEnabled: form.jobType !== 'volunteer' && (typeof form.salaryEnabled === 'boolean' ? form.salaryEnabled : form.pay === 'salary')
   }
 }
 
@@ -23,6 +23,7 @@ export function parseSalaryAmount(value) {
 }
 
 export function validateSalaryForm(form) {
+  if (form.jobType === 'volunteer') return String(form.bonusDesc || '').trim().length > 120 ? '额外福利不能超过 120 字' : ''
   if (jobBenefits(form).salaryEnabled) {
     if (!SALARY_OPTIONS.some(o => o.value === form.salaryType)) return '请选择底薪周期'
     if (parseSalaryAmount(form.salary) === null) return '底薪需大于 0、不超过 100000，最多两位小数'
@@ -38,6 +39,11 @@ export function validateSalaryForm(form) {
 
 // 隐藏或取消勾选的待遇不进入发布请求，避免残留内容继续对外展示。
 export function salaryPayload(form) {
+  if (form.jobType === 'volunteer') {
+    const benefit = String(form.bonusDesc || '').trim()
+    return { salaryEnabled: false, salaryType: 'none', salary: 0, pay: jobBenefits(form).boardEnabled ? 'board' : 'none',
+      bonusEnabled: !!benefit, bonusDesc: benefit || null, monthRedpacket: form.monthRedpacket === true, commissionEnabled: false, commissionDesc: null }
+  }
   const paid = jobBenefits(form).salaryEnabled
   return {
     salaryType: paid ? form.salaryType : 'none',

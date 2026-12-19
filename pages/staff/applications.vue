@@ -1,18 +1,47 @@
 <template>
-  <view class="k-page staff-apps">
+  <view class="k-page staff-surface staff-apps">
     <template v-if="s === 1">
-      <k-topbar><template #left><view class="brand" hover-class="k-press" @click="openStoreSwitch"><text>{{ brandName }}</text><k-icon name="chevron-down" :size="16" color="ink" /></view></template><view class="status-tabs"><view v-for="t in statusTabs" :key="t" :class="{ active: statusTab===t }" hover-class="k-press" @click="statusTab=t"><text>{{ t }}</text></view></view><view class="type-tabs"><view v-for="t in typeTabs" :key="t.value" :class="{active: typeTab===t.value}" hover-class="k-press" @click="typeTab=t.value"><text>{{ t.label }}</text></view></view></k-topbar>
+      <k-topbar :title="applicationGrant?.roleCode === 'manager' ? '全部进度' : '报名管理'" back />
     <k-subscribe scenes="apply_progress,online_task" label="订阅报名与任务提醒" />
       <view class="apps-body k-pad-tab">
+        <view class="app-scope" role="button" hover-class="k-press" aria-label="选择工作身份" @click="openStoreSwitch"><k-icon illustrated name="store" :size="21" color="red"/><text class="app-scope__name">{{ brandName }}</text><text class="app-scope__hint">工作范围</text><k-icon name="chevron-down" :size="14" color="muted"/></view>
+        <view class="app-filters">
+          <text class="app-filter-head">办理进度</text>
+          <view class="status-tabs"><view v-for="t in statusTabs" :key="t" :class="{ active: statusTab===t }" hover-class="k-press" @click="statusTab=t"><text>{{ t }}</text></view></view>
+          <text class="app-filter-head">岗位类型</text>
+          <view class="type-tabs"><view v-for="t in typeTabs" :key="t.value" :class="{active: typeTab===t.value}" hover-class="k-press" @click="typeTab=t.value"><text>{{ t.label }}</text></view></view>
+        </view>
         <view v-if="jobFilter" class="date-scope"><view><text class="date-scope__title">当前任务的报名</text><text class="k-muted">{{ applicationStoreName }}</text></view><button @click="clearJobFilter">查看本店全部</button></view>
         <view v-if="submitDate" class="date-scope"><view><text class="date-scope__title">{{ dateScopeText }}</text><text class="k-muted">{{ applicationStoreName }}</text></view><button @click="clearSubmitDate">全部日期</button></view>
-        <k-employment-list v-if="typeTab !== 'online'" :store-id="applicationStoreId" :auto-open="employmentEntry" />
-        <view v-if="typeTab !== 'online'" class="applications-tools"><view class="applications-tools__main"><k-button type="outline" block @click="go(staffStoreUrl(R.staffInterviews, applicationStoreId))" label="面试日程与时段" /></view><!-- 2026-11-03 主人：一键选时间、一键导出到店名单（身份证号、手机号、去哪家、起止时间）；只有「岗位管理·导出」有权限的角色看得到 --><view v-if="canExportList" class="applications-tools__export"><k-button type="secondary" block icon="file-down" label="导出名单" @click="go(APPLICANT_EXPORT_PAGE)" /></view></view><view class="sort-row"><view hover-class="k-press" @click="pickSort"><text>{{ sortText }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view><k-icon name="filter" :size="16" color="ink2" @click="pickFilter" /><text>共 {{ total }} 份</text></view><view v-if="listLoading" class="list-state">正在读取报名…</view><view v-else-if="listError" class="list-state"><text>{{ listError }}</text><k-button type="outline" @click="fetchApplications()" label="重新加载" /></view><view v-else-if="!applications.length" class="list-state"><text>{{ submitDate ? '该日期暂无符合条件的报名' : '暂无符合条件的报名' }}</text><text v-if="submitDate">可切换状态或查看全部日期。</text></view><view v-for="app in applications" :key="app.appId" class="app-card" hover-class="k-press-s" @click="openDetail(app)"><view class="app-avatar"><image :src="app.avatar" mode="aspectFill" /><text>{{ app.state }}</text></view><view class="app-copy"><view><text class="app-name">{{ app.name }}（昵称）</text><k-chip v-if="app.urgent" tone="red">加急</k-chip><text>{{ app.code }}</text></view><text class="app-line">{{ [app.role, app.type].filter(Boolean).join(' · ') }}</text><text class="app-line">{{ app.place }}</text></view><view class="app-side"><text v-if="app.match" class="match">{{ app.match }}%匹配</text><text v-if="app.over" class="over">△ {{ app.over }}</text><text v-if="app.wait">已等待 {{ app.wait }}</text></view></view></view><k-tabbar mode="staff" :active="onlineStaff || merchantService ? 'business' : 'work'" /></template>
+        <view v-if="typeTab !== 'online'" class="tools-toggle t-M-staff-applications-L11" @click="showTools = !showTools"><text>{{ merchantStaff ? '名单与用工记录' : '面试、名单与用工记录' }}</text><k-icon :name="showTools ? 'chevron-up' : 'chevron-down'" :size="16" color="muted"/></view>
+        <k-employment-list v-if="showTools && typeTab !== 'online'" :store-id="applicationStoreId" :auto-open="employmentEntry" />
+        <view v-if="(showTools || merchantStaff) && typeTab !== 'online'" class="applications-tools"><view class="applications-tools__main"><k-button type="outline" block @click="go(staffStoreUrl(R.staffInterviews, applicationStoreId))" label="面试日程与时段" /></view><!-- 2026-11-03 主人：一键选时间、一键导出到店名单（身份证号、手机号、去哪家、起止时间）；只有「岗位管理·导出」有权限的角色看得到 --><view v-if="showTools && canExportList" class="applications-tools__export"><k-button type="secondary" block icon="file-down" label="导出名单" @click="go(APPLICANT_EXPORT_PAGE)" /></view></view><view class="sort-row"><view hover-class="k-press" @click="pickSort"><text>{{ sortText }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view><k-icon name="filter" :size="16" color="ink2" @click="pickFilter" /><text>共 {{ total }} 份</text></view><view v-if="listLoading" class="list-state">正在读取报名…</view><view v-else-if="listError" class="list-state"><text>{{ listError }}</text><k-button type="outline" @click="fetchApplications()" label="重新加载" /></view><view v-else-if="!applications.length" class="list-state"><text>{{ submitDate ? '该日期暂无符合条件的报名' : '暂无符合条件的报名' }}</text><text v-if="submitDate">可切换状态或查看全部日期。</text></view><view v-for="app in applications" :key="app.appId" class="app-card" hover-class="k-press-s" @click="openDetail(app)"><view class="app-avatar"><view v-if="privatePortrait" class="private-portrait" aria-label="已模糊的报名人头像"/><image v-else :src="app.avatar" mode="aspectFill" /></view><view class="app-copy"><view><text class="app-name">{{ app.name }}</text><k-chip v-if="app.urgent" tone="red">加急</k-chip><text>{{ app.code }}</text></view><text class="app-line">{{ [app.role, app.type].filter(Boolean).join(' · ') }}</text><text class="app-line">{{ app.place }}</text></view><view class="app-side"><text v-if="app.match" class="match">{{ app.match }}%匹配</text><text v-if="app.over" class="over">△ {{ app.over }}</text><text v-if="app.wait && app.status === 'submitted'">已等待 {{ app.wait }}</text><text class="list-stage">{{ stageBanner(app.status, { online: app.jobType === 'online', detail: app })?.label || app.state }}</text></view></view></view><k-tabbar mode="staff" :active="onlineStaff || merchantService ? 'business' : 'work'" /></template>
 
     <template v-else-if="s === 2">
       <k-topbar title="报名详情" back custom-back @back="backToList" />
       <k-order-mediation merchant order-type="application" :order-id="detail?.appId" />
-      <view class="detail-body k-pad-bottom"><view class="candidate"><image :src="dAvatar" mode="aspectFill" /><view><text class="candidate-name">{{ dName }}</text><text>{{ dContact }}</text></view><view v-if="!isOnline" class="candidate-schedule"><text class="match large">{{ dStay }}</text><text>可停留时长</text></view></view><view class="apply-meta"><view><text>应聘岗位</text><text>{{ dType }}</text><text>{{ dJob }}</text></view><view><text>报名时间　{{ dSubmit }}</text><text>来源　　小程序报名</text></view></view><view v-if="stage" class="stage-banner" :class="'stage-banner--' + stage.tone"><text class="stage-banner__label">当前：{{ stage.label }}</text><text v-if="stage.date" class="stage-banner__date">{{ stage.date }}</text></view><view class="steps"><view v-for="(st,i) in steps" :key="st" :class="'step--' + (stepClass(i) || 'todo')"><view class="step-circle" :class="stepClass(i)"><k-icon v-if="stepClass(i) === 'done'" name="check" :size="12" color="white" /><k-icon v-else-if="stepClass(i) === 'stopped'" name="x" :size="12" color="muted" /><text v-else>{{i+1}}</text></view><text class="step-label">{{st}}</text></view></view><view class="action-status" aria-live="polite"><text v-if="detailLoading">正在读取最新报名状态…</text><template v-else-if="detailError"><text>{{ detailError }}</text><k-button type="outline" size="sm" @click="openDetail(current)" label="重新加载" /></template><template v-else><text>{{ actionHint }}</text><view v-if="pointsRule" class="points-rule" hover-class="k-press" @click="ruleOpen = !ruleOpen"><text>积分规则</text><k-icon :name="ruleOpen ? 'chevron-up' : 'chevron-down'" :size="14" color="muted" /></view><text v-if="pointsRule && ruleOpen" class="points-rule__body">{{ pointsRule }}</text></template></view><view v-if="!isOnline && extras?.resume" class="candidate-profile"><view v-for="field in profileFields" :key="field.key" class="profile-item"><text class="profile-item__label">{{ field.label }}</text><text class="profile-item__value">{{ field.value }}</text></view><image v-if="extras.resume.lifePhotoUrl" :src="absUrl(extras.resume.lifePhotoUrl)" class="candidate-portrait" mode="aspectFill" @click="previewResumeMedia(extras.resume.lifePhotoUrl)" /><view v-if="extras.resume.media?.length" class="candidate-media"><template v-for="media in extras.resume.media" :key="media.key"><video v-if="media.kind === 'video'" :src="absUrl(media.url)" controls :show-fullscreen-btn="true" /><image v-else :src="absUrl(media.url)" mode="aspectFill" @click="previewResumeMedia(media.url)" /></template></view></view><view v-if="detailReady && detail.interviewOfferRole" id="interview-offers" class="section"><k-interview-slots :key="detail.appId + '-' + detail.interviewOfferRole" :app-id="detail.appId" :offer-role="detail.interviewOfferRole" @chosen="openDetail(current)" @stage-changed="openDetail(current)" /></view><view v-if="detailReady" class="contact-actions"><k-button type="outline" @click="go(R.chat + '?appId=' + detail.appId)" label="联系报名人" /><k-button v-if="interviewInfo" type="outline" @click="openInterview" :label="curStatus === 'interview_booked' ? '面试详情与改期' : '去面试详情'" /><k-button v-if="showInsurance" type="outline" @click="openInsurance" label="办理／查看保险" /><k-button v-if="isOnline && detail.status !== 'submitted'" @click="go(R.staffOnline + '?appId=' + detail.appId)" :label="restricted ? '查看成果' : '成果与结算'" /></view><view v-if="!isOnline" class="section"><text class="section-title">技能标签</text><view class="skill-row"><text v-for="t in shownSkills" :key="t">{{t}}</text><text v-for="t in storeTags" :key="'store-' + t" class="store-tag" @click="removeStoreTag(t)">{{ t }}{{ detail && detail.canTag ? '　×' : '' }}</text><view v-if="detail && detail.canTag" hover-class="k-press" @click="addStoreTag"><k-icon name="plus" :size="18" color="ink" /></view></view><text v-if="resumeSkill" class="resume-skill">简历里的技能描述：{{ resumeSkill }}</text></view><view v-if="!isOnline" class="section"><text class="section-title">经历记录</text><view v-for="e in experiences" :key="e.key" class="experience"><view class="timeline-dot" /><view><text>{{e.date}}　 {{e.place}}　 {{e.role}}</text><text>{{e.desc}}</text></view></view><text v-if="!experiences.length && expEmpty" class="exp-empty">{{ expEmpty }}</text></view><view v-if="!isOnline && feedbackRows.length" class="section"><text class="section-title">面试后反馈（候选人填写）</text><view v-for="f in feedbackRows" :key="f.label" class="feedback-row"><text>{{ f.label }}</text><text :class="{ warn: f.warn }">{{ f.value }}</text></view></view><view v-if="isOnline" class="section online-note"><text class="section-title">接单说明</text><text>{{ detail?.note || '未填写' }}</text><text>全国远程完成，审核通过后即可提交成果。</text></view><view v-else class="section available"><text class="section-title">可到岗时间</text><view><k-icon name="calendar-check" :size="18" color="ink2" /><view><text>{{ dArrival }}</text><text>{{ dStay }}</text></view></view></view>
+      <view class="detail-body k-pad-bottom"><view class="candidate"><view v-if="privatePortrait" class="private-portrait" aria-label="已模糊的报名人头像"/><image v-else :src="dAvatar" mode="aspectFill" /><view><text class="candidate-name">{{ dName }}</text><text>{{ dContact }}</text></view><view v-if="!isOnline" class="candidate-schedule"><text class="match large">{{ dStay }}</text><text>可停留时长</text></view></view><view class="apply-meta"><view><text>应聘岗位</text><text>{{ dType }}</text><text>{{ dJob }}</text></view><view><text>报名时间　{{ dSubmit }}</text><text>来源　　小程序报名</text></view></view><view v-if="stage" class="stage-banner" :class="'stage-banner--' + stage.tone"><text class="stage-banner__label">当前：{{ stage.label }}</text><text v-if="stage.date" class="stage-banner__date">{{ stage.date }}</text></view><view class="steps"><view v-for="(st,i) in steps" :key="st" :class="'step--' + (stepClass(i) || 'todo')"><view class="step-circle" :class="stepClass(i)"><k-icon v-if="stepClass(i) === 'done'" name="check" :size="12" color="white" /><k-icon v-else-if="stepClass(i) === 'stopped'" name="x" :size="12" color="muted" /><text v-else>{{i+1}}</text></view><text class="step-label">{{st}}</text></view></view><view class="action-status" aria-live="polite"><text v-if="detailLoading">正在读取最新报名状态…</text><template v-else-if="detailError"><text>{{ detailError }}</text><k-button type="outline" size="sm" @click="openDetail(current)" label="重新加载" /></template><template v-else><text>{{ actionHint }}</text><view v-if="pointsRule" class="points-rule" hover-class="k-press" @click="ruleOpen = !ruleOpen"><text>积分规则</text><k-icon :name="ruleOpen ? 'chevron-up' : 'chevron-down'" :size="14" color="muted" /></view><text v-if="pointsRule && ruleOpen" class="points-rule__body">{{ pointsRule }}</text></template></view>
+        <view v-if="merchantResume" class="resume-toggle">
+          <k-button block :type="resumeExpanded ? 'outline' : 'primary'" icon="file-text" :label="resumeExpanded ? '收起简历' : '查看简历'" @click="toggleResume" />
+          <view v-if="resumeExpanded && extrasState === 'failed'" class="resume-retry">
+            <text>简历读取失败，请重试</text>
+            <k-button size="sm" type="outline" label="重试" @click="retryResume" />
+          </view>
+          <text v-else-if="resumeExpanded && extrasState === 'loading'" class="resume-skill">正在读取简历…</text>
+        </view>
+        <view v-if="showProfile && extras?.resume" class="candidate-profile">
+          <view v-for="field in profileFields" :key="field.key" class="profile-item">
+            <text class="profile-item__label">{{ field.label }}</text>
+            <text class="profile-item__value">{{ field.value }}</text>
+          </view>
+          <image v-if="!privatePortrait && extras.resume.lifePhotoUrl" :src="absUrl(extras.resume.lifePhotoUrl)" class="candidate-portrait" mode="aspectFill" @click="previewResumeMedia(extras.resume.lifePhotoUrl)" /><view v-if="!privatePortrait && extras.resume.media?.length" class="candidate-media"><template v-for="media in extras.resume.media" :key="media.key"><video v-if="media.kind === 'video'" :src="absUrl(media.url)" controls :show-fullscreen-btn="true" /><image v-else :src="absUrl(media.url)" mode="aspectFill" @click="previewResumeMedia(media.url)" /></template></view>
+        </view>
+        <view v-if="detailReady && detail.interviewOfferRole" id="interview-offers" class="section">
+          <view v-if="canOpenStoreSlots" class="store-slots">
+            <text>门店通用时段供本店已通过审核、还没有候选时段的报名人预约。</text>
+            <k-button block type="outline" icon="calendar-days" label="设置门店时段" @click="openStoreSlots" />
+          </view>
+          <k-interview-slots :key="detail.appId + '-' + detail.interviewOfferRole" :app-id="detail.appId" :offer-role="detail.interviewOfferRole" :merchant-can-offer="detail.merchantCanOffer === true" @chosen="openDetail(current)" @stage-changed="openDetail(current)" /></view><view v-if="detailReady" class="contact-actions"><k-button type="outline" @click="go(R.chat + '?appId=' + detail.appId)" label="联系报名人" /><k-button v-if="interviewInfo" type="outline" @click="openInterview" :label="curStatus === 'interview_booked' ? '面试详情与改期' : '去面试详情'" /><k-button v-if="showInsurance" type="outline" @click="openInsurance" label="办理／查看保险" /><k-button v-if="isOnline && detail.status !== 'submitted'" @click="go(R.staffOnline + '?appId=' + detail.appId)" :label="restricted ? '查看成果' : '成果与结算'" /></view><view v-if="!isOnline && (!merchantResume || storeTags.length || detail?.canTag)" class="section"><text class="section-title">{{ merchantResume ? '门店标签' : '技能标签' }}</text><view class="skill-row"><text v-for="t in shownSkills" :key="t">{{t}}</text><text v-for="t in storeTags" :key="'store-' + t" class="store-tag" @click="removeStoreTag(t)">{{ t }}{{ detail && detail.canTag ? '　×' : '' }}</text><view v-if="detail && detail.canTag" hover-class="k-press" @click="addStoreTag"><k-icon name="plus" :size="18" color="ink" /></view></view><text v-if="!merchantResume && resumeSkill" class="resume-skill">简历里的技能描述：{{ resumeSkill }}</text></view><view v-if="!isOnline && !merchantResume" class="section"><text class="section-title">经历记录</text><view v-for="e in experiences" :key="e.key" class="experience"><view class="timeline-dot" /><view><text>{{e.date}}　 {{e.place}}　 {{e.role}}</text><text>{{e.desc}}</text></view></view><text v-if="!experiences.length && expEmpty" class="exp-empty">{{ expEmpty }}</text></view><view v-if="!isOnline && feedbackRows.length" class="section"><text class="section-title">面试后反馈（候选人填写）</text><view v-for="f in feedbackRows" :key="f.label" class="feedback-row"><text>{{ f.label }}</text><text :class="{ warn: f.warn }">{{ f.value }}</text></view></view><view v-if="isOnline" class="section online-note"><text class="section-title">接单说明</text><text>{{ detail?.note || '未填写' }}</text><text>全国远程完成，审核通过后即可提交成果。</text></view><view v-else class="section available"><text class="section-title">可到岗时间</text><view><k-icon name="calendar-check" :size="18" color="ink2" /><view><text>{{ dArrival }}</text><text>{{ dStay }}</text></view></view></view>
         <view id="volunteer-agreement"><volunteer-contract v-if="detailReady && detail.jobType === 'volunteer' && detail.canReviewVolunteerContract === true" ref="volunteerAgreement" :key="detail.appId" :app-id="detail.appId" @changed="openDetail(current)" /></view>
         <k-application-dates v-if="datesVisible && detailReady && !isOnline" :app-id="detail.appId" merchant />
         <view v-if="detailReady && !isOnline && ['onboarded', 'completed'].includes(curStatus) && detail.canViewWorkEnd === true" id="work-end"><k-work-end :app-id="detail.appId" staff :focus-on-load="workEndTarget === Number(detail.appId)" @focus="focusEndRecord" @updated="openDetail(current)" /></view>
@@ -53,7 +82,7 @@
           <text v-else-if="storeSearchError">{{ storeSearchError }}</text>
           <text v-else-if="!forwardStores.length">没有匹配的可接收门店，请换个关键词。</text>
           <button v-for="store in forwardStores" :key="store.storeId" :disabled="forwarding" class="forward-store-option" :class="{selected: targetStoreId === store.storeId}" @click="targetStoreId = store.storeId; forwardLeadOnly = false">{{ [store.storeName, store.city].filter(Boolean).join(' · ') }}{{ targetStoreId === store.storeId ? ' ✓' : '' }}</button>
-          <button v-if="targetAllowsLead" :disabled="forwarding" @click="forwardLeadOnly = !forwardLeadOnly">{{ forwardLeadOnly ? '✓ 仅发给该店城市负责人' : '仅发给该店城市负责人' }}</button>
+          <button v-if="targetAllowsLead" :disabled="forwarding" @click="forwardLeadOnly = !forwardLeadOnly">{{ forwardLeadOnly ? '✓ 仅发给该店大区经理' : '仅发给该店大区经理' }}</button>
         </view>
         <text class="forward-scope">{{ forwardScope }}</text>
         <text class="forward-label">岗位信息（将一并展示）</text>
@@ -95,7 +124,7 @@ import { useScreen, toast, go } from '@/common/screen.js'
 import { R } from '@/common/routes.js'
 import { apiJobList, apiStaffApplicationDetail, apiStaffAppTag, apiStaffApplications, apiStaffAudit, apiStaffConfirm, apiStaffOnboard, apiStaffTerminate, apiNotifyRecruitManager, apiResumeForward, apiResumeForwards, apiSharedResume, apiResumePoster, apiStaffVolunteerDone } from '@/common/api.js'
 import { experience, session, ensureSession, hasStaffAccess, currentStaffStore, currentStaffStoreId, staffStores, staffIdentities, staffIdentityLabel, staffStoreUrl, selectStaffStore, onlineStaff, merchantStaff, merchantService } from '@/common/experience.js'
-import { sheet, prompt, isYmd, pickPaged, confirm, todayCn } from '@/common/ui.js'
+import { sheet, prompt, isYmd, pickPaged, pickWorkIdentity, confirm, todayCn } from '@/common/ui.js'
 import { absUrl } from '@/common/upload.js'
 import { loadArrivalImages, releaseArrivalImages } from '@/common/arrival-media.js'
 import { get } from '@/common/request.js'
@@ -113,6 +142,8 @@ let shareId = 0
 const submitDate = ref('')
 const typeTab = ref('')
 const employmentEntry = ref(false)
+const showTools = ref(false)
+watch(employmentEntry, value => { if (value) showTools.value = true })
 // 平台把岗位连报名转到本店的通知（?linked=1&jobType=换工 / 兼职 / 全职）：小院主理人这一次也要看得到，不然通知让他处理、列表里却没有。
 // 只带 jobType 的老链接不算，小院主理人照旧只看线上任务
 const linkedType = ref('')
@@ -141,7 +172,7 @@ const s = useScreen(5, { onLoad: (q) => {
 const statusTab = ref('全部')
 // 同一份选项驱动选中标记、按钮文案和提交值，避免显示与实际收件范围不一致。
 const FORWARD_TARGETS = [
-  { value: 'manager', label: '换工主理人', note: '本店换工主理人', icon: 'crown' },
+  { value: 'manager', label: '城市鼠', note: '本店城市鼠', icon: 'crown' },
   { value: 'store', label: '门店同事', note: '本店全体同事', icon: 'users' },
   { value: 'cross_store', label: '其他门店', note: '跨店招聘协作', icon: 'house' },
   { value: 'wechat', label: '微信好友 / 群', note: '图片转发，无需注册', icon: 'send' }
@@ -150,7 +181,7 @@ const canShareResume = computed(() => !merchantStaff.value && detail.value?.canS
 const canForward = computed(() => detail.value?.canForward === true)
 const forwardTargets = computed(() => {
   const choices = FORWARD_TARGETS.filter(x => x.value === 'wechat' || canForward.value)
-  if (canForward.value && detail.value?.canForwardToLead) choices.splice(1, 0, { value: 'city_lead', label: '城市负责人', note: '请本店城市负责人查看', icon: 'crown' })
+  if (canForward.value && detail.value?.canForwardToLead) choices.splice(1, 0, { value: 'city_lead', label: '大区经理', note: '请本店大区经理查看', icon: 'crown' })
   return choices
 })
 const target = ref('manager')
@@ -227,6 +258,7 @@ const applicationGrant = computed(() => {
   if (current?.scopeKind === 'service-city' || matches.length !== 1) return null
   return matches[0]
 })
+const privatePortrait = computed(() => !applicationGrant.value || applicationGrant.value.roleCode === 'manager' || currentStaffStore.value?.roleCode === 'manager')
 const restricted = computed(() => applicationGrant.value?.roleCode === 'online_staff')
 const canViewOnline = computed(() => !!applicationGrant.value && !applicationGrant.value.sharedRecruitment && staffCan('online', 'view', applicationGrant.value))
 // 到店名单导出（2026-11-03）：换工主理人、城市负责人有「岗位管理·导出」；服务端按同一格再把关
@@ -286,12 +318,12 @@ watch(() => [detail.value?.appId, arrivalInfo.value?.tickets], async () => {
 onBeforeUnmount(() => { arrivalTicketSeq++; releaseArrivalImages(arrivalTickets.value) })
 // 小程序里看票据大图会先 onHide 再 onShow：之前回来就整页重拉详情、票据重新下载，按钮变成"正在加载…"，
 // 想接着看下一张要等它读完。现在从大图回来的这一次 onShow 不刷新（看图不会改变报名状态）
-let previewingTicket = false
+let previewingPhoto = false
 const previewArrivalTicket = (index) => {
   // #ifdef MP
-  previewingTicket = true
+  previewingPhoto = true
   // #endif
-  uni.previewImage({ urls: arrivalTickets.value, current: index, fail: () => { previewingTicket = false } })
+  uni.previewImage({ urls: arrivalTickets.value, current: index, fail: () => { previewingPhoto = false } })
 }
 
 // 门店信息来自登录时服务端下发的员工授权，不从 UI 或本地存储推断。
@@ -321,7 +353,7 @@ const openStoreSwitch = async () => {
   }
   if (restricted.value) {
     const choices = staffIdentities.value.slice()
-    const i = await pickPaged(choices.map(staffIdentityLabel), '选择工作身份')
+    const i = await pickWorkIdentity(choices.map(staffIdentityLabel), choices.indexOf(currentStaffStore.value))
     if (i < 0) return
     await selectStaffStore(choices[i])
     listStoreId.value = null
@@ -330,7 +362,10 @@ const openStoreSwitch = async () => {
     fetchApplications()
     return
   }
-  if (staffStores.value.length < 2) return toast('你只有这一家门店的授权')
+  if (staffStores.value.length < 2) {
+    if (applicationGrant.value?.roleCode === 'manager') return go(R.staffBusiness + '?s=2&directory=1')
+    return toast('你只有这一家门店的授权')
+  }
   storeBeforeSwitch = currentStaffStoreId()
   go(R.staffBusiness + '?s=2')
 }
@@ -340,7 +375,7 @@ const datesVisible = ref(true)
 onHide(() => { datesVisible.value = false })
 onShow(() => {
   datesVisible.value = true
-  if (previewingTicket) { previewingTicket = false; return }
+  if (previewingPhoto) { previewingPhoto = false; return }
   // 只有从这里去切换、并且真的换了门店，才放弃深链指定的门店，改跟随当前门店
   if (storeBeforeSwitch != null && String(storeBeforeSwitch) !== String(currentStaffStoreId())) { listStoreId.value = null; jobFilter.value = null }
   storeBeforeSwitch = null
@@ -385,11 +420,11 @@ const forwardStoreName = computed(() => staffStores.value.find(g => String(g.sto
 const forwardScope = computed(() => {
   if (target.value === 'wechat') return '生成脱敏图片后，由你选择微信好友或群聊发送。接收人无需小程序账号，图片不支持已读追踪。'
   if (!forwardStoreId.value) return '请先选择一份报名，确认所属门店。'
-  if (target.value === 'city_lead') return '发送给能处理本店报名的城市负责人。'
+  if (target.value === 'city_lead') return '发送给能处理本店报名的大区经理。'
   if (target.value === 'cross_store') return '接收门店只能查看脱敏简历，不能查看联系方式或操作原报名。'
   const store = forwardStoreName.value || '报名所属门店'
   return target.value === 'manager'
-    ? `${store}：发送给本店其他换工主理人的消息中心。`
+    ? `${store}：发送给本店其他城市鼠的消息中心。`
     : `${store}：发送给本店其他在职同事的消息中心。`
 })
 
@@ -446,6 +481,7 @@ const mapRow = (r) => ({
   code: shortNo(r.appNo),
   name: r.applicantName || '',
   state: r.statusLabel || '',
+  onlineStep: r.onlineStep,
   // 原始状态码：详情屏的进度条要按它算当前步，只有中文 statusLabel 算不出来
   status: r.status || '',
   role: r.jobTitle || '',
@@ -590,6 +626,7 @@ const actionBusy = ref(false)
 
 const openDetail = async (app) => {
   const seq = ++detailSeq
+  resumeExpanded.value = false
   if (Number(app.appId) !== workEndTarget.value) workEndTarget.value = 0
   current.value = app
   detail.value = null
@@ -691,6 +728,8 @@ watch(() => {
   current.value = null
   detail.value = null
   extras.value = null
+  extrasState.value = ''
+  resumeExpanded.value = false
   forwardRecords.value = []
   sharedResume.value = null
   deepAppId = 0
@@ -762,6 +801,14 @@ const openInsurance = () => {
 // 换工换宿：已入职的换工报名，主理人 / 管家可以「确认换工完成」并填实际天数（服务端按天数发积分）；
 // 计划结束 3 天后（并且标记入职也满 3 天）还没确认的，服务端按报名天数自动完成。能不能点由服务端 canFinishVolunteer 决定
 const canFinishVolunteer = computed(() => detailReady.value && detail.value.canFinishVolunteer === true)
+// 门店通用时段走既有岗位编辑权限。单份换工报名能否新增候选时间，仍由接口单独判定。
+const canOpenStoreSlots = computed(() => detailReady.value && !actionBusy.value && !isOnline.value &&
+  curStatus.value === 'review_passed' && detail.value.interviewOfferRole === 'merchant' &&
+  detail.value.canScheduleInterview === true && !!detail.value.storeId)
+function openStoreSlots() {
+  if (!canOpenStoreSlots.value) return
+  go(staffStoreUrl(R.staffInterviews + '?s=5', detail.value.storeId))
+}
 const canPass = computed(() => detailReady.value && !actionBusy.value && (canAudit.value || canCheckAgreement.value || (!isOnline.value && (
   !!detail.value.interviewOfferRole || detail.value.canScheduleInterview === true || detail.value.canConfirm === true || detail.value.canOnboard === true || detail.value.canFinishVolunteer === true
 ))))
@@ -770,7 +817,7 @@ const passLabel = computed(() => {
   if (!detailReady.value) return detailError.value ? '详情未加载' : '正在加载…'
   // 线上接单结算完成后状态仍是 review_passed，按详情里的结算状态说「结算完成」
   const onlineDone = detail.value.settleStatus === 'confirmed' ? '结算完成' : '已通过'
-  if (detail.value.interviewOfferRole) return detail.value.interviewOfferRole === 'merchant' ? '选择面试时间' : '设置候选时段'
+  if (detail.value.interviewOfferRole) return detail.value.interviewOfferRole === 'merchant' ? (detail.value.merchantCanOffer || canOpenStoreSlots.value ? '设置面试时间' : '选择面试时间') : '设置候选时段'
   if (!canHire.value && !canAudit.value) return isOnline.value && curStatus.value === 'review_passed' ? onlineDone : '只读查看'
   if (isOnline.value) return ONLINE_STEP_BY_STATUS[curStatus.value] >= 3 ? onlineDone : WAIT_LABEL[curStatus.value] || '通过'
   if (canCheckAgreement.value) return '核对三方协议'
@@ -789,17 +836,19 @@ const actionHint = computed(() => {
   if (st === 'submitted' && detail.value.auditBlockReason) return detail.value.auditBlockReason
   if (isOnline.value && st !== 'submitted') return detail.value.onlineTip || (st === 'review_passed' ? '报名已审核通过，可查看成果与结算。' : (WAIT_LABEL[st] || '当前报名无需审核。'))
   // 报名人花积分加急了：提示优先处理（列表里已排在最前面并标「加急」）
-  if (st === 'submitted' && detail.value.urgent === true) return '报名人用积分加急了这份报名，请优先审核。' + (canAudit.value ? '' : '（当前账号只能查看，请联系本门店换工主理人或小院主理人审核）')
+  if (st === 'submitted' && detail.value.urgent === true) return '报名人用积分加急了这份报名，请优先审核。' + (canAudit.value ? '' : '（当前账号只能查看，请联系本门店城市鼠或小院主理人审核）')
   if (st === 'onboarded' && !isOnline.value && detail.value.volunteerDone === true) return detail.value.volunteerDoneText || '这段换工已确认完成。'
   // 主人（2026-11-03）：这里原来是服务端 volunteerFinishTip 整段积分规则，太长；改成一句「下一步」，规则收进下面的「积分规则」展开（全文仍以服务端为准）
   if (st === 'onboarded' && canFinishVolunteer.value) return volunteerNextHint(detail.value)
+  if (detail.value.merchantCanOffer) return '本店暂无绑定城市鼠。可以自己添加时间，也可以选择义工提交的时段，确认后会通知义工。'
+  if (canOpenStoreSlots.value) return '可为门店设置通用面试时段。单独约这位报名人时，请从下方候选时段中选择并确认。'
   if (detail.value.interviewOfferRole) return detail.value.interviewOfferRole === 'merchant' ? '从下方候选时段中选择一场面试，确认后会通知义工。' : '可为本次报名提交合适的时间和腾讯会议邀请，由商家确认。'
-  if (!canHire.value && !canAudit.value && !restricted.value) return '当前报名为只读，请由本门店换工主理人或小院主理人审核、安排面试及处理录用。'
+  if (!canHire.value && !canAudit.value && !restricted.value) return '当前报名为只读，请由本门店城市鼠或小院主理人审核、安排面试及处理录用。'
   if (st === 'submitted') return isOnline.value ? '审核通过后，接单人即可提交成果，无需面试、签约和保险。' : '审核通过后，请设置本门店的可预约时段，由候选人选择面试时间。'
   if (isOnline.value && ONLINE_STEP_BY_STATUS[st] >= 3) return detail.value.onlineTip || '申请已通过，无需重复审核。接单人可在任务交付页提交成果。'
-  if (st === 'review_passed') return canHire.value ? '审核已通过，无需再次通过。请设置可预约时段，由候选人在报名进度中选择面试时间。' : '审核已通过，请联系本门店换工主理人或小院主理人设置面试时段，再由候选人预约。'
-  if (st === 'user_confirmed' && !canHire.value) return '候选人已确认意向，请由本门店换工主理人或小院主理人确认录用。'
-  if (st === 'contract_signed' && !canHire.value) return '候选人已签约，请由本门店换工主理人或小院主理人确认到岗后标记入职。'
+  if (st === 'review_passed') return canHire.value ? '审核已通过，无需再次通过。请设置可预约时段，由候选人在报名进度中选择面试时间。' : '审核已通过，请联系本门店城市鼠或小院主理人设置面试时段，再由候选人预约。'
+  if (st === 'user_confirmed' && !canHire.value) return '候选人已确认意向，请由本门店城市鼠或小院主理人确认录用。'
+  if (st === 'contract_signed' && !canHire.value) return '候选人已签约，请由本门店城市鼠或小院主理人确认到岗后标记入职。'
   // 还没到约定到岗日前 1 天（服务端 onboardWait）：先说明，标记入职会被拒
   if (st === 'contract_signed' && detail.value.onboardWait) return detail.value.onboardWait
   if (st === 'store_confirmed' && detail.value.jobType === 'volunteer') return detail.value.volunteerContractStatus === 'pending' ? '用户已确认三方协议，请核对全部填写信息后代表店家确认；信息有误可退回修改。' : detail.value.volunteerContractStatus === 'rejected' ? '协议已退回，等待用户修改后重新确认。' : '门店已确认录用，等待用户填写并确认三方协议。'
@@ -846,7 +895,7 @@ const onPass = async () => {
     uni.pageScrollTo({ selector: '#volunteer-agreement', duration: 200 })
     return
   }
-  if (st === 'review_passed' && detail.value.interviewOfferRole) return uni.pageScrollTo({selector:'#interview-offers', duration:200})
+  if (st === 'review_passed' && detail.value.interviewOfferRole) return uni.pageScrollTo({selector:'#interview-offers', offsetTop:-98, duration:200})
   if (st === 'review_passed') return go(staffStoreUrl(R.staffInterviews + '?s=5', detail.value.storeId))
   if (st === 'submitted') return audit(true)
   if (st === 'user_confirmed') {
@@ -1023,7 +1072,7 @@ const skills = computed(() => {
 // 斜杠、括号分隔的 11 位号码（138/1234/5678、(138)1234-5678）和「wechat id: xxx」也算（10-14 回归）；日期只有 8 位数字，不受影响
 const CONTACT_LIKE = /[\d０-９](?:[\s.\-－]?[\d０-９]){6,}|(?:[\d０-９][\s.\-－/／()（）]{0,3}){10}[\d０-９]|(?:微信|威信|薇信|v信|wechat|weixin|wx|vx|加v|qq|扣扣)(?:\s*id)?[号是为:：\s]*[a-z0-9_-]{5,}|[@＠]|已隐藏|\*{3}/i
 const maskedSkills = computed(() => skills.value.filter(t => !CONTACT_LIKE.test(t)))
-const shownSkills = computed(() => (detail.value && detail.value.contactMasked ? maskedSkills.value : skills.value))
+const shownSkills = computed(() => merchantResume.value ? [] : (detail.value && detail.value.contactMasked ? maskedSkills.value : skills.value))
 // 「＋技能标签」：之前点了没反应（后端也没有这个功能）。现在门店可以给报名人加 / 删自己的标签（V35，存人才库标记，
 // 人才库按标签也能筛到）；报名人自己填的技能照旧在前面，门店加的排在后面、点一下可删除。转给别的门店的脱敏简历不带门店标签
 const storeTags = computed(() => (detail.value && detail.value.storeTags) || [])
@@ -1069,7 +1118,7 @@ async function loadExtras(appId, seq) {
     const res = await get('/app/staff/applications/' + appId + '/extras')
     if (seq !== detailSeq) return
     extras.value = res.data || null
-    extrasState.value = ''
+    extrasState.value = res.data?.resume ? '' : 'failed'
   } catch (e) {
     if (seq === detailSeq) extrasState.value = 'failed'
   }
@@ -1077,12 +1126,60 @@ async function loadExtras(appId, seq) {
 const experiences = computed(() => (extras.value && extras.value.resume && extras.value.resume.exps) || [])
 // 简历里的兴趣爱好 / 性格 / 相关经历。主人（2026-11-03）：原来标题和内容挤在一起，内容贴着下一个标题；
 // 改成每项「灰色小标签在上、内容在下」，项与项之间留空隙加细线，长文字自动换行。没填的项不出
+// 只收拢本店有招聘详情权限的线下报名。切换报名时收起，所有资料仍来自已授权的当前报名。
+const resumeExpanded = ref(false)
+const merchantResume = computed(() => {
+  const d = detail.value
+  if (!detailReady.value || d.canViewRecruitmentDetails !== true
+    || !['volunteer', 'parttime', 'fulltime'].includes(d.jobType)) return false
+  // 从通知跨工作台进入时，当前工作台身份不一定是这条报名的身份。优先采用简历自身的展示类型。
+  if (typeof extras.value?.merchantResume === 'boolean') return extras.value.merchantResume
+  // 简历尚在读取、读取失败或旧版服务未返回类型时，使用该报名特有的商家标识。
+  if (typeof d.canNotifyRecruitManager === 'boolean') return d.canNotifyRecruitManager
+  if (d.interviewOfferRole) return d.interviewOfferRole === 'merchant'
+  return applicationGrant.value?.roleCode === 'merchant' || merchantStaff.value === true
+})
+const showProfile = computed(() => detailReady.value && detail.value.canViewRecruitmentDetails === true
+  && !isOnline.value && (!merchantResume.value || resumeExpanded.value))
+const toggleResume = () => {
+  if (merchantResume.value) resumeExpanded.value = !resumeExpanded.value
+}
+const retryResume = () => {
+  if (merchantResume.value && resumeExpanded.value && extrasState.value === 'failed') loadExtras(detail.value.appId, detailSeq)
+}
 const PROFILE_FIELDS = [['hobbies', '兴趣爱好'], ['personality', '性格'], ['background', '相关经历']]
 const profileFields = computed(() => {
-  const r = (extras.value && extras.value.resume) || {}
-  return PROFILE_FIELDS.map(([key, label]) => ({ key, label, value: String(r[key] == null ? '' : r[key]).trim() })).filter(f => f.value)
+  const r = extras.value?.resume || {}
+  const rows = PROFILE_FIELDS.map(([key, label]) => ({ key, label, value: String(r[key] || '').trim() }))
+  if (merchantResume.value) {
+    rows.unshift(
+      { key:'person', label:'基本信息', value:[dName.value, dAge.value, dGender.value, r.city, dPhone.value].filter(Boolean).join(' · ') },
+      { key:'availability', label:'到岗与停留', value:[dArrival.value, dStay.value].filter(Boolean).join('，') },
+      { key:'intro', label:'自我介绍', value:r.intro }
+    )
+    const rawSkills = String(detail.value.skills || '').trim()
+    const submitted = detail.value.contactMasked
+      ? rawSkills.split(/[，,、\n;；]/).filter(t => t.trim() && !CONTACT_LIKE.test(t)).join('、')
+      : rawSkills
+    const skillText = String(r.skillText || '').trim()
+    rows.push({ key:'skills', label:'技能与特长', value:skillText },
+      { key:'submitted', label:'报名时填写的技能与经历', value:submitted && !skillText.includes(submitted) ? submitted : '' },
+      { key:'links', label:'作品链接', value:r.links },
+      { key:'note', label:'报名备注', value:detail.value.note })
+    experiences.value.forEach(e => rows.push({
+      key:'exp-' + e.key, label:[e.date, e.role].filter(Boolean).join(' · '),
+      value:[e.place, e.desc].filter(Boolean).join('\n') || '未填写说明'
+    }))
+  }
+  return rows.filter(f => f.value)
 })
-const previewResumeMedia = url => uni.previewImage({urls:[absUrl(url)]})
+const previewResumeMedia = url => {
+  if (privatePortrait.value || !url || !showProfile.value) return
+  // #ifdef MP
+  previewingPhoto = true
+  // #endif
+  uni.previewImage({ urls:[absUrl(url)], fail: () => { previewingPhoto = false } })
+}
 const resumeSkill = computed(() => (extras.value && extras.value.resume && extras.value.resume.skillText) || '')
 // 报名详情还在读、或没读出来时不能说「还没有填写经历」（读出来之前补充接口还没发）；没读出来时上面已有出错说明和「重新加载」
 const expEmpty = computed(() => (extrasState.value === 'loading' || detailLoading.value ? '正在读取简历…' : extrasState.value === 'failed' ? (s.value === 2 ? '简历读取失败，可点下方「刷新到店信息」重新读取' : '简历读取失败，请回到报名详情点「刷新到店信息」重新读取') : detailReady.value && detail.value.canViewRecruitmentDetails === true ? '报名人的简历里还没有填写经历' : ''))
@@ -1103,6 +1200,7 @@ const sharedExps = computed(() => ((sharedResume.value && sharedResume.value.exp
 .arrival-info__head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}.arrival-info__head .section-title{margin-bottom:0}.arrival-info__row{display:flex;justify-content:space-between;gap:16px;padding:9px 0;font-size:14px;border-bottom:1px solid var(--k-line)}.arrival-info__row>text:first-child{color:var(--k-muted);flex-shrink:0}.arrival-info__row>text:last-child{text-align:right;overflow-wrap:anywhere}.arrival-info__label{display:block;margin:14px 0 8px;font-size:14px;font-weight:600}.arrival-info__tickets{display:flex;flex-wrap:wrap;gap:8px}.arrival-info__tickets image{width:96px;height:96px;border-radius:8px}.arrival-info__note{display:block;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}.arrival-info__hint{display:block;margin-top:10px;color:var(--k-muted);font-size:12px;line-height:1.6}
 .type-tabs .active { color: var(--k-red); font-weight: 700; border-bottom: 2px solid var(--k-red); }
 /* 报名详情补充：简历技能描述、经历为空时的说明、面试后问卷（差评项标红） */
+.resume-toggle{margin-top:10px}.resume-retry{display:flex;align-items:center;justify-content:space-between;padding:10px 0;font-size:13px;color:var(--k-muted)}
 .resume-skill{display:block;margin-top:10px;font-size:12px;line-height:1.6;color:var(--k-muted);white-space:pre-wrap;overflow-wrap:anywhere}
 .exp-empty{display:block;font-size:12px;color:var(--k-muted)}
 .feedback-row{display:flex;justify-content:space-between;gap:16px;padding:7px 0;font-size:13px;line-height:1.6}.feedback-row>text:first-child{flex-shrink:0;color:var(--k-muted)}.feedback-row>text:last-child{text-align:right;overflow-wrap:anywhere}.feedback-row>text.warn{color:var(--k-alert);font-weight:700}
@@ -1110,11 +1208,15 @@ const sharedExps = computed(() => ((sharedResume.value && sharedResume.value.exp
 .action-status{padding:14px 0;display:flex;flex-direction:column;align-items:flex-start;gap:10px;font-size:14px;line-height:1.7;color:var(--k-muted);border-bottom:1px solid var(--k-line)}
 .date-scope{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--k-line);margin-bottom:12px;font-size:14px}.date-scope>view{display:flex;flex-direction:column;gap:6px;min-width:0}.date-scope__title{font-weight:600;overflow-wrap:anywhere}.date-scope button{flex-shrink:0;min-height:48px;display:flex;align-items:center;margin:0;padding:0 12px;border:1px solid var(--k-line);border-radius:8px;background:var(--k-paper);color:var(--k-red);font-size:14px}.date-scope button::after{border:0}.list-state{display:flex;flex-direction:column;align-items:center;gap:12px;padding:32px 16px;text-align:center;font-size:14px;color:var(--k-muted)}
 
-.online-note{display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}.staff-apps{background:var(--k-bg)}.brand{padding-left:9px;display:flex;align-items:center;gap:8px;font-family:var(--k-serif);font-size:20px;font-weight:700}.status-tabs,.type-tabs{margin:3px 16px 8px;height:34px;border:1px solid var(--k-line2);border-radius:8px;background:var(--k-paper);display:flex}.status-tabs>view,.type-tabs>view{flex:1;border-right:1px solid var(--k-line);display:flex;align-items:center;justify-content:center;gap:4px;font-size:13px}.status-tabs>view:last-child,.type-tabs>view:last-child{border:0}.status-tabs>view.active{border-radius:7px;background:var(--k-red);color:#fff}.apps-body{padding:8px 14px 98px}.applications-tools{margin:4px 0 12px;display:flex;gap:8px}.applications-tools__main{flex:1;min-width:0}.applications-tools__export{flex:0 0 118px}.sort-row{height:38px;display:flex;align-items:center;gap:30px;color:var(--k-muted);font-size:13px}.sort-row>view{display:flex;align-items:center;gap:6px}.sort-row>text{margin-left:auto}.app-card{min-height:89px;padding:10px;margin-bottom:7px;border:1px solid var(--k-line2);border-radius:10px;background:var(--k-paper);display:flex;gap:10px;box-sizing:border-box}.app-avatar{position:relative;width:52px;flex:0 0 auto}.app-avatar image{width:52px;height:52px;border-radius:8px}.app-avatar>text{display:block;margin-top:4px;width:52px;text-align:center;padding:1px;border:1px solid var(--k-line2);border-radius:4px;background:var(--k-paper);font-size:9px}.app-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;line-height:1.35;color:var(--k-muted);font-size:11px}.app-copy>view{display:flex;align-items:center;gap:8px}.app-copy>view>text:last-child{flex-shrink:0}.app-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--k-serif);font-size:15px;font-weight:700;color:var(--k-ink)}.app-line{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.app-side{flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:6px;color:var(--k-muted);font-size:11px}.match{color:var(--k-green);font-size:15px;font-weight:700}.over{color:var(--k-red);font-size:10px}
+.online-note{display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}.staff-apps{background:var(--k-bg)}.brand{padding-left:9px;display:flex;align-items:center;gap:8px;font-family:var(--k-serif);font-size:20px;font-weight:700}.status-tabs,.type-tabs{margin:3px 16px 8px;height:34px;border:1px solid var(--k-line2);border-radius:8px;background:var(--k-paper);display:flex}.status-tabs>view,.type-tabs>view{flex:1;border-right:1px solid var(--k-line);display:flex;align-items:center;justify-content:center;gap:4px;font-size:13px}.status-tabs>view:last-child,.type-tabs>view:last-child{border:0}.status-tabs>view.active{border-radius:7px;background:var(--k-red);color:#fff}.apps-body{padding:8px 14px 98px}.store-slots { display:flex; flex-direction:column; gap:10px; font-size:13px; line-height:1.6; color:var(--k-muted); margin-bottom:12px; }
+.applications-tools{margin:4px 0 12px;display:flex;gap:8px}.applications-tools__main{flex:1;min-width:0}.applications-tools__export{flex:0 0 118px}.sort-row{height:38px;display:flex;align-items:center;gap:30px;color:var(--k-muted);font-size:13px}.sort-row>view{display:flex;align-items:center;gap:6px}.sort-row>text{margin-left:auto}.app-card{min-height:89px;padding:10px;margin-bottom:7px;border:1px solid var(--k-line2);border-radius:10px;background:var(--k-paper);display:flex;gap:10px;box-sizing:border-box}.app-avatar{position:relative;width:52px;flex:0 0 auto}.app-avatar image{width:52px;height:52px;border-radius:8px}.app-avatar>text{display:block;margin-top:4px;width:52px;text-align:center;padding:1px;border:1px solid var(--k-line2);border-radius:4px;background:var(--k-paper);font-size:9px}.app-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;line-height:1.35;color:var(--k-muted);font-size:11px}.app-copy>view{display:flex;align-items:center;gap:8px}.app-copy>view>text:last-child{flex-shrink:0}.app-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--k-serif);font-size:15px;font-weight:700;color:var(--k-ink)}.app-line{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.app-side{flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:6px;color:var(--k-muted);font-size:11px}.match{color:var(--k-green);font-size:15px;font-weight:700}.over{color:var(--k-red);font-size:10px}
 .detail-body{padding:10px 16px calc(88px + var(--k-safe-bottom))}.candidate{display:flex;align-items:center;gap:13px;padding-bottom:10px;border-bottom:1px solid var(--k-line)}.candidate>image{width:62px;height:62px;border-radius:8px}.candidate>view:nth-child(2){min-width:0;flex:1;display:flex;flex-direction:column;gap:8px;color:var(--k-muted);font-size:13px}.candidate-name{font-family:var(--k-serif);font-size:20px;font-weight:700;color:var(--k-ink)}.candidate>.candidate-schedule,.resume-head>.candidate-schedule{display:flex;flex-direction:column;align-items:flex-end;gap:5px;color:var(--k-muted);font-size:12px}.match.large{font-size:20px}.apply-meta{display:flex;padding:12px 0;border-bottom:1px solid var(--k-line)}.apply-meta>view{width:50%;display:flex;flex-direction:column;gap:7px;color:var(--k-muted);font-size:12px}.apply-meta>view:first-child{border-right:1px solid var(--k-line)}.apply-meta>view:first-child text:nth-child(2){font-family:var(--k-serif);font-size:16px;font-weight:700;color:var(--k-ink)}.apply-meta>view:last-child{padding-left:18px}.steps{display:flex;justify-content:space-between;padding:16px 2px;border-bottom:1px solid var(--k-line)}.steps>view{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11px}.step-circle{width:27px;height:27px;border:1px solid var(--k-line2);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--k-muted)}.step-circle.done{background:var(--k-red);border-color:var(--k-red);color:#fff}.section{padding:11px 0;border-bottom:1px solid var(--k-line)}.section-title{display:block;margin-bottom:9px;font-family:var(--k-serif);font-size:16px;font-weight:700}.skill-row{display:flex;flex-wrap:wrap;align-items:center;gap:7px}.skill-row>text.store-tag{border-color:var(--k-ochre);color:#B36A20}.skill-row>text{padding:5px 11px;border:1px solid var(--k-line2);border-radius:7px;background:var(--k-paper2);font-size:12px}.skill-row>view{width:27px;height:27px;border:1px solid var(--k-line2);border-radius:50%;display:flex;align-items:center;justify-content:center}.experience{position:relative;display:flex;gap:10px;padding:5px 0}.timeline-dot{width:8px;height:8px;margin-top:5px;border:2px solid var(--k-ink);border-radius:50%}.experience>view:last-child{display:flex;flex-direction:column;gap:5px;font-size:12px}.experience>view:last-child text:last-child{color:var(--k-muted)}.available>view{display:flex;align-items:center;gap:12px}.available>view>view{display:flex;flex-direction:column;gap:6px;font-size:12px}.available>view>view text:last-child{color:var(--k-muted)}.action-wrap{min-width:0;flex:1}.detail-reject{flex:0 0 68px}.detail-pass{flex:1}.detail-forward{flex:0 0 98px}.detail-body~.k-bottom :deep(.k-button){padding:0 6px;font-size:14px}.resume-preview{flex:1.18}.resume-send{flex:.82}
 .masked-body{padding:8px 16px calc(88px + var(--k-safe-bottom))}.masked-tip{height:35px;padding:0 10px;border-radius:7px;background:var(--k-green-soft);display:flex;align-items:center;gap:8px;color:var(--k-green);font-size:12px}.resume-card{margin-top:10px;padding:16px 14px;border:1px solid var(--k-line2);border-radius:10px;background:var(--k-paper)}.resume-head{display:flex;align-items:center;gap:12px;padding-bottom:11px;border-bottom:1px solid var(--k-line)}.avatar-placeholder{width:61px;height:61px;border:1px solid var(--k-line2);border-radius:8px;background:var(--k-paper2);display:flex;align-items:center;justify-content:center}.resume-head>view:nth-child(2){min-width:0;flex:1;display:flex;flex-direction:column;gap:8px;color:var(--k-muted);font-size:13px}.resume-line{padding:10px 0;border-bottom:1px solid var(--k-line);display:flex;flex-direction:column;gap:5px;font-size:13px}.resume-block{padding:10px 0;border-bottom:1px solid var(--k-line)}.resume-foot{position:relative;padding-top:13px;display:flex;align-items:flex-start;gap:9px}.resume-foot>view:nth-child(2){display:flex;flex-direction:column;gap:7px;color:var(--k-muted);font-size:11px}.stamp{position:absolute;right:5px;top:-4px;width:88px;height:88px;border:2px double rgba(169,138,97,.4);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-10deg);color:rgba(169,138,97,.6);font-size:11px}
 .forward-body{padding:13px 16px 100px}.forward-title{display:block;font-family:var(--k-serif);font-size:18px;font-weight:700}.target-row{display:flex;gap:12px;margin-top:10px}.target{position:relative;flex:1;height:88px;padding:0 18px;border:1px solid var(--k-line2);border-radius:10px;background:var(--k-paper);display:flex;align-items:center;gap:13px}.target.active{border:1.5px solid var(--k-red)}.target>view{display:flex;flex-direction:column;gap:8px}.target>view text:first-child{font-family:var(--k-serif);font-size:17px;font-weight:700}.target>view text:last-child{color:var(--k-muted);font-size:12px}.target-check{position:absolute;right:6px;top:6px;width:20px;height:20px;border-radius:50%;background:var(--k-red);color:#fff;text-align:center;line-height:20px}.forward-label{display:block;margin:22px 0 8px;font-family:var(--k-serif);font-size:17px;font-weight:700}.forward-label>text{color:var(--k-muted);font-size:12px;font-weight:400}.job-card{padding:13px;border:1px solid var(--k-line2);border-radius:9px;background:var(--k-paper);display:flex;flex-direction:column;gap:9px}.job-card text:first-child{font-family:var(--k-serif);font-size:17px;font-weight:700}.job-card text:last-child{color:var(--k-muted);font-size:13px}.suggest{position:relative;height:90px;padding:11px;border:1px solid var(--k-line2);border-radius:9px;background:var(--k-paper)}.suggest textarea{width:100%;height:65px;font-size:13px}.suggest .apps-area-idle{width:100%;height:65px;font-size:13px;overflow:hidden;white-space:pre-wrap;word-break:break-all}.suggest>text{position:absolute;right:12px;bottom:8px;color:var(--k-muted);font-size:11px}.track-row{margin:20px 0 70px;display:flex;align-items:center;justify-content:space-between}.track-row>view:first-child{display:flex;flex-direction:column;gap:8px}.track-row>view:first-child text:first-child{font-family:var(--k-serif);font-size:17px;font-weight:700}.track-row>view:first-child text:last-child{color:var(--k-muted);font-size:12px}.switch{width:48px;height:28px;padding:2px;border-radius:16px;background:#BBB}.switch.on{background:var(--k-green)}.switch>view{width:24px;height:24px;border-radius:50%;background:#fff}.switch.on>view{transform:translateX(20px)}.send-note{display:block;margin-top:10px;text-align:center;color:var(--k-muted);font-size:12px}
 .forward-body .target-row{flex-wrap:wrap;height:auto;gap:8px}.forward-body .target{flex:1 1 130px;min-height:84px}.forward-store-picker{display:flex;flex-direction:column;gap:10px;margin:16px 0;font-size:14px}.forward-store-picker input{min-height:44px;padding:0 12px;border:1px solid var(--k-line2);border-radius:8px}.forward-store-option{padding:12px;font-size:14px;line-height:1.5;min-height:48px;text-align:left;background:var(--k-paper);border:1px solid var(--k-line2)}.forward-store-option.selected{border-color:var(--k-red);color:var(--k-red)}.shared-resume{padding:20px 16px calc(96px + var(--k-safe-bottom));display:flex;flex-direction:column;gap:18px;font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.tools-toggle {display:flex;align-items:center;justify-content:space-between;min-height:46px;padding:0 12px;border-radius:10px;background:var(--k-paper);font-size:13px;color:var(--k-ink2)}
+.apps-body .type-tabs,.apps-body .status-tabs {position:static;margin:0 0 10px;display:flex;flex-wrap:wrap;width:auto}
+.app-card .app-side {align-self:stretch;justify-content:flex-end}.app-side .list-stage {white-space:normal;max-width:112px;padding:4px 7px;border-radius:6px;color:var(--k-ochre-deep);background:var(--k-ochre-soft);font-size:12px;line-height:1.5}
 </style>
 
 <style lang="scss">
@@ -1242,4 +1344,20 @@ const sharedExps = computed(() => ((sharedResume.value && sharedResume.value.exp
 .staff-apps .detail-forward{flex:0 0 116px}
 .staff-apps .detail-forward :deep(.k-button.is-lg){padding:0 12px}
 @media (max-width:360px){.staff-apps .detail-forward{flex:0 0 98px}.staff-apps .detail-forward :deep(.k-button.is-lg){padding:0 6px;font-size:13px}}
+.private-portrait,.candidate>.private-portrait {position:relative;overflow:hidden;display:block;flex:0 0 52px;width:52px;height:52px;border-radius:9px;background:#e4e1d8}
+.private-portrait::before {content:'';position:absolute;inset:0;background:radial-gradient(ellipse 10px 12px at 50% 38%,#aca99d 40%,transparent 100%),radial-gradient(ellipse 24px 22px at 50% 95%,#a6a498 48%,transparent 100%);filter:blur(2px)}
+
+.staff-surface {
+  .app-scope, .app-filter-head { display: flex; align-items: center; gap: 7px; }
+  .app-scope { min-height: 45px; padding: 0 12px; border-radius: 12px; background: var(--k-paper); }
+  .app-scope__name { flex: 1; min-width: 0; color: var(--k-ink); font-size: 14px; font-weight: 600; }
+  .app-filters { margin: 10px 0; padding: 12px; border: 1px solid var(--desk-edge); border-radius: 14px; background: var(--k-paper); }
+  .app-filter-head { font-weight: 650; margin-bottom: 6px; }
+  .app-filter-head, .app-scope__hint { color: var(--k-ink2); font-size: 12px; }
+  .app-filters .status-tabs, .app-filters .type-tabs { display: flex; flex-wrap: wrap; height: auto; gap: 5px; margin: 0; padding: 0; border: 0; background: transparent; }
+  .app-filters .type-tabs > view, .app-filters .status-tabs > view { flex: none; height: auto; min-height: 31px; padding: 0 9px; border: 0; border-radius: 8px; color: var(--k-ink2); background: var(--k-page); }
+  .app-filters .status-tabs .active, .app-filters .type-tabs .active { background: #f1dfc7; color: #744523; font-weight: 650; }
+  .app-filters .status-tabs { margin-bottom: 12px; }
+  .app-filters .status-tabs > view::after, .app-filters .type-tabs > view::after { display: none; }
+}
 </style>

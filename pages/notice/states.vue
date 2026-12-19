@@ -153,7 +153,7 @@
 
     <!-- 4 系统与长内容适配 -->
     <view v-else class="body system-body">
-      <view v-for="sys in systems" :key="sys.title" class="card card--tight">
+      <view v-for="sys in visibleSystems" :key="sys.title" class="card card--tight">
         <text class="ct">{{ sys.label }}</text>
         <view class="st">
           <view class="st__icon"><view class="ico"><k-icon :name="sys.icon" :size="22" color="red" /></view></view>
@@ -213,8 +213,8 @@
 </template>
 
 <script setup>
-import { communityEnabled } from "@/common/features.js"
-import { ref } from 'vue'
+import { communityEnabled, recruitmentEnabled } from "@/common/features.js"
+import { ref, computed } from 'vue'
 import { useScreen, go, back, toast } from '@/common/screen.js'
 import R from '@/common/routes.js'
 const aiOpen = ref(false)
@@ -251,6 +251,7 @@ const systems = [
   { label: '推荐不可用', icon: 'bot', title: '推荐服务暂不可用', desc: '推荐服务暂时不可用，可以先用普通筛选。', btns: ['重试', '普通筛选'] },
   { label: '服务维护', icon: 'wrench', title: '系统维护中', desc: '服务维护中，恢复时间以公告为准。', btns: ['查看公告'] }
 ]
+const visibleSystems = computed(() => systems.filter(item => recruitmentEnabled.value || !item.btns.includes('普通筛选')))
 const onSys = (label, sys) => {
   if (label === '联系客服') { aiOpen.value = true; return }
   if (label === '普通筛选') return go(R.jobsFilter)

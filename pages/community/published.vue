@@ -40,6 +40,7 @@ import { displayWording } from '@/common/display-wording.js'
 // 结果先由发布页记在 post-link.js（不把标题塞进地址栏）；页面被重建取不到时按 postId 再查一次帖子。新页面放在 community 分包里。
 // ---------------------------------------------------------------------------
 import { ref, computed } from 'vue'
+import { recruitmentEnabled } from '@/common/features.js'
 import { onLoad } from '@dcloudio/uni-app'
 import { apiPost } from '@/common/api.js'
 import { go, replace, relaunch } from '@/common/screen.js'
@@ -49,7 +50,8 @@ import { publishedOf, publishedText, linkView } from './post-link.js'
 
 const postId = ref(0)
 const status = ref('pending')
-const link = ref(null)
+const savedLink = ref(null)
+const link = computed(() => !recruitmentEnabled.value && savedLink.value?.type === 'job' ? null : savedLink.value)
 const activityId = ref(0)
 const ready = ref(false)
 const loadFailed = ref(false)
@@ -62,7 +64,7 @@ onLoad(async (q) => {
   const mem = publishedOf(postId.value)
   if (mem) {
     status.value = mem.status
-    link.value = mem.link
+    savedLink.value = mem.link
     activityId.value = Number(mem.activityId) || 0
     ready.value = true
     return
@@ -77,7 +79,7 @@ async function loadResult() {
     const d = (await apiPost(postId.value)).data || {}
     if (!d.status || Number(d.postId) !== postId.value) throw new Error('Invalid publish result')
     status.value = d.status
-    link.value = linkView(d.link)
+    savedLink.value = linkView(d.link)
     activityId.value = Number(d.activityId) || 0
     ready.value = true
   } catch (e) { loadFailed.value = true }

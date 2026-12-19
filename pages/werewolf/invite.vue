@@ -21,14 +21,19 @@
 						>
 							{{ code }}
 						</view>
+						<!-- 等人阶段后端发的 playerCount 是座位上限 12，实际 6 人就能开 -->
 						<text class="ww-muted">
-							{{ room.playerCount || 6 }}人局 · {{ room.playMode === 'face_to_face' ? '线下面对面' : '线上组局' }} ·
+							{{ room.phase === 'waiting' ? '6–12' : room.playerCount || 6 }}人局 · {{ room.playMode === 'face_to_face' ? '线下面对面' : '线上组局' }} ·
 							{{
-								room.phase !== 'waiting'
+								room.phase === 'closed'
+									? '房间已解散'
+									: room.phase !== 'waiting'
 									? '本局已开始'
-									: room.players.length >= (room.playerCount || 6)
-										? '好友已到齐'
-										: '还差' + ((room.playerCount || 6) - room.players.length) + '人'
+									: room.players.length >= (room.playerCount || 12)
+										? '房间已满'
+										: room.players.length >= 6
+											? '已到' + room.players.length + '人，可以开局'
+											: '已到' + room.players.length + '人 · 还差' + (6 - room.players.length) + '人'
 							}}
 						</text>
 						<image
@@ -63,7 +68,9 @@
 						block
 						:disabled="busy || room.phase !== 'waiting' || room.players.length >= (room.playerCount || 6)"
 						:label="
-							room.phase !== 'waiting'
+							room.phase === 'closed'
+								? '房间已解散，请让好友重新开房'
+								: room.phase !== 'waiting'
 								? '本局已开始，暂时无法加入'
 								: room.players.length >= (room.playerCount || 6)
 									? '房间已满'

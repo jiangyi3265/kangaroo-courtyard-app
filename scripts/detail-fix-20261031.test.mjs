@@ -539,8 +539,12 @@ test('房源详情模板：结论性文字都要等 stayLoaded；入口结构没
   assert.match(t, /<view class="entries">/)
   assert.match(t, /@click="openReviews">\s*<view class="entry__score"/)
   assert.match(t, /<view class="entry entry--diary" hover-class="k-press-s" @click="openDiary">/)
-  // 没加载完底部预订栏本来就不出，保留
-  assert.match(t, /<view v-if="s < 4 && d\.stayName && !loadError" class="stay-booking-dock">/)
+  // 直营和普通房源都须加载成功，直营仅引导咨询，其余才提供预订。
+  const dock = t.match(/<view v-if="s < 4 && d\.stayName && !loadError && reservation" class="stay-booking-dock">([\s\S]*?)<view v-else-if="s < 4 && d\.stayName && !loadError" class="stay-booking-dock">([\s\S]*)/)
+  assert.ok(dock, '加载完成后按直营与非直营区分底栏')
+  assert.match(dock[1], /@click="contactBooking"[\s\S]*联系专属客服/)
+  assert.doesNotMatch(dock[1], /bookNow|立即预订/)
+  assert.match(dock[2], /@click="bookNow"[\s\S]*立即预订/)
 })
 
 test('房源详情失败：留在本页显示原因，点重新加载能恢复；断网之后回来也恢复', async t => {

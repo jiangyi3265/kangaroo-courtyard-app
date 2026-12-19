@@ -1,12 +1,13 @@
 <template>
-  <view class="k-page service-work">
+  <view class="k-page staff-surface service-work">
     <k-topbar :title="activeTab === 'business' ? '我的业务' : '商家服务工作台'" />
     <view class="k-body k-pad-tab">
-      <view class="req-store" hover-class="k-press-s" @click="switchStore"><view class="req-store__copy"><text class="req-store__eyebrow">商家服务人</text><text class="req-store__name">{{ identity.name }}</text><text class="identity-scope">{{ serviceCity ? serviceCity + ' · ' : '' }}商家申请统一处理</text><text class="identity-scope">在这里接收和处理本城商家申请，无需逐店切换身份</text></view><k-icon v-if="staffIdentities.length > 1" name="chevron-down" :size="18" color="muted" /></view>
-      <!-- 主人 2026-11-03：任务能发给全体员工、按岗位发，这个岗位也会收到管理员任务 -->
-      <k-task-entry />
-      <!-- 主人 2026-11-03：和小院主理人工作台一个样子——上面「优先处理」，下面「快捷入口」一个项目一个按钮，有待办的右上角红色数字 -->
+      <template v-if="activeTab === 'work'">
+        <view class="req-store staff-pass" hover-class="k-press-s" @click="switchStore"><view class="req-store__copy"><text class="req-store__eyebrow">商家服务人</text><text class="req-store__name">{{ identity.name }}</text><text class="identity-scope">{{ serviceCity ? serviceCity + ' · ' : '' }}统一处理本城商家申请</text></view><image class="staff-pass__mark" src="/static/user-icons/roo-mark.png" mode="aspectFit" aria-hidden="true"/><k-icon v-if="staffIdentities.length > 1" name="chevron-down" :size="16" color="muted" /></view>
+        <k-task-entry />
+      </template>
       <view v-if="error" class="sw-error" hover-class="k-press" @click="load"><text>{{ error }}</text><text>点击重试</text></view>
+      <template v-if="activeTab === 'work'">
       <template v-if="board.priority.length">
         <view class="req-heading"><text>优先处理</text></view>
         <view class="sw-card">
@@ -18,13 +19,24 @@
         </view>
       </template>
       <view v-else-if="loaded && !error" class="sw-calm"><k-icon name="circle-check" :size="18" color="green" /><text>现在没有要马上处理的事</text></view>
-      <view class="req-heading"><text>快捷入口</text></view>
-      <view class="sw-quick">
-        <view v-for="q in board.quick" :key="q.key" class="sw-quick__item" hover-class="k-press-s" @click="open(q.key)">
-          <view class="sw-quick__icon"><k-icon :name="q.icon" :size="22" color="red" :stroke="1.6" /><text v-if="q.badge" class="sw-quick__badge">{{ q.badge }}</text></view>
-          <text class="sw-quick__label">{{ q.label }}</text>
+        <view v-else-if="loading && !error" class="req-state">正在读取待办…</view>
+        <view class="req-heading"><text>快捷入口</text></view>
+        <button class="desk-directory t-M-staff-service-directory" role="button" aria-label="查看全部业务" hover-class="k-press" @click="openBusiness">
+          <k-icon name="briefcase-business" illustrated :size="25" color="red"/><text>查看全部业务</text><k-icon name="chevron-right" :size="14" color="muted"/>
+        </button>
+      </template>
+      <template v-else>
+        <view v-for="group in businessGroups" :key="group.title" class="service-group">
+          <view class="req-heading"><text>{{ group.title }}</text></view>
+          <view class="sw-quick">
+            <view v-for="q in group.entries" :key="q.key" class="sw-quick__item" role="button" hover-class="k-press-s" @click="open(q.key)">
+              <view class="sw-quick__icon"><k-icon illustrated :name="q.icon" :size="25" color="red"/><text v-if="q.badge" class="sw-quick__badge">{{ q.badge }}</text></view>
+              <text class="sw-quick__label">{{ q.label }}</text>
+            </view>
+          </view>
         </view>
-      </view>
+      </template>
+      <k-subscribe workbench label="订阅工作提醒" />
     </view>
     <k-tabbar mode="staff" :active="activeTab" />
   </view>
@@ -40,7 +52,7 @@ import { get } from '@/common/request.js'
 import { experience, currentStaffStore, staffIdentities, staffIdentityLabel, staffGrantKey, selectStaffStore, ensureSession, getSessionRevision, refreshAccount, staffStoreUrl } from '@/common/experience.js'
 import { toast } from '@/common/screen.js'
 import { goFromWorkbench as go } from '@/common/visit-subscriptions.js'
-import { pickPaged, errText } from '@/common/ui.js'
+import { pickWorkIdentity, errText } from '@/common/ui.js'
 import R from '@/common/routes.js'
 import KTaskEntry from './k-task-entry.vue'
 import { workIdentity } from '../work-identity.js'
@@ -49,6 +61,14 @@ import { SERVICE_API, SERVICE_PAGE, SERVICE_ACTIVITIES_API, SERVICE_ACTIVITIES_P
 defineProps({ activeTab: { type: String, default: 'work' } })
 const counts = ref({}), first = ref({}), city = ref(''), loading = ref(false), loaded = ref(false), error = ref('')
 const board = computed(() => serviceWorkbench(counts.value, first.value))
+const requestKeys = new Set(REQUEST_KINDS.map(kind => kind.type))
+const businessGroups = computed(() => [
+  { title: '商家需求', entries: board.value.quick.filter(entry => requestKeys.has(entry.key)) },
+  { title: '任务与活动', entries: board.value.quick.filter(entry => !requestKeys.has(entry.key)) }
+])
+function openBusiness() {
+  uni.reLaunch({ url: R.staffBusiness })
+}
 const identity = computed(() => workIdentity(experience.account, currentStaffStore.value))
 const serviceCity = computed(() => currentStaffStore.value?.city || city.value)
 let seq = 0
@@ -103,7 +123,7 @@ async function switchStore() {
   try { await refreshAccount() } catch (e) { /* 用本机的门店清单 */ }
   const choices = staffIdentities.value.slice()
   if (choices.length < 2) return toast('当前身份已统一处理本城商家申请')
-  const i = await pickPaged(choices.map(staffIdentityLabel), '选择工作身份')
+  const i = await pickWorkIdentity(choices.map(staffIdentityLabel), choices.indexOf(currentStaffStore.value))
   if (i < 0) return
   await selectStaffStore(choices[i])
   uni.reLaunch({ url: R.staff })

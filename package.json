@@ -23,6 +23,8 @@
     "vue": "3.4.21"
   },
   "devDependencies": {
+    "@babel/core": "7.29.7",
+    "@babel/plugin-transform-block-scoping": "7.29.7",
     "@dcloudio/types": "3.4.31",
     "@dcloudio/vite-plugin-uni": "3.0.0-alpha-5020520260829001",
     "@vue/compiler-sfc": "3.4.21",

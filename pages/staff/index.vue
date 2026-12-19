@@ -1,54 +1,71 @@
 <template>
-  <k-staff-pending v-if="pendingScope" />
+  <k-staff-pending v-if="pendingScope && !isMouse" />
   <k-online-work v-else-if="onlineStaff" />
   <k-merchant-work v-else-if="merchantStaff" />
   <k-service-work v-else-if="merchantService" />
   <k-city-work v-else-if="cityLead && !cityLeadDaily" />
   <template v-else>
-  <view class="k-page staff">
+  <view class="k-page staff-surface staff">
     <!-- 1 门店工作台 -->
     <view v-if="s === 1">
-      <k-topbar :nav-height="92">
+      <k-topbar :nav-height="66">
         <template #left>
-          <view class="hello">
+          <view class="hello t-M-staff-choose-desk" :role="staffIdentities.length > 1 ? 'button' : 'text'" aria-label="切换工作身份" hover-class="k-press" @click="chooseDesk">
             <image class="hello__avatar" :src="helloAvatar" mode="aspectFill" />
             <view class="k-col k-gap6 hello__text">
-              <text class="hello__name">{{ helloName }}</text>
-              <text class="hello__role">{{ roleLine }}</text>
+              <view v-if="isMouse" class="hello__name hello__mouse-name"><text v-if="mouseCity" class="hello__city">{{ mouseCity }}</text><text class="hello__mouse-role">{{ mouseCity ? ' · 城市鼠' : '城市鼠' }}</text></view><text v-else class="hello__name">{{ helloName }}</text>
+              <text class="hello__role">{{ isMouse ? experience.account?.nickname : cityLeadDaily ? '大区经理 · 协助门店' : roleLine }}{{ staffIdentities.length > 1 ? ' · 切换工作身份 ›' : '' }}</text>
             </view>
           </view>
         </template>
-        <template #right>
-          <view class="switch-btn" hover-class="k-press-s" @click="go(R.staffBusiness + '?s=2')"><text>切换门店</text></view>
-        </template>
       </k-topbar>
-    <k-subscribe scenes="apply_progress,online_task,order,work_task" label="订阅工作消息" />
+
       <view class="k-body k-pad-tab">
-        <view class="store" hover-class="k-press" @click="go(R.staffBusiness + '?s=2')">
-          <k-icon name="house" :size="18" color="ink" :stroke="1.6" />
+        <view v-if="!pendingScope && !isMouse" class="store t-M-staff-index-L22" role="button" :aria-label="'切换门店，当前' + storeName" hover-class="k-press" @click="chooseDeskStore">
+          <k-icon name="house" illustrated :size="20" color="red" />
           <text class="store__name k-flex1">{{ storeName }}</text>
-          <k-icon name="chevron-down" :size="16" color="muted" :stroke="1.8" />
+          <text class="store__switch">{{ deskStores.length > 1 ? deskStores.length + ' 家 · 切换门店' : currentStaffStore?.members ? '办理门店' : '门店详情' }}</text>
+          <k-icon v-if="!currentStaffStore?.members || deskStores.length > 1" name="chevron-down" :size="16" color="muted" :stroke="1.8" />
         </view>
 
-        <view v-if="currentStaffStore?.roleCode === 'manager'" class="admin-task-entry" hover-class="k-press" @click="go('/pages/governance/mediation?mode=support')"><k-icon name="scale" :size="18" color="ink2"/><view class="k-flex1 k-col k-gap4"><text class="admin-task-entry__title">纠纷调解</text><text class="k-meta">店家补充材料后接单，跟进授权门店调解</text></view><k-icon name="chevron-right" :size="12" color="muted"/></view>
-
-        <view v-if="canReviewInsurance || cityLeadDaily" class="admin-task-entry" hover-class="k-press" @click="go('/pages/staff/insurance-account?tab=refunds')"><k-icon name="receipt" :size="18" color="ink2"/><view class="k-flex1 k-col k-gap4"><text class="admin-task-entry__title">保险退费</text><text class="k-meta">{{ cityLeadDaily ? '核实或修改离店日期，决定退款金额' : '核实授权门店的离店日期' }}</text></view><k-icon name="chevron-right" :size="12" color="muted"/></view>
-
-        <view v-if="isKeeper || currentStaffStore?.roleCode === 'manager' || cityLeadDaily" class="admin-task-entry" hover-class="k-press" @click="go('/pages/staff/operations')"><view><text class="admin-task-entry__title">日报与月度任务</text><text class="k-meta">核对日报、查看任务进度和月度总结</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
-
         <!-- 工作台直接展示当地换工三项；点击带上分类进入同一接口的明细。小院主理人（10-30 店员 Luna 的备忘录）换成本店旅居订单三项，点了进订单台对应分组，不放换工概况的链接 -->
+        <view v-if="isMouse" class="mouse-overview" :class="{ 'mouse-overview--pending': pendingScope }">
+          <view class="mouse-overview__top">
+            <view class="mouse-overview__heading">
+              <text class="sec__title">今日概览</text>
+              <view v-if="mouseOverviewDate" class="desk-date"><k-icon name="calendar-days" :size="14" color="ochre"/><text class="mouse-overview__date">{{ mouseOverviewDate }}</text></view>
+              <view v-if="pendingScope" class="desk-scope"><text class="mouse-overview__scope mouse-pending__state">城市已授权</text><text class="k-meta">门店 0 家</text></view>
+              <view v-else class="mouse-overview__link" role="button" aria-label="查看授权门店和地址" hover-class="k-press" @click="openDeskPage(R.staffBusiness + '?s=2&directory=1')">
+                <text>{{ currentStaffStore?.cityId ? '本市授权门店' : '原授权门店' }}{{ mouseStoreCount == null ? '' : ' · ' + mouseStoreCount + ' 家' }}</text>
+                <k-icon name="chevron-right" :size="12" color="ochre"/>
+              </view>
+              <view class="mouse-overview__link t-M-staff-index-L40" :class="{ 'desk-locked': pendingScope }" :aria-disabled="pendingScope" hover-class="k-press" @click="openDeskPage(DAILY_PAGE)"><text>当地换工概况</text><k-icon name="chevron-right" :size="12" color="ochre"/></view>
+            </view>
+            <MouseScoreStar :score="mouseScore" :failed="mouseScoreFailed" class="t-M-staff-index-L42" @click="go('/pages/host/score')" />
+          </view>
+          <view v-if="pendingScope" class="mouse-pending">
+            <text>当前城市鼠身份暂无可管理门店。门店开通并授权后，刷新即可查看需求、填写日报和发布招募。</text>
+            <view class="mouse-pending__actions">
+              <button class="mouse-pending__primary t-M-staff-pending-onboard" :disabled="refreshingScope" @click="go('/pages/staff/store-onboard')">跟进入驻</button>
+              <button class="mouse-pending__refresh t-M-staff-pending-refresh" :disabled="refreshingScope" @click="refreshMouseScope">{{ refreshingScope ? '刷新中…' : '刷新授权' }}</button>
+            </view>
+          </view>
+        </view>
+        <template v-else>
         <view class="k-between sec">
           <text class="sec__title">今日概览</text>
           <text v-if="isKeeper" class="k-small k-muted">{{ today }}</text>
           <view v-else class="k-row k-gap4 daily-link" hover-class="k-press" @click="go(DAILY_PAGE)"><text class="k-small k-muted">{{ today }}</text><text class="daily-link__text">当地换工概况</text><k-icon name="chevron-right" :size="12" color="#8A5E36" :stroke="2" /></view>
         </view>
         <text class="overview-scope">{{ isKeeper ? storeName + ' · 全部房源' : (overviewCity ? overviewCity + ' · 全部合作门店' : '当地全部合作门店') }}</text>
-        <view class="stats volunteer-stats">
-          <view v-for="it in overview" :key="it.label" class="stat" hover-class="k-press-s" @click="openOverview(it)">
+        </template>
+        <view class="stats volunteer-stats" :class="{ 'stats--overview': isMouse }">
+          <view v-for="it in overview" :key="it.label" class="stat" :aria-disabled="pendingScope" hover-class="k-press-s" @click="openOverview(it)">
             <text class="stat__label">{{ it.label }}</text>
             <text class="stat__value" :class="{ 'stat__value--long': String(it.value).length > 4, 'stat__value--xlong': String(it.value).length > 6 }">{{ it.value }}<text v-if="it.value !== '—'" class="stat__unit">{{ it.unit }}</text></text>
           </view>
         </view>
+        <template v-if="!pendingScope">
         <view v-if="overviewError" class="overview-error" hover-class="k-press" @click="loadOverview"><text>{{ overviewError }}</text><text>点击重试</text></view>
 
         <!-- 兼任商家服务人：多一排本城线上任务三项，详情都在「线上任务概况」 -->
@@ -67,9 +84,27 @@
         </template>
 
         <!-- 没有待办时标题和卡片都不显示：之前只剩一个标题压着一条空卡片的细线 -->
-        <view v-if="hasManagerTasks" class="admin-task-entry" hover-class="k-press" @click="go(STAFF_TASK_PAGE)"><view><text class="admin-task-entry__title">管理员任务</text><text class="k-meta">接收任务、回复提问、提交完成情况</text></view><view class="k-row k-gap6"><text v-if="staffTaskTodoCount" class="admin-task-entry__count">{{ staffTaskTodoCount }} 项待办</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view>
-        <view v-if="priority.length" class="k-between sec"><text class="sec__title">优先处理</text></view>
-        <k-card v-if="priority.length" :pad="0">
+        </template>
+        <view v-if="isMouse && merchantDesks.length" class="merchant-link" role="button" :aria-disabled="openingMerchant" hover-class="k-press" @click="openMerchantRequests">
+          <view class="merchant-link__copy">
+            <text class="merchant-link__title">合作商家 · {{ merchantDeskNames }}</text>
+            <text class="merchant-link__hint">自己提交的招募在商家「我的需求」里查看，不会派给自己审核。</text>
+          </view>
+          <text class="merchant-link__action">{{ openingMerchant ? '切换中…' : merchantDesks.length > 1 ? '选择商家' : '切到商家' }}</text>
+          <k-icon name="chevron-right" :size="14" color="red" />
+        </view>
+        <view v-if="isMouse && recruitmentEnabled" class="admin-task-entry t-M-staff-index-L79" :aria-disabled="pendingScope" hover-class="k-press" @click="openDeskPage(R.staffDispatch)">
+          <k-icon name="calendar-days" :size="19" color="ochre"/>
+          <view class="k-flex1"><text class="admin-task-entry__title">需求面板</text><text class="k-meta demand-note">{{ pendingScope ? '0 条门店需求' : '查看日历、急缺门店和招募缺口' }}</text></view>
+          <text v-if="pendingScope" class="desk-status">待开通</text>
+          <k-icon v-else name="chevron-right" :size="14" color="muted"/>
+        </view>
+        <template v-if="!pendingScope">
+        <view v-if="isKeeper || cityLeadDaily" class="admin-task-entry t-M-staff-index-L80" @click="go('/pages/staff/operations')"><text class="admin-task-entry__title">日报与月度任务</text><k-icon name="chevron-right" :size="12" color="muted"/></view>
+        <view v-if="cityLeadDaily" class="admin-task-entry t-M-staff-index-L81" @click="go('/pages/staff/insurance-account?tab=refunds')"><text class="admin-task-entry__title">保险退费</text><k-icon name="chevron-right" :size="12" color="muted"/></view>
+        <view v-if="hasManagerTasks && !isMouse" class="admin-task-entry t-M-staff-index-L82" hover-class="k-press" @click="go(STAFF_TASK_PAGE)"><view><text class="admin-task-entry__title">管理员任务</text><text class="k-meta">接收任务、回复提问、提交完成情况</text></view><view class="k-row k-gap6"><text v-if="staffTaskTodoCount" class="admin-task-entry__count">{{ staffTaskTodoCount }} 项待办</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view>
+        <view v-if="!isMouse && priority.length" class="k-between sec"><text class="sec__title">优先处理</text></view>
+        <k-card v-if="!isMouse && priority.length" :pad="0">
           <view v-for="(it, i) in priority" :key="it.title" class="prio" :class="{ line: i < priority.length - 1 }" hover-class="k-press" @click="openTodo(it)">
             <view class="k-circle prio__icon" :class="it.cls"><k-icon :name="it.icon" :size="18" color="red" :stroke="it.stroke || 2" :fill="it.fill" /></view>
             <view class="k-flex1 k-col k-gap4">
@@ -80,32 +115,62 @@
           </view>
         </k-card>
 
+        </template>
+        <template v-if="isMouse">
+          <view class="k-between sec"><text class="sec__title">每日工作</text></view>
+          <view class="mouse-daily-grid">
+            <view v-for="entry in dailyWork" :key="entry.to" class="mouse-tool t-M-staff-index-L99" :class="{ 'desk-locked': pendingScope && entry.needsStore }" role="button" :aria-disabled="!!(pendingScope && entry.needsStore)" hover-class="k-press" @click="openDeskPage(entry.to, !!entry.needsStore)">
+              <view class="mouse-tool__icon"><k-icon illustrated :name="entry.icon" :size="25" color="red"/></view><text>{{ entry.name }}</text>
+            </view>
+          </view>
+          <view class="mouse-guide t-M-staff-index-L103" role="button" hover-class="k-press" @click="go('/pages/host/guide')">
+            <view class="mouse-guide__icon"><k-icon illustrated name="book-open" :size="27" color="green"/></view>
+            <view class="k-flex1"><text class="mouse-guide__title">通关秘籍（规则与话术）</text><text class="mouse-guide__note">商家实战话术、四大红线与结业测验</text></view>
+            <k-icon name="chevron-right" :size="15" color="green"/>
+          </view>
+        </template>
         <view class="k-between sec"><text class="sec__title">快捷入口</text></view>
-        <view class="k-grid-4 quick">
-          <view v-for="q in quick" :key="q.label" class="quick__item" hover-class="k-press-s" @click="q.to()">
+        <view class="k-grid-4 quick" :class="{ 'quick--single': isMouse }">
+          <view v-for="q in quick" :key="q.label" class="quick__item" :aria-disabled="pendingScope" hover-class="k-press-s" @click="openQuick(q)">
             <view class="quick__icon">
-              <k-icon :name="q.icon" :size="22" color="red" :stroke="1.6" />
-              <text v-if="q.badge" class="quick__badge">{{ q.badge }}</text>
+              <k-icon illustrated :name="q.icon" :size="23" color="red" :stroke="1.6" />
+              <text v-if="!pendingScope && q.badge" class="quick__badge">{{ q.badge }}</text>
             </view>
             <text class="quick__label">{{ q.label }}</text>
+            <text v-if="isMouse && (pendingScope || (!q.badge && !loading && !todosError && todoData.cityDesk))" class="quick__zero">0</text>
+            <text v-if="pendingScope" class="desk-status">待开通</text>
+            <k-icon v-else-if="isMouse" name="chevron-right" :size="14" color="muted"/>
           </view>
         </view>
 
+        <template v-if="!pendingScope">
         <!-- 采购报销（V66，主人 10-31 拍板）：只给小院主理人，服务端 /access 说可以才出（直营，或者改成非直营前有老记录要看） -->
         <view v-if="(isKeeper || cityLeadDaily) && reimburseEntry" class="admin-task-entry" hover-class="k-press" @click="openReimburse"><view><text class="admin-task-entry__title">采购报销</text><text class="k-meta">小院采购花的钱，在这里提交，等平台审核</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
         <!-- 主人 2026-11-03「小院主理人，审核活动」：本店提交的活动由小院主理人先审（平台后台照样能审）；自己提交的、内容检查要人工把关的交给平台 -->
         <view v-if="canKeeperReview" class="admin-task-entry" hover-class="k-press" @click="openKeeperReview"><view><text class="admin-task-entry__title">审核本店活动</text><text class="k-meta">本店提交的活动，通过后才会上线</text></view><view class="k-row k-gap6"><text v-if="keeperReview" class="admin-task-entry__count">{{ keeperReview }} 场待审核</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view>
 
-        <!-- 发布招募（2026-10-18 商家端改版）：四个板块直接点进对应的发布表；只给有「岗位管理·编辑」权限的人（主理人、管家）看。小院主理人只发线上任务和活动，标题改「发布」，两格铺满不留空位 -->
-        <template v-if="canPublish && publishEntries.length">
-          <view class="k-between sec"><text class="sec__title">{{ isKeeper ? '发布' : '发布招募' }}</text><text class="k-meta">提交后平台审核，通过后公示</text></view>
+        </template>
+        <!-- 城市鼠始终看到招募分类。只有具备实际门店和岗位编辑权限时才可发布。 -->
+        <template v-if="!pendingScope && canPublish && publishEntries.length">
+          <view class="k-between sec"><text class="sec__title">{{ isKeeper ? '发布' : '发布招募' }}</text><text v-if="!isMouse" class="k-meta">提交后平台审核，通过后公示</text></view>
+          <text v-if="isMouse" class="publish-help">店家不熟悉操作时，可绑定店家的小程序账号，协助发布招募。</text>
           <view class="publish-card" :class="'publish-card--' + publishEntries.length">
             <view v-for="p in publishEntries" :key="p.kind" class="publish-card__item" hover-class="k-press-s" @click="openPublish(p.kind)">
-              <view class="publish-card__icon"><k-icon :name="p.icon" :size="22" color="red" :stroke="1.7" /></view>
+              <view class="publish-card__icon"><k-icon illustrated :name="p.icon" :size="25" color="red" :stroke="1.7" /></view>
               <text class="publish-card__label">{{ p.label }}</text>
             </view>
           </view>
         </template>
+        <template v-else-if="isMouse && recruitmentEnabled">
+          <view class="k-between sec"><text class="sec__title">发布招募</text><text class="k-meta">{{ pendingScope ? '获得门店授权后可发布' : '获得岗位编辑权限后可发布' }}</text></view>
+          <view class="publish-card" :class="'publish-card--' + publishEntries.length">
+            <view v-for="p in publishEntries" :key="p.kind" class="publish-card__item" role="button" hover-class="k-press-s" :aria-label="p.label + '，查看开通条件'" @click="explainRecruitment(p)">
+              <view class="publish-card__icon"><k-icon illustrated :name="p.icon" :size="25" color="muted"/></view>
+              <text class="publish-card__label">{{ p.label }}</text>
+            </view>
+          </view>
+        </template>
+        <k-subscribe workbench label="订阅工作提醒" />
       </view>
       <k-tabbar mode="staff" active="work" />
     </view>
@@ -117,7 +182,7 @@
         <view class="k-row k-gap10">
           <view class="search k-flex1">
             <k-icon name="search" :size="18" color="muted" :stroke="1.8" />
-            <input v-model="keyword" placeholder="搜索任务、报名编号、订单号" placeholder-class="k-placeholder" />
+            <input v-model="keyword" :placeholder="isMouse ? '搜索门店、任务、编号' : '搜索任务、报名编号、订单号'" placeholder-class="k-placeholder" />
           </view>
           <view class="filter-btn" hover-class="k-press-s" @click="filterTodos"><k-icon name="filter" :size="16" color="ink" :stroke="1.8" /><text>筛选</text></view>
         </view>
@@ -130,9 +195,10 @@
         <view v-for="g in todoGroupsView" :key="g.title" class="group">
           <text class="group__title" :class="{ 'k-alert': g.overdue }" @click="g.retry && loadTodos()">{{ g.title }}</text>
           <k-card v-if="g.items.length" :pad="0">
-            <view v-for="(t, i) in g.items" :key="t.title + i" class="todo" :class="{ line: i < g.items.length - 1 }" hover-class="k-press" @click="openTodo(t)">
+            <view v-for="(t, i) in g.items" :key="t.key" class="todo" :class="{ line: i < g.items.length - 1 }" hover-class="k-press" @click="openTodo(t)">
               <view class="k-circle todo__icon" :class="t.cls"><k-icon :name="t.icon" :size="18" color="red" :stroke="t.stroke || 2" :fill="t.fill" /></view>
               <view class="k-flex1 k-col k-gap3">
+                <text v-if="isMouse && t.storeName" class="todo-store">{{ t.storeName }}</text>
                 <text class="todo__title">{{ t.title }}</text>
                 <text class="k-meta">{{ t.sub }}</text>
                 <view class="todo__row"><text class="k-meta">截止</text><text class="todo__due">{{ t.due }}</text><text v-if="t.over" class="todo__due">{{ t.over }}</text></view>
@@ -185,6 +251,7 @@
                 <text class="task-head__title k-flex1">{{ task ? task.title : taskEmptyText }}</text>
                 <view v-if="task && task.overdue" class="overdue-chip"><text>逾期</text></view>
               </view>
+              <text v-if="isMouse && task && task.storeName" class="todo-store">{{ task.storeName }}</text>
               <text class="k-small k-muted">{{ task ? task.subtitle : '' }}</text>
               <view v-if="task" class="k-row k-gap8"><text class="k-small k-muted">截止时间</text><text class="k-small k-alert">{{ task.dueText }}</text></view>
             </view>
@@ -240,8 +307,9 @@
 </template>
 
 <script setup>
+import { chooseDesk } from '@/common/staff-desk.js'
 import { recruitmentEnabled } from '@/common/features.js'
-import { onlineStaff, merchantStaff, merchantService, cityLead, cityLeadFull } from '@/common/experience.js'
+import { switchMode, onlineStaff, merchantStaff, merchantService, cityLead, cityLeadFull } from '@/common/experience.js'
 // 线上任务专员的工作台：staff 分包内的组件，显式引入（原先在 components/ 里走 easycom，被打进主包约 8KB）
 import KOnlineWork from './components/k-online-work.vue'
 import KMerchantWork from './components/k-merchant-work.vue'
@@ -251,8 +319,8 @@ import KStaffPending from './components/k-staff-pending.vue'
 import { pendingStaffScope } from '@/common/staff-scope.js'
 import { absUrl } from '@/common/upload.js'
 import { get } from '@/common/request.js'
-import { sheet } from '@/common/ui.js'
-import { ref, computed, watch } from 'vue'
+import { sheet, pickPaged } from '@/common/ui.js'
+import { ref, computed, watch, nextTick } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useScreen, back, toast } from '@/common/screen.js'
 import { goFromWorkbench as go } from '@/common/visit-subscriptions.js'
@@ -260,7 +328,7 @@ import {
   apiWorkbenchHome, apiWorkbenchTodos, apiWorkbenchTodo, apiWorkbenchMetrics,
   apiWorkbenchAssign, apiWorkbenchNote, apiStaffHub
 } from '@/common/api.js'
-import { experience, ensureSession, hasStaffAccess, currentStaffStore, currentAlsoService, staffStoreUrl, getSessionRevision, selectStaffStore, refreshAccount } from '@/common/experience.js'
+import { experience, ensureSession, hasStaffAccess, currentStaffStore, currentAlsoService, staffStoreUrl, getSessionRevision, getMessageScopeKey, selectStaffStore, refreshAccount, staffIdentities } from '@/common/experience.js'
 import R from '@/common/routes.js'
 import { DAILY_PAGE } from './daily-view.js'
 import { SERVICE_PAGE, SERVICE_ACTIVITIES_PAGE, ONLINE_DAILY_PAGE, ONLINE_DAILY_API, ACTIVITY_CREATE_PAGE, ALSO_SERVICE_ROLE } from './request-view.js'
@@ -268,6 +336,8 @@ import { staffCan } from '@/common/staff-perms.js'
 import { STAFF_TASK_PAGE, staffTaskTodoCount, checkStaffTaskReminder, hasStaffTaskRole } from '@/common/staff-task-reminder.js'
 import { keeperReviewCount } from './task-flow-view.js'
 import { listUrl as reimburseListUrl, reimburseVisible } from './reimburse-logic.js'
+import { apiMouseScore } from './host-api.js'
+import MouseScoreStar from './components/mouse-score-star.vue'
 // 主人 2026-11-03：任务能发给全体员工、按岗位发，所以有任务岗位（换工主理人、小院主理人、线上专员、商家服务人、城市负责人）的都显示入口
 const hasManagerTasks = computed(() => hasStaffTaskRole(experience.account?.staffGrants))
 
@@ -288,10 +358,7 @@ async function enterLinkedStore(target) {
     if (String(target) === String(storeId.value)) return
     await selectStaffStore(target)
     // 这一页的 onShow 可能已经按旧门店取过数（结果会被作废），切完要按新门店再取一次；另外几种工作台自己会跟着门店变
-    if (fullWorkbench()) {
-      loadReimburseEntry(); loadKeeperReview()
-      await Promise.all([loadHome(), loadOverview(), loadTodos(), loadService()])
-    }
+    await reloadSelectedDesk()
   } catch (e) {
     toast((e && e.message) || '切换门店失败')
   }
@@ -306,11 +373,40 @@ const backFromTask = () => { s.value = taskFrom }
 const keyword = ref('')
 const todoTab = ref('全部')
 const isKeeper = computed(() => currentStaffStore.value?.roleCode === 'keeper')
-const canReviewInsurance = computed(() => currentStaffStore.value?.roleCode === 'manager'
-  && experience.account?.staffGrants?.some(g => g.active === true && g.roleCode === 'manager' && g.storeId && !g.sharedRecruitment))
+const isMouse = computed(() => currentStaffStore.value?.roleCode === 'manager')
+const mouseStoreCount = ref(null)
+const mouseScore = ref(null)
+const mouseScoreFailed = ref(false)
+// 字典里部分同名地区用「城市·省份」区分。仅缩短工作台标题，身份列表仍保留全称，授权仍用原编号。
+const mouseCity = computed(() => String(currentStaffStore.value?.scopeName || currentStaffStore.value?.city || overviewCity.value || '').split('·')[0].trim())
+const dailyWork = computed(() => [
+  { name: '日报与月度任务', icon: 'file-text', to: '/pages/staff/operations', needsStore: true },
+  { name: '内容链接', icon: 'link', to: '/pages/host/content' },
+  { name: '本周战报', icon: 'medal', to: '/pages/host/weekly' }
+])
+function openDeskPage(to, needsStore = true) {
+  return needsStore && pendingScope.value ? toast('门店开通并授权后即可查看') : go(to)
+}
+function openQuick(item) {
+  return pendingScope.value ? toast('门店开通并授权后即可查看待办') : item.to()
+}
+let scoreRequest = 0
+async function loadHostCounts() {
+  const request = ++scoreRequest, revision = getSessionRevision(), id = storeId.value, city = currentStaffStore.value?.city
+  const current = () => request === scoreRequest && revision === getSessionRevision() && id === storeId.value && city === currentStaffStore.value?.city && isMouse.value
+  mouseScore.value = null
+  mouseScoreFailed.value = false
+  if (!isMouse.value) return
+  try {
+    const score = await apiMouseScore()
+    if (current()) mouseScore.value = score
+  } catch (e) {
+    if (current()) mouseScoreFailed.value = true
+  }
+}
 const alsoService = currentAlsoService
 // 小院主理人的待办没有保险、调度（服务端 KgWorkbenchService.collect 同样不出），报名只有线上任务
-const todoTabs = computed(() => (isKeeper.value ? ['全部', '报名', '订单', '活动'] : ['全部', '报名', '订单', '保险', '活动', '调度'].filter(t => t !== '订单' || ['merchant', 'city_lead'].includes(currentStaffStore.value?.roleCode))))
+const todoTabs = computed(() => (isKeeper.value ? ['全部', '报名', '订单', '活动'] : ['全部', '报名', '订单', '保险', '活动', '调度']).filter(t => t !== '订单' || todoData.value.counts?.['订单'] > 0))
 
 // 门店与角色只能来自登录时服务端下发的员工授权，不从 UI 或本地存储推断。
 // 当前门店（业务中心可切换），只是数据范围；权限仍由服务端按授权逐请求校验
@@ -324,7 +420,27 @@ const helloName = computed(() => {
   const nickname = experience.account?.nickname || ''
   return nickname ? '你好，' + nickname : '你好'
 })
-const roleLine = computed(() => (activeGrant.value?.roleName ? '角色：' + (alsoService.value ? ALSO_SERVICE_ROLE : activeGrant.value.roleName) : ''))
+const roleLine = computed(() => (activeGrant.value?.roleName ? '门店工作台 · ' + (alsoService.value ? ALSO_SERVICE_ROLE : activeGrant.value.roleName) : ''))
+const deskStores = computed(() => currentStaffStore.value?.members || [])
+async function chooseDeskStore() {
+  if (isMouse.value) return
+  const desk = currentStaffStore.value
+  if (!desk?.members) return go(R.staffBusiness + '?s=2')
+  const stores = deskStores.value
+  if (stores.length < 2) return toast('当前身份仅有一家可办理的门店')
+  const session = getSessionRevision()
+  try {
+    const i = await pickPaged(stores.map(g => g.storeName), '选择办理门店')
+    if (i < 0 || session !== getSessionRevision() || stores[i].storeId === desk.storeId) return
+    await refreshAccount()
+    if (session !== getSessionRevision()) return
+    const fresh = staffIdentities.value.find(g => g.identityKey === desk.identityKey && g.roleCode === desk.roleCode)
+    const target = fresh?.members?.find(g => g.storeId === stores[i].storeId)
+    if (!target) return toast('该门店授权已变更，请重新选择')
+    await selectStaffStore(target)
+    await reloadSelectedDesk()
+  } catch (e) { toast(e.message || '切换门店失败') }
+}
 const storeName = computed(() => activeGrant.value?.storeName || '')
 const storeId = computed(() => activeGrant.value?.storeId || null)
 // 数据看板服务端只对主理人 / 管家开放；普通员工点经营数据不再跳过去吃 403
@@ -336,6 +452,11 @@ const openDashboard = () => {
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六']
 // 设计稿里的 09/05 周四 是截图当天，改成真实的今天
+const mouseOverviewDate = computed(() => {
+  const day = pendingScope.value ? new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10) : overviewValues.value.date
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return ''
+  return day.slice(5, 7) + '/' + day.slice(8) + ' 周' + WEEK[new Date(day + 'T00:00:00Z').getUTCDay()]
+})
 const today = computed(() => {
   const d = new Date()
   const pad = (n) => (n < 10 ? '0' + n : '' + n)
@@ -365,14 +486,21 @@ const STAY_OVERVIEW = [
   { label: '待排房', key: 'unassigned', unit: '单' }
 ]
 const overviewValues = ref({})
-const overview = computed(() => (isKeeper.value ? STAY_OVERVIEW : VOLUNTEER_OVERVIEW).map(it => ({ ...it, value: overviewValues.value[it.key] ?? '—' })))
+const overview = computed(() => {
+  const data = overviewValues.value
+  // 筹备状态无门店。正常返回但没有记录时也显示 0，加载中或失败时保留占位。
+  const empty = isMouse.value && data.storeCount != null ? 0 : '—'
+  return (isKeeper.value ? STAY_OVERVIEW : VOLUNTEER_OVERVIEW).map(it => ({
+    ...it, value: isMouse.value && pendingScope.value ? 0 : (data[it.key] ?? empty)
+  }))
+})
 const overviewCity = ref(''), overviewError = ref('')
 // 小院主理人的三个数是全店所有房源的合计（overview 没传 stayId）：点进订单台也要看全部房源，不然数字对不上（allStays，见 stay-orders.vue）
-const openOverview = item => go(staffStoreUrl((isKeeper.value ? R.staffStayOrders + '?allStays=1&tab=' : DAILY_PAGE + '?tab=') + item.key, storeId.value))
+const openOverview = item => openDeskPage(staffStoreUrl((isKeeper.value ? R.staffStayOrders + '?allStays=1&tab=' : DAILY_PAGE + '?tab=') + item.key, storeId.value))
 let overviewRequest = 0
 async function loadOverview() {
-  const request = ++overviewRequest, store = storeId.value, session = getSessionRevision(), keeper = isKeeper.value
-  const current = () => request === overviewRequest && store === storeId.value && session === getSessionRevision()
+  const request = ++overviewRequest, store = storeId.value, scope = getMessageScopeKey(), keeper = isKeeper.value
+  const current = () => request === overviewRequest && store === storeId.value && scope === getMessageScopeKey()
   overviewError.value = ''; overviewCity.value = ''
   overviewValues.value = {}
   if (!store) return
@@ -384,6 +512,10 @@ async function loadOverview() {
     }
     const d = (await get('/app/staff/daily/volunteers', { storeId: store })).data || {}
     if (!current()) return
+    if (isMouse.value) {
+      if (d.storeCount == null) throw new Error('授权门店概况暂时无法加载')
+      mouseStoreCount.value = d.storeCount
+    }
     overviewCity.value = d.city || ''
     overviewValues.value = d
   } catch (e) { if (current()) overviewError.value = e?.message || (keeper ? '旅居订单概况暂时无法加载' : '换工概况暂时无法加载') }
@@ -473,7 +605,7 @@ const servicePriority = computed(() => {
   const list = keeperReview.value > 0 ? [{ icon: 'calendar-check', cls: 'k-circle--ochre', iconColor: 'white', num: String(keeperReview.value), title: '场本店活动待审核', sub: '本店提交的活动，通过后才会上线', open: openKeeperReview }] : []
   if (!alsoService.value) return list
   const pending = Number(serviceCounts.value.servicePending) || 0, audit = Number(serviceCounts.value.serviceAuditPending) || 0
-  if (pending) list.push({ icon: 'store', cls: 'k-circle--red', iconColor: 'white', num: String(pending), title: '条商家需求待接手', sub: '本城换工主理人核实后转来', open: () => go(staffStoreUrl(SERVICE_PAGE, storeId.value)) })
+  if (pending) list.push({ icon: 'store', cls: 'k-circle--red', iconColor: 'white', num: String(pending), title: '条商家需求待接手', sub: '本城城市鼠核实后转来', open: () => go(staffStoreUrl(SERVICE_PAGE, storeId.value)) })
   if (audit) list.push({ icon: 'calendar-check', cls: 'k-circle--ochre', iconColor: 'white', num: String(audit), title: '场活动待审核', sub: '本城合作商家提交的活动', open: () => go(staffStoreUrl(SERVICE_ACTIVITIES_PAGE, storeId.value)) })
   return list
 })
@@ -519,7 +651,7 @@ const todoGroupsView = computed(() => {
 })
 
 const loadHome = async () => {
-  if (!storeId.value) return
+  if (isMouse.value || !storeId.value) return
   const requestedStore = storeId.value, request = ++homeRequest
   const current = () => request === homeRequest && String(requestedStore) === String(storeId.value)
   try {
@@ -535,17 +667,24 @@ const loadHome = async () => {
 
 const loadTodos = async () => {
   if (!storeId.value) return
-  const requestedStore = storeId.value, request = ++todosRequest
-  const current = () => request === todosRequest && String(requestedStore) === String(storeId.value)
+  const requestedStore = storeId.value, request = ++todosRequest, scope = getMessageScopeKey()
+  const current = () => request === todosRequest && scope === getMessageScopeKey() && requestedStore === storeId.value
   loading.value = true
   todosError.value = ''
   try {
-    const res = await apiWorkbenchTodos({ storeId: requestedStore, tab: todoTab.value, keyword: keyword.value })
+    const res = await apiWorkbenchTodos({ storeId: requestedStore, tab: todoTab.value, keyword: keyword.value, ...(isMouse.value ? { cityDesk: true } : {}) })
     if (!current()) return
+    if (isMouse.value) {
+      if (!res.data?.cityDesk) throw new Error('授权门店待办暂时无法加载')
+      todoTotal.value = Number(res.data.total) || 0
+      mouseStoreCount.value = res.data.storeCount
+    }
     todoData.value = res.data || { groups: [], counts: {}, overdue: 0 }
     slaNote.value = (res.data && res.data.slaNote) || ''
   } catch (e) {
     if (current()) {
+      todoData.value = { groups: [], counts: {}, overdue: 0 }
+      if (isMouse.value) todoTotal.value = 0
       todosError.value = '待办加载失败'
       toast((e && e.message) || '待办加载失败')
     }
@@ -589,26 +728,54 @@ const taskLoading = ref(false)
 // 直接用 ?s=4 打开（没有从列表选任务）时不能一直显示"加载中"，如实提示怎么进来
 const taskEmptyText = computed(() => (taskLoading.value ? '加载中…' : '请从「全部待办」里选一条任务'))
 
+let taskRequest = 0
 const openTodo = async (t) => {
   if (t.open) return t.open()
-  const requestedStore = storeId.value
+  const requestedStore = isMouse.value ? t.storeId : storeId.value
+  if (!requestedStore) return toast('请刷新待办后重试')
+  const request = ++taskRequest, scope = getMessageScopeKey()
+  const current = () => request === taskRequest && scope === getMessageScopeKey() && s.value === 4
   if (s.value !== 4) taskFrom = s.value === 1 ? 1 : 2
   s.value = 4
   task.value = null
+  staffs.value = []
   taskLoading.value = true
   try {
     const res = await apiWorkbenchTodo(t.key, requestedStore)
-    if (String(requestedStore) !== String(storeId.value)) return
-    task.value = (res.data && res.data.task) || null
-    staffs.value = (res.data && res.data.staffs) || []
+    if (!current()) return
+    const detail = res.data?.task
+    if (detail && detail.storeId != null && String(detail.storeId) !== String(requestedStore)) throw new Error('任务所属门店已变更，请刷新待办')
+    task.value = detail ? { ...detail, storeId: requestedStore, storeName: detail.storeName || t.storeName } : null
+    staffs.value = res.data?.staffs || []
   } catch (e) {
-    toast((e && e.message) || '任务详情加载失败')
+    if (current()) toast((e && e.message) || '任务详情加载失败')
   } finally {
-    taskLoading.value = false
+    if (request === taskRequest) taskLoading.value = false
   }
 }
 
-const related = computed(() => (task.value ? (task.value.related || []).map(r => ({ ...r, to: () => (r.route ? go(r.route) : null) })) : []))
+// 只在进入具体业务时定位到任务所属店。相同门店可能同时有大区和城市鼠授权，必须按身份找成员。
+async function openTaskRoute(route) {
+  const current = task.value
+  if (!current || !route) return
+  if (!isMouse.value) return go(route)
+  const session = getSessionRevision(), identity = currentStaffStore.value.identityKey
+  try {
+    if (String(current.storeId) !== String(storeId.value)) {
+      await refreshAccount()
+      if (session !== getSessionRevision() || !isMouse.value || currentStaffStore.value.identityKey !== identity) return
+      const target = deskStores.value.find(g => g.roleCode === 'manager' && String(g.storeId) === String(current.storeId))
+      if (!target) return toast('该门店授权已变更，请刷新待办')
+      if (task.value !== current || s.value !== 4) return
+      await selectStaffStore(target)
+    }
+    if (session !== getSessionRevision() || !isMouse.value || currentStaffStore.value.identityKey !== identity ||
+      String(storeId.value) !== String(current.storeId)) return
+    go(/[?&]storeId=/.test(route) ? route : staffStoreUrl(route, current.storeId))
+  } catch (e) { toast(e.message || '打开任务失败') }
+}
+
+const related = computed(() => (task.value ? (task.value.related || []).map(r => ({ ...r, to: () => openTaskRoute(r.route) })) : []))
 const logs = computed(() => (task.value ? task.value.logs || [] : []))
 
 const filterTodos = async () => {
@@ -625,18 +792,20 @@ const filterTodos = async () => {
 // 转派 / 保存备注：网络慢时连点会重复提交
 let saving = false
 const assign = async () => {
-  if (!task.value) return
+  const current = task.value
+  if (!current) return
   if (!staffs.value.length) {
     toast('本店暂时没有可转派的员工')
     return
   }
   const i = await sheet(staffs.value.map(x => x.name + (x.role ? '（' + x.role + '）' : '')))
-  if (i < 0 || saving) return
+  if (i < 0 || saving || current !== task.value || s.value !== 4) return
   saving = true
   try {
-    const out = await apiWorkbenchAssign(task.value.key, staffs.value[i].userId, storeId.value)
+    const out = await apiWorkbenchAssign(current.key, staffs.value[i].userId, current.storeId)
+    if (current !== task.value || s.value !== 4) return
     toast((out.data && out.data.message) || '已转派')
-    await openTodo(task.value)
+    await openTodo(current)
   } catch (e) {
     toast((e && e.message) || '转派失败')
   } finally {
@@ -645,21 +814,23 @@ const assign = async () => {
 }
 
 const addNote = () => {
-  if (!task.value) return
+  const current = task.value
+  if (!current) return
   uni.showModal({
     title: '备注',
     editable: true,
     placeholderText: '只有本店员工能看到，200 字以内',
-    content: task.value.note || '',
+    content: current.note || '',
     success: async (r) => {
-      if (!r.confirm || saving) return
+      if (!r.confirm || saving || current !== task.value || s.value !== 4) return
       const note = (r.content || '').trim()
       if (note.length > 200) return toast('备注最多 200 字')
       saving = true
       try {
-        const out = await apiWorkbenchNote(task.value.key, note, storeId.value)
+        const out = await apiWorkbenchNote(current.key, note, current.storeId)
+        if (current !== task.value || s.value !== 4) return
         toast((out.data && out.data.message) || '已保存')
-        await openTodo(task.value)
+        await openTodo(current)
       } catch (e) {
         toast((e && e.message) || '保存失败')
       } finally {
@@ -673,7 +844,7 @@ const addNote = () => {
 // 现在回到「全部待办」重新选
 const handleTask = () => {
   if (task.value && task.value.route) {
-    go(task.value.route)
+    openTaskRoute(task.value.route)
     return
   }
   s.value = 2
@@ -681,7 +852,7 @@ const handleTask = () => {
 
 // 小院主理人：报名管理换成线上报名，保险管理换成活动管理（工作台不再放换工相关的入口）
 const quick = computed(() => [
-  { icon: 'file-text', color: 'ink', label: '全部待办', badge: todoTotal.value ? String(todoTotal.value) : '', to: () => { s.value = 2 } },
+  { icon: 'file-text', color: 'ink', label: '全部待办', badge: todoTotal.value ? String(todoTotal.value) : '', to: () => { keyword.value = ''; todoTab.value = '全部'; s.value = 2 } },
   isKeeper.value
     ? { icon: 'file-pen', color: 'ochre', label: '线上报名', to: () => go(R.staffApplications + '?jobType=online') }
     : { icon: 'file-pen', color: 'ochre', label: '报名管理', to: () => go(R.staffApplications) },
@@ -690,7 +861,7 @@ const quick = computed(() => [
   isKeeper.value
     ? { icon: 'calendar-check', color: 'ochre', label: '活动管理', to: () => go(R.staffActivities) }
     : { icon: 'shield-check', color: 'ochre', label: '保险管理', to: () => go(R.staffInsurance) }
-].filter(item => !item.stay || ['keeper','merchant','city_lead'].includes(currentStaffStore.value?.roleCode)))
+].filter(item => (!isMouse.value || item.label === '全部待办') && (!item.stay || ['keeper','merchant','city_lead'].includes(currentStaffStore.value?.roleCode))))
 
 // 发布招募：换工 / 兼职 / 全职进岗位发布表（jobs.vue ?s=2&kind=），线上任务进线上任务发布页
 const PUBLISH_ENTRIES = [
@@ -705,7 +876,7 @@ const KEEPER_PUBLISH = [
 ]
 const publishEntries = computed(() => (isKeeper.value
   ? KEEPER_PUBLISH.filter(p => staffCan(p.item, 'edit'))
-  : PUBLISH_ENTRIES.filter(p => p.kind !== 'online' || staffCan('online', 'edit'))).filter(p => recruitmentEnabled.value || p.kind === 'activity'))
+  : PUBLISH_ENTRIES.filter(p => p.kind !== 'online' || (!isMouse.value && staffCan('online', 'edit')))).filter(p => recruitmentEnabled.value || p.kind === 'activity'))
 const canPublish = computed(() => staffCan('jobs', 'edit'))
 const openPublish = (kind) => go(kind === 'activity' ? ACTIVITY_CREATE_PAGE : kind === 'online' ? R.staffOnline + '?s=1' : R.staffJobs + '?s=2&kind=' + kind)
 
@@ -728,13 +899,21 @@ watch(keyword, () => {
 })
 watch(todoTab, loadTodos)
 watch(s, (v) => {
+  if (v !== 4) { taskRequest++; taskLoading.value = false; task.value = null; staffs.value = [] }
   if (v === 1) todosLanding = false
   if (v === 2) loadTodos()
   if (v === 3) loadMetrics()
 })
 
 let homeRequest = 0, todosRequest = 0, metricsRequest = 0
-watch(storeId, () => {
+const deskKey = computed(() => JSON.stringify([experience.account?.id, experience.mode, activeGrant.value?.identityKey,
+  activeGrant.value?.roleCode, storeId.value, activeGrant.value?.storeIds]))
+watch(deskKey, () => {
+  if (pendingScope.value) s.value = 1
+  else if (task.value || taskLoading.value) s.value = 2
+  taskRequest++; taskLoading.value = false; mouseStoreCount.value = null
+  if (timer) clearTimeout(timer)
+  keyword.value = ''; todoTab.value = '全部'
   homeRequest++; todosRequest++; metricsRequest++; overviewRequest++; serviceRequest++; reimburseRequest++; keeperReviewRequest++
   reimburseEntry.value = false; keeperReview.value = 0
   overviewValues.value = {}
@@ -751,21 +930,138 @@ onShow(async () => {
   // 冷启动时登录态是异步恢复的，等恢复完再请求；没有员工授权时
   // main.js 的路由守卫会把页面带去身份页，这里不重复处理。
   await ensureSession()
+  if (isMouse.value && experience.mode !== 'staff') switchMode('staff')
   if (currentStaffStore.value?.sharedRecruitment) {
     uni.redirectTo({ url: staffStoreUrl(R.staffApplications, currentStaffStore.value.storeId) })
     return
   }
-  // 本城还没有门店（城市授权）时工作台只显示筹备页，但管理员任务照样能派来：待办数先刷新
-  checkStaffTaskReminder()
-  if (pendingScope.value) return
+  // 筹备中的城市只读取本人数据，店铺数据不借用其他身份。
+  if (!isMouse.value) checkStaffTaskReminder()
+  if (pendingScope.value && s.value !== 1) s.value = 1
+  if (pendingScope.value) { if(isMouse.value) loadHostCounts(); return }
   if (!hasStaffAccess.value || !fullWorkbench()) return
-  loadReimburseEntry(); loadKeeperReview()
-  // 从门店切换页返回时也刷新，不能只在首次挂载时读取旧门店数据。
-  await Promise.all([loadHome(), loadOverview(), loadTodos(), loadService(), ...(s.value === 3 ? [loadMetrics()] : [])])
+  await reloadSelectedDesk()
 })
+
+// 这里只切换到已有的合作商家身份，不把商家门店加入城市鼠的可管范围。
+const merchantDesks = computed(() => staffIdentities.value.filter(g =>
+  g.roleCode === 'merchant' && g.active === true && g.storeId != null && g.storeId !== ''))
+const merchantDeskNames = computed(() => merchantDesks.value.map(g => g.storeName || '门店 ' + g.storeId).join('、'))
+const openingMerchant = ref(false)
+async function openMerchantRequests() {
+  if (openingMerchant.value || !isMouse.value || !merchantDesks.value.length) return
+  const revision = getSessionRevision(), identity = currentStaffStore.value?.identityKey
+  const sameDesk = () => revision === getSessionRevision() && experience.mode === 'staff' &&
+    isMouse.value && identity === currentStaffStore.value?.identityKey
+  const options = merchantDesks.value.slice()
+  openingMerchant.value = true
+  try {
+    const i = options.length === 1 ? 0 : await pickPaged(options.map(g => g.storeName || '门店 ' + g.storeId), '选择合作商家，查看我的需求')
+    if (!options[i] || !sameDesk()) return
+    await refreshAccount()
+    if (!sameDesk()) return
+    const target = merchantDesks.value.find(g => String(g.storeId) === String(options[i].storeId))
+    if (!target) return toast('商家身份已变更，请重新选择')
+    await selectStaffStore(target)
+    if (revision !== getSessionRevision() || currentStaffStore.value?.roleCode !== 'merchant' ||
+        String(currentStaffStore.value.storeId) !== String(target.storeId)) return
+    uni.reLaunch({ url: staffStoreUrl(R.staff, target.storeId), fail: () => toast('请重新进入商家工作台') })
+  } catch (e) {
+    if (revision === getSessionRevision()) toast(e.message || '切换失败，请重试')
+  } finally {
+    openingMerchant.value = false
+  }
+}
+
+const refreshingScope = ref(false)
+function explainRecruitment(entry) {
+  if (refreshingScope.value || !isMouse.value) return
+  const revision = getSessionRevision()
+  const identity = currentStaffStore.value?.identityKey
+  uni.showModal({
+    title: entry.label,
+    content: pendingScope.value
+      ? '当前城市暂时没有你能管理的门店。请在「跟进入驻」查看进度，由管理员授权门店后刷新。'
+      : '当前身份还没有岗位编辑权限。请联系管理员开通，再刷新授权。',
+    confirmText: '刷新授权',
+    cancelText: '知道了',
+    success: ({ confirm }) => {
+      if (!confirm || revision !== getSessionRevision() || !isMouse.value ||
+          identity !== currentStaffStore.value?.identityKey) return
+      refreshMouseScope()
+    }
+  })
+}
+async function refreshMouseScope() {
+  if (refreshingScope.value || !isMouse.value) return
+  const revision = getSessionRevision(), identity = currentStaffStore.value?.identityKey
+  refreshingScope.value = true
+  try {
+    await refreshAccount()
+    if (revision !== getSessionRevision()) return
+    if (!hasStaffAccess.value || !isMouse.value || currentStaffStore.value?.identityKey !== identity) {
+      uni.reLaunch({ url: R.identity + '?choose=1', fail: () => toast('身份已变更，请重新进入工作台') })
+      return
+    }
+    if (pendingScope.value) return toast('已刷新，暂无可管理的门店')
+    await reloadSelectedDesk()
+    if (revision === getSessionRevision() && isMouse.value && currentStaffStore.value?.identityKey === identity) {
+      toast(canPublish.value ? '已刷新，请选择招募类型' : '尚未开通岗位编辑权限')
+    }
+  } catch (e) {
+    if (revision === getSessionRevision()) toast(e?.message || '授权刷新失败，请重试')
+  } finally { refreshingScope.value = false }
+}
+
+// 选择器返回时 onShow 可能早于选店结果。等旧店数据清空后再按新门店取数。
+async function reloadSelectedDesk() {
+  await nextTick()
+  if (!hasStaffAccess.value || !fullWorkbench() || currentStaffStore.value?.sharedRecruitment) return
+  loadReimburseEntry(); loadKeeperReview(); loadHostCounts()
+  await Promise.all([loadHome(), loadOverview(), loadTodos(), loadService(), ...(s.value === 3 ? [loadMetrics()] : [])])
+}
 </script>
 
 <style scoped lang="scss">
+.mouse-overview {margin:12px 0 0;padding:13px 14px 9px;background:var(--k-paper);border-radius:14px 14px 0 0}
+.mouse-overview__top {display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+.mouse-overview__heading {flex:1;min-width:0;padding-top:3px}
+.mouse-overview__heading .mouse-overview__link {display:flex;width:fit-content;max-width:100%}
+.mouse-overview__heading text,.mouse-guide__note,.mouse-guide__title {display:block}
+.mouse-overview__date,.mouse-overview__scope,.mouse-pending {font-size:12px;line-height:1.55;color:var(--k-muted)}
+.mouse-overview.mouse-overview--pending {padding-bottom:13px}
+.desk-status {font-size:12px;line-height:1.6;flex:none;color:#836546;background:#faf2e5;padding:2px 8px;border-radius:6px}
+.mouse-tool.desk-locked,.mouse-overview__link.desk-locked {color:var(--k-muted);opacity:.72}
+.mouse-overview__heading .mouse-pending__state {display:inline-block;margin-top:8px;padding:3px 9px;border-radius:6px;color:var(--k-green);background:var(--k-green-soft)}
+.merchant-link {display:flex;align-items:center;gap:6px;margin-top:12px;padding:13px 12px;background:var(--k-paper);border-radius:12px}
+.merchant-link__copy {flex:1;min-width:0;margin-right:5px}
+.merchant-link__title {display:block;font-size:14px;font-weight:600;color:var(--k-ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.merchant-link__hint {display:block;margin-top:4px;font-size:12px;line-height:1.55;color:var(--k-muted)}
+.merchant-link__action {flex:none;font-size:13px;font-weight:600;color:var(--k-red-deep)}
+.mouse-pending {border-top:1px solid var(--k-line);padding-top:11px;margin-top:10px;color:var(--k-ink2);font-size:13px}
+.mouse-pending__actions {display:flex;gap:10px;margin-top:12px}
+.mouse-pending__actions button {flex:1;min-width:0;margin:0;padding:0 6px;border-radius:20px;font-size:14px;line-height:40px;font-weight:600}
+.mouse-pending__actions button::after {border:none}
+.mouse-pending__primary {background:var(--k-red);color:#fff}
+.mouse-pending__refresh {background:var(--k-red-soft);color:var(--k-red-deep)}
+.mouse-pending__actions button[disabled] {opacity:.6}
+.mouse-overview__date {margin-top:6px;font-variant-numeric:tabular-nums}
+.mouse-overview__link {display:inline-flex;align-items:center;min-height:32px;gap:2px;color:var(--k-red-deep);font-size:12px}
+.mouse-overview + .volunteer-stats {margin-top:0;border-radius:0 0 14px 14px}
+.mouse-daily-grid {display:flex;align-items:stretch;padding:8px 2px;background:var(--k-paper);border-radius:13px}
+.mouse-tool {flex:1;min-width:0;min-height:56px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;text-align:center;color:var(--k-ink);font-size:13px}
+.mouse-tool__icon {display:flex;align-items:center;justify-content:center;height:28px}
+.mouse-guide {display:flex;align-items:center;gap:12px;margin:12px 0 2px;padding:13px 14px;border-radius:12px;background:#edf2e8}
+.mouse-guide__icon {display:flex;align-items:center;justify-content:center;flex:none;width:35px;height:35px;border-radius:10px;background:#e0ead9}
+.mouse-guide__title {font-size:15px;font-weight:650;color:#33472d}
+.mouse-guide__note {margin-top:3px;font-size:12px;line-height:1.5;color:#54634e}
+.publish-help {display:block;margin:0 0 10px;font-size:13px;line-height:1.6;color:var(--k-ink2)}
+.quick.quick--single {display:block;padding:0}
+.quick--single .quick__item {min-height:48px;flex-direction:row;justify-content:flex-start;padding:0 12px;gap:12px}
+.quick--single .quick__icon {width:32px;height:32px}
+.desk-scope {display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.quick__zero {color:var(--k-muted);font-variant-numeric:tabular-nums}
+
 /* 2026-11-17 改版「小而精」：浅灰底上放白卡（12 圆角、不描边、不加阴影），标题用系统黑体，数字加粗做大小对比；和用户端「我的」「消息」一个路子，只是更紧凑。
    入口、按钮、文字、状态一个不少，只改大小和样子。 */
 .staff { --k-bg: #F7F5F2; --k-sh1: none; background: #F7F5F2; }
@@ -785,9 +1081,13 @@ onShow(async () => {
 .admin-task-entry__title { font-size:14px;font-weight:600;line-height:20px; }.admin-task-entry__count { color:var(--k-red-deep);font-size:12px;font-weight:600;white-space:nowrap; }
 .hello { display: flex; align-items: center; gap: 10px; padding-left: 8px; min-width: 0; }
 .hello__text { min-width: 0; }
+.hello__mouse-name { display: flex; align-items: baseline; gap: 2px; min-width: 0; }
+.hello__city { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hello__mouse-role { flex: none; white-space: nowrap; }
 .hello__avatar { width: 44px; height: 44px; border-radius: 50%; flex: 0 0 auto; }
 .hello__name { font-family: var(--k-sans); font-weight: 700; font-size: 17px; line-height: 1.3; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.hello__role { font-size: 12px; color: var(--k-muted); }
+.hello__role { font-size: 12px; color: var(--k-muted); line-height: 1.4; }
+.store__switch { flex: none; font-size: 12px; color: var(--k-red-deep); }
 .switch-btn { flex-shrink: 0; height: 28px; padding: 0 12px; border: 1px solid var(--k-red-line); border-radius: 999px; background: var(--k-paper); display: flex; align-items: center; color: var(--k-ochre-deep); font-size: 12px; font-weight: 500; margin-right: 8px; }
 .store { margin-top: 2px; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--k-paper); display: flex; align-items: center; gap: 8px; }
 .store__name { font-size: 14px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -867,6 +1167,7 @@ onShow(async () => {
 .todo__row { flex-wrap: wrap; row-gap: 0; }
 .todo__row > text { flex-shrink: 0; }
 /* 说明行（如「小满 · 22 岁 · 可停留 30 天」）是员工审核要看的数据，放不下就照常换行，不用省略号吃字 */
+.todo-store { color: var(--k-red-deep); font-size: 12px; font-weight: 600; line-height: 1.5; word-break: break-all; }
 .todo__title { font-family: var(--k-sans); font-weight: 600; font-size: 14px; line-height: 1.4; }
 .todo__due { font-size: 12px; color: var(--k-alert); font-weight: 600; }
 .k-gap3 { gap: 3px; }
@@ -923,5 +1224,21 @@ onShow(async () => {
   .search { padding: 0 10px; gap: 6px; }
   .search input { font-size: 13px; }
   .filter-btn { padding: 0 10px; }
+}
+.demand-note{display:block;margin-top:4px;font-size:12px;color:var(--k-muted)}
+
+.staff-surface {
+  .store__switch, .desk-date { font-size: 12px; color: var(--k-red-deep); }
+  .desk-date { display: flex; align-items: center; gap: 5px; margin: 6px 0 2px; }
+  .desk-date .mouse-overview__date { margin: 0; }
+  .mouse-overview { padding: 16px 16px 10px; background: linear-gradient(115deg,#fff9ee,#f4e6cf); border: 1px solid #e8d8bd; border-bottom: 0; border-radius: 16px 16px 0 0; }
+  .mouse-overview .sec__title { font-size: 22px; line-height: 1.4; }
+  .mouse-overview + .stats--overview { border: 1px solid #e8d8bd; border-top: 0; gap: 0; padding: 9px 3px 12px; background: #fffaf2; }
+  .stats--overview .stat { margin: 0; padding: 2px 3px; border-radius: 0; background: transparent; }
+  .stats--overview .stat + .stat { border-left: 1px solid var(--desk-edge); }
+  .stats--overview .stat__value { color: #664426; }
+  .quick--single .quick__label { flex: 1; text-align: left; }
+  .mouse-daily-grid, .mouse-tools-grid, .function-grid { box-shadow: inset 0 0 0 1px var(--k-line); }
+  .mouse-guide { border: 1px solid #d8e4d2; }
 }
 </style>

@@ -14,7 +14,7 @@
       <!-- 2026-11-03 主人：简化 —— 房型不超过 5 个时不出筛选条（几张卡一眼就看完了，筛选只会多一步） -->
       <view v-if="allRoomTypes.length > 5" class="filters"><view v-for="(item, i) in roomFilterLabels" :key="i" @click="filterRooms(i)"><text>{{ item }}</text><k-icon name="chevron-down" :size="12" color="ink" /></view></view>
       <view v-if="roomsLoading" class="rooms-empty">正在加载房型价格与余量…</view><view v-else-if="roomsError" class="rooms-empty"><text>{{ roomsError }}</text><view class="booking-retry" role="button" @click="loadRooms">重新加载</view></view>
-      <view v-if="roomsLoaded && !roomTypes.length" class="rooms-empty"><text>{{ allRoomTypes.length ? '没有符合筛选条件的房型，请调整筛选' : '该房源暂未上架可订房型' }}</text></view><view class="type-list"><view v-for="room in roomTypes" :key="room.roomTypeId" class="type-card" :style="selRoomId === room.roomTypeId ? 'border-color: var(--k-red)' : ''" @click="selectRoom(room)"><view class="type-media"><image :src="absUrl(room.image) || '/static/media/cover-empty.png'" mode="aspectFill" :class="{ 'type-img--empty': !room.image }" /><view v-if="room.features.length" class="type-features"><view v-for="item in room.features" :key="item"><k-icon :name="iconOf(item)" :size="12" color="muted" /><text>{{ item }}</text></view></view></view><view class="type-main"><view v-if="!room.image" class="type-media__ph"><k-icon name="image" :size="32" color="muted" /></view><view class="type-title"><text>{{ room.name }}</text><k-chip v-if="room.promo" tone="ochre"><text>早鸟价</text></k-chip><k-chip v-if="stay.safeCert" tone="green"><text>安心住</text></k-chip></view><text class="type-desc">{{ room.desc }}</text><text :class="{ 'is-empty': room.bed === '—' }">床型： {{ room.bed }}</text><text :class="{ 'is-empty': room.area === '—' }">面积： {{ room.area }}</text><text>入住： {{ room.people }}</text><view class="type-pricing">
+      <view v-if="roomsLoaded && !roomTypes.length" class="rooms-empty"><text>{{ allRoomTypes.length ? '没有符合筛选条件的房型，请调整筛选' : '该房源暂未上架可订房型' }}</text></view><view class="type-list"><view v-for="room in roomTypes" :key="room.roomTypeId" class="type-card" :style="selRoomId === room.roomTypeId ? 'border-color: var(--k-red)' : ''" @click="selectRoom(room)"><view class="type-media"><image :src="absUrl(room.image) || '/static/media/cover-empty.png'" mode="aspectFill" :class="{ 'type-img--empty': !room.image }" /><view v-if="room.features.length" class="type-features"><view v-for="item in room.features" :key="item"><k-icon :name="iconOf(item)" :size="12" color="muted" /><text>{{ item }}</text></view></view></view><view class="type-main"><view v-if="!room.image" class="type-media__ph"><k-icon name="image" :size="32" color="muted" /></view><view class="type-title"><text>{{ room.name }}</text><k-chip v-if="room.promo" tone="ochre"><text>早鸟价</text></k-chip><k-chip v-if="stay.safeCert" tone="green"><text>安心住</text></k-chip></view><text class="type-desc">{{ room.desc }}</text><text :class="{ 'is-empty': room.bed === '—' }">床型： {{ room.bed }}</text><text :class="{ 'is-empty': room.area === '—' }">面积： {{ room.area }}</text><text>入住： {{ room.people }}</text><text v-if="room.priceUnit" class="type-price-label">{{ room.priceUnit }}</text><view class="type-pricing">
           <view class="type-period-price">
             <text class="type-price-label">7天总价（7晚）</text>
             <view class="type-price" :class="{ 'is-long': room.price.length > 5 }"><text>{{ room.price === '--' ? '待查询' : '¥' + room.price }}</text></view>
@@ -37,11 +37,12 @@
       <view class="duration-options" aria-label="选择入住时长">
         <button v-for="item in durations" :key="item.nights" class="duration-option" :class="{ 'is-active': nightCount === item.nights }" :aria-pressed="nightCount === item.nights" hover-class="duration-pressed" @click="selectDuration(item.nights)"><text>{{ item.label }}</text><text>{{ item.nights }}晚</text></button>
       </view>
-      <text class="duration-hint">按入住日期逐晚计算房费；半月为15晚，一个月为30晚，也可在日历自选离店日。</text>
+      <text class="duration-hint">{{ q?.periodPriceApplied ? '已按' + (q.nights === 30 ? '一个月' : '半月') + '套餐价计算，总价以下方为准，不是日历每晚价相加' : '按入住日期逐晚计算房费' }}；半月为15晚，一个月为30晚，也可在日历自选离店日。</text>
       <view v-if="calendarLoading" class="booking-state">正在加载房态日历…</view><view v-else-if="calendarError" class="booking-state"><text>{{ calendarError }}</text><view class="booking-retry" role="button" @click="loadCalendar(calendarMonth)">重新加载日历</view></view>
-      <view class="selected-room"><text class="selected-room__name">{{ selRoom.name || '' }}</text><text class="selected-room__meta">{{ inText }}　—　{{ outText }}　　{{ nightCount }}晚　｜　{{ state.guests }}人</text></view>
+      <view class="selected-room"><text class="selected-room__name">{{ selRoom.name || '' }}{{ selRoom.priceUnit ? ' · ' + selRoom.priceUnit : '' }}</text><text class="selected-room__meta">{{ inText }}　—　{{ outText }}　　{{ nightCount }}晚　｜　{{ state.guests }}人</text></view>
       <!-- 2026-11-03 主人：简化 —— 换月只用「‹ 月 ›」左右箭头，月份文字不再弹选择菜单 -->
       <view class="cal-card"><view class="month-head"><view class="month-arrow" @click="shiftMonth(-1)"><k-icon name="chevron-left" :size="20" color="ink" /></view><text>{{ cal.month || '' }}</text><view class="month-arrow" @click="shiftMonth(1)"><k-icon name="chevron-right" :size="20" color="ink" /></view></view><view class="week"><text v-for="d in weeks" :key="d">{{ d }}</text></view><view class="calendar-grid"><view v-for="(day,i) in calendar" :key="i" :class="{ selected: day.selected, outside: day.outside, 'is-edge': !!day.ymd && (day.ymd === state.checkIn || day.ymd === state.checkOut), 'is-in': day.ymd === state.checkIn, 'is-out': day.ymd === state.checkOut }" @click="tapDay(day)"><text>{{ day.date }}</text><text v-if="day.price">¥{{ day.price }}</text><text v-if="day.note">{{ day.note }}</text></view></view></view><view class="legend"><view><text class="green-box" /> <text>可订</text></view><view><text class="gray-box" /> <text>已满</text></view></view><view class="calendar-total card"><text>已选： {{ inText }}　—　{{ outText }}　<text class="nowrap">（{{ nightCount }}晚）</text></text><view><text>连住{{ nightCount }}晚 总价</text><view><text>¥{{ q ? yuan(q.payFen) : '--' }}</text><text>均价　¥{{ avgText }} / 晚</text></view></view></view>
+      <view v-if="promoEnded && q" class="booking-state" role="status">早鸟已售罄或结束，已按日常价重新报价，请核对总价。</view>
       <view v-if="q?.onlinePaymentAvailable === false" class="booking-state">
         <text>本店暂未开通在线收款。{{ canTryFreeNights ? '可使用免费间夜抵清全款后预订。' : '仍可查看房价和房态。' }}</text>
         <button v-if="!experience.account" class="booking-retry" @click="go(R.login)">登录查看是否有适用的免费间夜</button>
@@ -121,6 +122,11 @@ async function init() {
   try {
     const detail = (await apiStayDetail(stayId)).data
     if (!detail?.stayName) throw new Error('房源不存在或已下架')
+    if (detail.bookingChannel === 'direct_service') {
+      stayError.value = '直营房源请在详情页联系订房客服'
+      uni.redirectTo({ url: R.stayDetail + '?stayId=' + stayId })
+      return
+    }
     stay.value = detail
   } catch (e) {
     stayError.value = errText(e, '房源信息加载失败，请重试')
@@ -130,10 +136,13 @@ async function init() {
   if (!roomsLoaded.value || missingEntryRoom.value) return
   if (promoId && roomsLoaded.value) {
     const promoRoom = roomRows.value.find(r => r.promo)
-    if (!promoRoom) toast('早鸟特价已售罄或已结束，可按日常价预订')
+    if (!promoRoom) {
+      promoEnded.value = true
+      toast('早鸟特价已售罄或已结束，可按日常价预订')
+    }
     else if (!selRoomId.value) selRoomId.value = promoRoom.roomTypeId
     // 详情页点的是别的房型卡片：和在这里改选一样，说明按日常价
-    else if (selRoom.value.roomTypeId && !selRoom.value.promo) toast('这个房型不参加早鸟特价，按日常价预订')
+    else if (selRoom.value.roomTypeId && !selRoom.value.hasPromo) toast('这个房型不参加早鸟特价，按日常价预订')
   }
   if (selRoomId.value) {
     requote()
@@ -148,8 +157,9 @@ const FEATURE_ICONS = { 公共卫浴: 'bath', 独立卫浴: 'bath', 可做饭: '
 const iconOf = (name) => FEATURE_ICONS[name] || 'check'
 const allRoomTypes = computed(() => roomRows.value.map(r => ({
   roomTypeId: r.roomTypeId, name: r.typeName, desc: r.summary, bed: r.bedDesc || '—', area: r.areaSqm ? r.areaSqm + '㎡' : '—',
-  people: r.capacity + (r.unitLabel === '床位' ? '人/床位' : '人'), ...bookingPriceDisplay(r), remainText: r.remainText, image: r.cover,
-  features: (r.features || []).slice(0, 4), bookable: r.bookable, reason: r.reason, promo: !!r.promo
+  people: r.unitLabel === '床位' ? '每个床位1人' : r.capacity + '人', ...bookingPriceDisplay(r, state.guests), remainText: r.remainText, image: r.cover,
+  features: (r.features || []).slice(0, 4), bookable: r.bookable, reason: r.reason, hasPromo: !!r.promo,
+  promo: !!r.promo && r.promoApplied !== false && !promoEnded.value
 })))
 const roomName = ref('全部房型')
 const bedName = ref('全部床型')
@@ -184,14 +194,17 @@ async function filterRooms(kind) {
 }
 const selRoom = computed(() => allRoomTypes.value.find(r => r.roomTypeId === selRoomId.value) || {})
 // 只有选中早鸟对应的房型时才按早鸟价（日历、报价、下单都带 promoId）
-const promoFor = computed(() => (promoId && selRoom.value.promo ? promoId : 0))
+// 所选日期不在早鸟适用期内时（报价会失败）记下这段日期，按日常价报价、下单；换了日期早鸟自动恢复
+const promoOff = ref('')
+const promoEnded = ref(false)
+const promoFor = computed(() => (promoId && !promoEnded.value && selRoom.value.hasPromo && promoOff.value !== state.checkIn + '~' + state.checkOut ? promoId : 0))
 const roomsLoaded = ref(false)
 const roomsLoading = ref(false)
 const roomsError = ref('')
 let roomsSequence = 0
 async function loadRooms() {
   const sequence = ++roomsSequence
-  const params = { checkIn: state.checkIn, checkOut: state.checkOut, guests: state.guests, promoId: promoId || undefined }
+  const params = { checkIn: state.checkIn, checkOut: state.checkOut, guests: state.guests, promoId: promoEnded.value ? undefined : promoId || undefined }
   const current = () => sequence === roomsSequence && params.checkIn === state.checkIn && params.checkOut === state.checkOut && params.guests === state.guests
   roomsLoading.value = true; roomsLoaded.value = false; roomsError.value = ''; roomRows.value = []
   try {
@@ -211,7 +224,7 @@ function selectRoom(room) {
   if (roomsLoading.value || !roomsLoaded.value) return
   selRoomId.value = room.roomTypeId
   if (!room.bookable) toast(room.reason ? room.reason + '，可在下一步换日期' : '所选日期不可订，可在下一步换日期')
-  else if (promoId && !room.promo && roomRows.value.some(r => r.promo)) toast('这个房型不参加早鸟特价，按日常价预订')
+  else if (promoId && !room.hasPromo && roomRows.value.some(r => r.promo)) toast('这个房型不参加早鸟特价，按日常价预订')
   requote()
   next1()
 }
@@ -231,13 +244,16 @@ const calendarLoading = ref(false)
 const calendarError = ref('')
 const calendarMonth = ref('')
 let calendarSequence = 0
+let calendarPromo = 0
 async function loadCalendar(ym) {
   if (!selRoomId.value) return
   const sequence = ++calendarSequence, roomId = selRoomId.value, promo = promoFor.value
+  calendarPromo = promo
   calendarMonth.value = ym; calendarLoading.value = true; calendarError.value = ''; cal.value = { days: [] }
   try {
     const data = (await apiStayCalendar(roomId, ym, promo || undefined)).data || { days: [] }
     if (sequence !== calendarSequence || roomId !== selRoomId.value || promo !== promoFor.value) return
+    if (!Array.isArray(data.days) || !data.days.length) throw new Error('日历为空')
     cal.value = data
   } catch (e) {
     if (sequence === calendarSequence) calendarError.value = '房态日历加载失败，请重试'
@@ -312,6 +328,8 @@ const quoteParams = () => ({ roomTypeId: selRoomId.value, checkIn: state.checkIn
 async function requote() {
   const sequence = ++quoteSequence, params = quoteParams(), key = JSON.stringify(params)
   const current = () => sequence === quoteSequence && key === JSON.stringify(quoteParams())
+  // 报价从早鸟切回日常价或改日期重新适用早鸟时，刷新正在看的月份，淘汰旧价格的响应。
+  if (s.value === 2 && calendarMonth.value && calendarPromo !== promoFor.value) loadCalendar(calendarMonth.value)
   q.value = null; quotedKey = ''; quoteError.value = ''
   quoteLoading.value = !!params.roomTypeId
   if (!params.roomTypeId) return false
@@ -327,6 +345,13 @@ async function requote() {
     return current() && !!q.value
   } catch (e) {
     if (!current()) return false
+    if (params.promoId && /早鸟特价适用范围/.test(errText(e, ''))) { promoOff.value = params.checkIn + '~' + params.checkOut; toast('所选日期不在早鸟适用期内，已按日常价报价'); return requote() }
+    // 售罄或结束对全部日期生效。清掉活动后重查当前月和报价，不自动进入下单页。
+    if (params.promoId && /早鸟特价(?:已售罄或已结束|刚刚售罄)/.test(errText(e, ''))) {
+      promoEnded.value = true
+      toast('早鸟已售罄或结束，正在查询日常价')
+      return requote()
+    }
     quoteError.value = errText(e, '报价加载失败，请重试')
     return false
   } finally {
@@ -342,7 +367,7 @@ const canTryFreeNights = computed(() => {
 })
 const collectionUnavailable = computed(() => q.value?.onlinePaymentAvailable === false && !canTryFreeNights.value)
 onShow(() => {
-  if (selRoomId.value && q.value?.onlinePaymentAvailable === false) requote()
+  if (selRoomId.value && (q.value?.onlinePaymentAvailable === false || q.value?.promoId)) requote()
 })
 const avgText = computed(() => (q.value && nightCount.value ? yuan(Math.round(q.value.payFen / nightCount.value)) : '--'))
 async function next2() {
@@ -352,7 +377,7 @@ async function next2() {
   if (calendarError.value) return toast('请先重新加载房态日历')
   const key = JSON.stringify(quoteParams())
   if (!q.value || quotedKey !== key) await requote()
-  if (picking.value === 'out' || quoteLoading.value || key !== JSON.stringify(quoteParams()) || quotedKey !== key) return
+  if (picking.value === 'out' || quoteLoading.value || calendarLoading.value || calendarError.value || key !== JSON.stringify(quoteParams()) || quotedKey !== key) return
   if (!q.value) return
   if (collectionUnavailable.value) return toast('本店暂未开通在线收款')
   if (!q.value.bookable) return toast(q.value.reason || '所选日期不可订')

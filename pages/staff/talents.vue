@@ -5,14 +5,29 @@
        弹框只在筛选屏里显示，系统返回切回标签云时它们的状态还留着，所以要带上 s === 2，否则别的屏会滑不动；只在小程序里加：H5 的 page-meta 关弹窗时清不掉这条样式，顶栏会从此不吸顶 -->
   <!-- #endif -->
   <k-feature-gate feature="recruitment">
-  <view class="k-page talents-page">
+  <view class="k-page staff-surface talents-page">
     <template v-if="s===1">
       <k-topbar title="技能标签" back />
-      <view class="cloud-page k-pad-tab"><view class="cloud-head"><text>按人员数量从大到小 ⓘ</text><button @click="switchView"><text>切换视图</text></button></view><view class="skill-cloud"><view v-for="(t,i) in skills" :key="t.name" :class="['skill-pill','size-'+t.size,{green:t.green}]" @click="toggleTag(t.name)"><k-icon :name="t.icon" :size="t.size===3?22:t.size===2?18:16" :color="t.green?'green':'ink'" /><text>{{t.name}}</text><text>{{t.count}} 人</text></view></view><view class="more-tags-row"><text class="more-tags" @click="showAllTags = !showAllTags">{{ showAllTags ? '收起标签' : '更多标签' }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view><view class="cloud-bottom"><view><text>已选标签 {{ selTags.length }} 个</text><text @click="clearTags">清空</text></view><button @click="toFilter"><text>筛选人才（{{ cloud.total || 0 }} 人）</text></button></view></view><k-tabbar mode="staff" active="work" />
+      <view class="cloud-page k-pad-tab">
+        <view class="cloud-head"><text>按人员数量从大到小 ⓘ</text><button @click="switchView"><text>切换视图</text></button></view>
+        <button v-if="isMouse && !currentStaffStore.sharedRecruitment" class="local-workers" :class="{chosen:localOnly}" :aria-pressed="localOnly" @click="toggleLocal">
+          <k-icon name="map-pin" :size="20" :color="localOnly ? 'green' : 'muted'" />
+          <view class="local-copy"><text>目前正在当地的小伙伴</text><text>按本市授权门店的在岗记录筛选。只报名未到岗、已离岗的都不计入。</text></view>
+          <text class="local-number">{{ cloud.localCount || 0 }} 人</text>
+          <k-icon v-if="localOnly" name="check" :size="16" color="green" />
+        </button>
+        <view class="skill-cloud"><text v-if="!skills.length" class="k-muted">人才池还没有技能标签</text><view v-for="(t,i) in skills" :key="t.name" :class="['skill-pill','size-'+t.size,{green:t.green}]" @click="toggleTag(t.name)"><k-icon :name="t.icon" :size="t.size===3?22:t.size===2?18:16" :color="t.green?'green':'ink'" /><text>{{t.name}}</text><text>{{t.count}} 人</text></view></view><view v-if="(cloud.tags || []).length > 18" class="more-tags-row"><text class="more-tags" @click="showAllTags = !showAllTags">{{ showAllTags ? '收起标签' : '更多标签' }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view>
+        <view class="cloud-bottom">
+          <view><text>已选标签 {{ selTags.length }} 个{{ localOnly ? ' · 仅当地在岗' : '' }}</text><text v-if="selTags.length || localOnly" @click="clearTags">清空</text></view>
+          <button @click="toFilter"><text>筛选人才{{ localOnly && selTags.length ? '' : '（' + (localOnly ? cloud.localCount || 0 : cloud.total || 0) + ' 人）' }}</text></button>
+        </view>
+      </view><k-tabbar mode="staff" active="work" />
     </template>
     <template v-else-if="s===2">
       <k-topbar title="标签筛选" back custom-back @back="s=1" />
-      <view class="filter-page k-pad-tab"><view class="filter-title"><text>筛选条件</text><text @click="reset">重置</text></view><text class="filter-label">技能标签 <text>多选</text></text><view class="chips"><text v-if="selTags[0]" @click="removeTag(0)">{{ selTags[0] }}　×</text><text v-if="selTags[1]" @click="removeTag(1)">{{ selTags[1] }}　×</text><text v-if="selTags[2]" @click="removeTag(2)">{{ selTags[2] }}　×</text><text class="add" @click="addTag">＋ 添加标签</text></view><view class="filter-block"><text class="filter-label">逻辑关系</text><view class="logic"><text :class="{ active: logic === 'or' }" @click="logic = 'or'">◉ 满足任一标签（或）</text><text class="active" :style="logic === 'and' ? '' : neutral" @click="logic = 'and'">◉ 满足全部标签（且）</text></view></view><view class="filter-block"><text class="filter-label">所在城市 <text>多选</text></text><view class="chips"><text v-if="selCities[0]" @click="removeCity(0)">{{ selCities[0] }}　×</text><text v-if="selCities[1]" @click="removeCity(1)">{{ selCities[1] }}　×</text><text class="add" @click="addCity">＋ 选择城市</text></view></view><view class="filter-block"><text class="filter-label">可到岗日期</text><view class="date-pair"><view @click="pickDate('from')"><text>{{ from || '选择日期' }}</text><k-icon name="calendar-days" :size="16" color="muted" /></view><text>至</text><view @click="pickDate('to')"><text>{{ to || '选择日期' }}</text><k-icon name="calendar-days" :size="16" color="muted" /></view></view></view><view class="filter-block"><text class="filter-label">经历类型 <text>多选</text></text><view class="seg"><text :class="{ active: kinds.includes('volunteer') }" @click="toggleKind('volunteer')">换工</text><text :class="{ active: kinds.includes('parttime') }" @click="toggleKind('parttime')">兼职</text><text class="active" :style="kinds.includes('fulltime') ? '' : neutral" @click="toggleKind('fulltime')">全职</text></view></view><view class="filter-block"><text class="filter-label">平台履约次数</text><view class="seg four"><text :class="{ active: fulfilled === 0 }" @click="fulfilled = 0">全部</text><text :class="{ active: fulfilled === 1 }" @click="fulfilled = 1">1次+</text><text class="active" :style="fulfilled === 3 ? '' : neutral" @click="fulfilled = 3">3次+</text><text :class="{ active: fulfilled === 5 }" @click="fulfilled = 5">5次+</text></view></view><view class="filter-result"><view><text>符合条件人数</text><text>{{ count }} <text>人</text></text></view><button @click="toResults"><text>查看结果</text></button></view></view><k-tabbar mode="staff" active="work" />
+      <view class="filter-page k-pad-tab"><view class="filter-title"><text>筛选条件</text><text @click="reset">重置</text></view>
+        <view v-if="localOnly" class="chips"><text @click="toggleLocal">仅当地在岗　×</text></view>
+        <text class="filter-label">技能标签 <text>多选</text></text><view class="chips"><text v-if="selTags[0]" @click="removeTag(0)">{{ selTags[0] }}　×</text><text v-if="selTags[1]" @click="removeTag(1)">{{ selTags[1] }}　×</text><text v-if="selTags[2]" @click="removeTag(2)">{{ selTags[2] }}　×</text><text class="add" @click="addTag">＋ 添加标签</text></view><view class="filter-block"><text class="filter-label">逻辑关系</text><view class="logic"><text :class="{ active: logic === 'or' }" @click="logic = 'or'">◉ 满足任一标签（或）</text><text class="active" :style="logic === 'and' ? '' : neutral" @click="logic = 'and'">◉ 满足全部标签（且）</text></view></view><view class="filter-block"><text class="filter-label">可到岗日期</text><view class="date-pair"><view @click="pickDate('from')"><text>{{ from || '选择日期' }}</text><k-icon name="calendar-days" :size="16" color="muted" /></view><text>至</text><view @click="pickDate('to')"><text>{{ to || '选择日期' }}</text><k-icon name="calendar-days" :size="16" color="muted" /></view></view></view><view class="filter-block"><text class="filter-label">经历类型 <text>多选</text></text><view class="seg"><text :class="{ active: kinds.includes('volunteer') }" @click="toggleKind('volunteer')">换工</text><text :class="{ active: kinds.includes('parttime') }" @click="toggleKind('parttime')">兼职</text><text class="active" :style="kinds.includes('fulltime') ? '' : neutral" @click="toggleKind('fulltime')">全职</text></view></view><view class="filter-block"><text class="filter-label">平台履约次数</text><view class="seg four"><text :class="{ active: fulfilled === 0 }" @click="fulfilled = 0">全部</text><text :class="{ active: fulfilled === 1 }" @click="fulfilled = 1">1次+</text><text class="active" :style="fulfilled === 3 ? '' : neutral" @click="fulfilled = 3">3次+</text><text :class="{ active: fulfilled === 5 }" @click="fulfilled = 5">5次+</text></view></view><view class="filter-result"><view><text>符合条件人数</text><text>{{ count }} <text>人</text></text></view><button @click="toResults"><text>查看结果</text></button></view></view><k-tabbar mode="staff" active="work" />
       <!-- 可到岗日期：日历选，「不限日期」= 清空（之前要手敲 yyyy-MM-dd） -->
       <k-date-picker v-if="dateWhich" :title="dateWhich === 'from' ? '可到岗日期（从）' : '可到岗日期（至）'" :value="dateWhich === 'from' ? from : to" :min-date="dateWhich === 'to' ? from : ''" :max-date="dateWhich === 'from' ? to : ''" allow-empty @cancel="dateWhich = ''" @confirm="confirmDate" />
       <!-- 添加技能标签：之前是每页 5 个的分页菜单，一屏选完。标题和按钮区不会滚，拖动时拦住，之前在上面拖背后的页面会跟着滚 -->
@@ -26,12 +41,12 @@
       </view>
     </template>
     <template v-else-if="s===3">
-      <k-topbar title="人员列表" back custom-back @back="s = listFromCloud ? 1 : 2" />
-      <view class="people-page k-pad-tab"><view class="people-head"><text>共 <text>{{ res.total }}</text> 人</text><button @click="s = 2"><k-icon name="refresh-cw" :size="14" color="muted" /><text>调整筛选</text></button><view class="people-sort"><text @click="pickSort">{{ sortText }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view></view><view v-for="p in people" :key="p.userId" class="person-card" @click="openProfile(p)"><image :src="p.avatar" mode="aspectFill" /><view class="person-copy"><text>{{p.name}}　<text>◈</text></text><text v-if="p.city">{{p.city}}</text><text v-if="p.role">{{p.role}}</text><view class="person-tags"><text v-for="t in p.tags" :key="t">{{t}}</text></view><text>相关经历 {{p.exp}} 段</text></view><view class="person-side"><text>可到岗</text><text>{{p.date}}</text><text>匹配岗位 {{p.matches}} 个</text><button :style="canProfile ? '' : noProfileStyle"><text>{{ canProfile ? '查看档案' : '无档案权限' }}</text></button></view></view><text class="loaded">{{ people.length ? '— 已加载全部 —' : '— 没有符合条件的人才 —' }}</text></view><k-tabbar mode="staff" active="work" />
+      <k-topbar :title="localOnly ? '当地在岗人才' : '人员列表'" back custom-back @back="s = listFromCloud ? 1 : 2" />
+      <view class="people-page k-pad-tab"><view class="people-head"><text>共 <text>{{ res.total }}</text> 人</text><button @click="s = 2"><k-icon name="refresh-cw" :size="14" color="muted" /><text>调整筛选</text></button><view class="people-sort"><text @click="pickSort">{{ sortText }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view></view><view v-for="p in people" :key="p.userId" class="person-card" @click="openProfile(p)"><image :src="p.avatar" mode="aspectFill" /><view class="person-copy"><text>{{p.name}}　<text>◈</text></text><text v-if="p.city">{{localOnly ? '资料城市 · ' : ''}}{{p.city}}</text><text v-if="p.role">{{p.role}}</text><view class="person-tags"><text v-for="t in p.tags" :key="t">{{t}}</text></view><text>相关经历 {{p.exp}} 段</text></view><view class="person-side"><text>可到岗</text><text>{{p.date}}</text><text>匹配岗位 {{p.matches}} 个</text><button :style="canProfile ? '' : noProfileStyle"><text>{{ canProfile ? '查看档案' : '无档案权限' }}</text></button></view></view><text class="loaded">{{ people.length ? '— 已加载全部 —' : '— 没有符合条件的人才 —' }}</text></view><k-tabbar mode="staff" active="work" />
     </template>
     <template v-else>
       <k-topbar title="人才档案" back custom-back @back="s=3" />
-      <view class="profile-page"><view class="profile-head"><image :src="P.avatar ? absUrl(P.avatar) : '/static/media/profile-avatar.jpg'" mode="aspectFill" /><view><text>{{ P.name }}　 <text v-if="P.level">{{ P.level }}</text></text><text>{{ P.basic }}</text></view><view><text>可到岗</text><text>{{ P.date }}</text></view></view><view class="profile-actions"><view v-for="a in profileActions" :key="a.label" @click="act(a)"><k-icon :name="a.icon" :size="27" color="ink" /><text>{{a.label}}</text></view></view><view class="skill-section"><view class="section-head"><text>原始技能 <text>（自由填写）</text></text><text @click="showRaw">查看全部</text></view><text>{{ P.rawSkills }}</text></view><view class="skill-section ai"><view class="section-head"><text>技能标签 <text>（来源：平台技能词表归类）</text></text></view><view><text v-if="tg[0]">{{ tg[0] }}</text><text v-if="tg[1]">{{ tg[1] }}</text><text v-if="tg[2]">{{ tg[2] }}</text><text v-if="tg[3]">{{ tg[3] }}</text><text v-if="tg[4]">{{ tg[4] }}</text></view></view><view class="profile-tabs"><text class="active" :style="profTab === 'exp' ? '' : tabOff" @click="profTab = 'exp'">经历</text><text :class="{ active: profTab === 'reviews' }" @click="profTab = 'reviews'">评价（{{ P.reviewCount || 0 }}）</text><text :class="{ active: profTab === 'trainings' }" @click="profTab = 'trainings'">培训考核（{{ P.certs || 0 }}）</text><text :class="{ active: profTab === 'activity' }" @click="profTab = 'activity'">档案动态</text></view><view v-if="profTab === 'exp'" class="exp-filters"><text :style="expChipStyle('')" @click="expKind = ''">全部 {{ P.expCounts[0] }}</text><text :style="expChipStyle('volunteer')" @click="expKind = 'volunteer'">换工 {{ P.expCounts[1] }}</text><text :style="expChipStyle('parttime')" @click="expKind = 'parttime'">兼职 {{ P.expCounts[2] }}</text><text :style="expChipStyle('fulltime')" @click="expKind = 'fulltime'">全职 {{ P.expCounts[3] }}</text></view><view class="timeline"><view v-for="e in timeline" :key="e.key"><view class="dot" /><text>{{e.date}}</text><view><text>{{e.title}}</text><text>{{e.desc}}</text></view></view></view><text class="recommend-title">可推荐岗位</text><view class="recommend"><view v-for="r in (P.recommends.length ? P.recommends : [{ name: '暂无技能重合的在招岗位', match: null }])" :key="r.name"><text class="recommend__name">{{r.name}}</text><text v-if="r.match != null">匹配度 {{r.match}}%</text></view><view @click="moreJobs"><text>更多 ·</text><text>岗位</text></view></view><view class="contact"><view><text>联系权限</text><text>可见范围</text><text>{{ P.visibility || '曾报名本店' }}</text></view><button @click="applyContact"><text>{{ P.inviteText || '申请联系' }}</text></button><view><text>报名时已授权本店查看简历</text><view class="switch"><view /></view></view></view></view>
+      <view class="profile-page"><view class="profile-head"><image :src="P.avatar ? absUrl(P.avatar) : '/static/media/profile-avatar.jpg'" mode="aspectFill" /><view><text>{{ P.name }}　 <text v-if="P.level">{{ P.level }}</text></text><text>{{ P.basic }}</text></view><view><text>可到岗</text><text>{{ P.date }}</text></view></view><view v-if="!isMouse" class="profile-actions"><view v-for="a in profileActions" :key="a.label" @click="act(a)"><k-icon :name="a.icon" :size="27" color="ink" /><text>{{a.label}}</text></view></view><view class="skill-section"><view class="section-head"><text>原始技能 <text>（自由填写）</text></text><text @click="showRaw">查看全部</text></view><text>{{ P.rawSkills }}</text></view><view class="skill-section ai"><view class="section-head"><text>技能标签 <text>（来源：平台技能词表归类）</text></text></view><view><text v-if="tg[0]">{{ tg[0] }}</text><text v-if="tg[1]">{{ tg[1] }}</text><text v-if="tg[2]">{{ tg[2] }}</text><text v-if="tg[3]">{{ tg[3] }}</text><text v-if="tg[4]">{{ tg[4] }}</text></view></view><view class="profile-tabs"><text class="active" :style="profTab === 'exp' ? '' : tabOff" @click="profTab = 'exp'">经历</text><text :class="{ active: profTab === 'reviews' }" @click="profTab = 'reviews'">评价（{{ P.reviewCount || 0 }}）</text><text :class="{ active: profTab === 'trainings' }" @click="profTab = 'trainings'">培训考核（{{ P.certs || 0 }}）</text><text :class="{ active: profTab === 'activity' }" @click="profTab = 'activity'">档案动态</text></view><view v-if="profTab === 'exp'" class="exp-filters"><text :style="expChipStyle('')" @click="expKind = ''">全部 {{ P.expCounts[0] }}</text><text :style="expChipStyle('volunteer')" @click="expKind = 'volunteer'">换工 {{ P.expCounts[1] }}</text><text :style="expChipStyle('parttime')" @click="expKind = 'parttime'">兼职 {{ P.expCounts[2] }}</text><text :style="expChipStyle('fulltime')" @click="expKind = 'fulltime'">全职 {{ P.expCounts[3] }}</text></view><view class="timeline"><view v-for="e in timeline" :key="e.key"><view class="dot" /><text>{{e.date}}</text><view><text>{{e.title}}</text><text>{{e.desc}}</text></view></view></view><text v-if="!isMouse" class="recommend-title">可推荐岗位</text><view v-if="!isMouse" class="recommend"><view v-for="r in (P.recommends.length ? P.recommends : [{ name: '暂无技能重合的在招岗位', match: null }])" :key="r.name"><text class="recommend__name">{{r.name}}</text><text v-if="r.match != null">匹配度 {{r.match}}%</text></view><view @click="moreJobs"><text>更多 ·</text><text>岗位</text></view></view><view v-if="isMouse" class="mouse-push"><button @click="applyContact">推送到门店</button></view><view v-else class="contact"><view><text>联系权限</text><text>可见范围</text><text>{{ P.visibility || '曾报名本店' }}</text></view><button class="t-M-staff-talents-L34-13" @click="applyContact"><text>{{ P.inviteText || '申请联系' }}</text></button><view><text>报名时已授权本店查看简历</text><view class="switch"><view /></view></view></view></view>
     </template>
   </view>
   </k-feature-gate>
@@ -47,10 +62,10 @@ import { selectCities } from '@/common/city-picker.js'
 //   s=3 人员列表：匹配岗位 = 本店在招岗位里与其技能标签有重合的个数
 //   s=4 人才档案：「申请联系」= 给对方发本店在招岗位的报名邀请，对方报名前门店看不到联系方式
 // ---------------------------------------------------------------------------
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useScreen, go, toast } from '@/common/screen.js'
-import { apiTalentTags, apiTalentSearch, apiTalent, apiTalentMark, apiTalentInvite, apiTalentJobs } from '@/common/api.js'
-import { ensureSession, currentStaffStoreId } from '@/common/experience.js'
+import { apiTalentTags, apiTalentSearch, apiTalent, apiTalentMark, apiTalentInvite, apiTalentJobs, apiStaffStores } from '@/common/api.js'
+import { ensureSession, currentStaffStoreId, currentStaffStore, experience } from '@/common/experience.js'
 import { sheet, prompt, alert, confirm, pickPaged, isYmd, errText } from '@/common/ui.js'
 import { absUrl } from '@/common/upload.js'
 import R from '@/common/routes.js'
@@ -58,15 +73,22 @@ import { staffCan } from '@/common/staff-perms.js'
 
 // 看档案（以及收藏、隐藏、邀请）服务端要「岗位管理·编辑」（主理人、管家）；标签云和人员列表只要「查看」，普通员工也能用。
 // 原先普通员工的每张卡片都能点「查看档案」，点了必被拒。现在卡片照常展示，按钮如实写明没有权限，点击说明原因
+const isMouse = computed(() => currentStaffStore.value?.roleCode === "manager")
 const canProfile = computed(() => staffCan('jobs', 'edit'))
 const noProfileStyle = 'color: var(--k-muted); border-color: var(--k-line2)'
-const PROFILE_DENIED = '人才档案仅对本店换工主理人或小院主理人开放；你可以继续按标签筛选查看人才概况'
+const PROFILE_DENIED = '人才档案仅对本店城市鼠或小院主理人开放；你可以继续按标签筛选查看人才概况'
 
-let booting = true
+let booting = true, signedIn = false, scopeRevision = 0
 const sid = () => currentStaffStoreId() || undefined
+const scope = computed(() => {
+  const grant = currentStaffStore.value
+  return JSON.stringify([experience.account?.id, experience.mode, grant?.identityKey, grant?.roleCode, grant?.storeId, grant?.cityId, grant?.storeIds])
+})
+let tagReq = 0, countReq = 0, listReq = 0, profileReq = 0
 const s = useScreen(4, {
   onLoad: async (q) => {
     await ensureSession()
+    signedIn = true
     if (q?.tags) selTags.value = String(q.tags).split(',').filter(Boolean).slice(0, 3)
     await loadTags()
     if (s.value === 2) countNow()
@@ -77,19 +99,25 @@ const s = useScreen(4, {
 watch(s, (v) => { if (booting) return; if (v === 2) countNow(); if (v === 3) search() })
 
 // ---------------- s=1 ----------------
-const cloud = ref({ tags: [], cities: [], total: 0 })
+const emptyCloud = () => ({ tags: [], cities: [], total: 0, localCount: 0 })
+const cloud = ref(emptyCloud())
+const localOnly = ref(false)
+function toggleLocal() { localOnly.value = !localOnly.value }
 const selTags = ref([])
 const showAllTags = ref(false)
 async function loadTags() {
+  const req = ++tagReq
+  if (!sid()) return
   try {
-    cloud.value = (await apiTalentTags(sid())).data || cloud.value
+    const data = (await apiTalentTags(sid())).data
+    if (req === tagReq) cloud.value = data || emptyCloud()
   } catch (e) {
-    toast(errText(e, '人才库加载失败'))
+    if (req === tagReq) toast(errText(e, '人才库加载失败'))
   }
 }
 const skills = computed(() => {
   const list = (cloud.value.tags || []).map(t => ({ ...t, green: selTags.value.includes(t.name) }))
-  if (!list.length) return [{ name: '人才池还没有技能标签', count: 0, icon: 'info', size: 1, green: false }]
+
   return showAllTags.value ? list : list.slice(0, 18)
 })
 function toggleTag(name) {
@@ -98,7 +126,7 @@ function toggleTag(name) {
   else if (selTags.value.length >= 3) toast('最多选 3 个标签')
   else selTags.value = [...selTags.value, name]
 }
-const clearTags = () => { selTags.value = [] }
+const clearTags = () => { selTags.value = []; localOnly.value = false }
 // 之前点了只弹「暂时只支持标签视图」；现在可切到列表视图：不按标签筛，直接看人才池全部人员（返回回到标签视图）
 const listFromCloud = ref(false)
 async function switchView() {
@@ -119,20 +147,24 @@ const kinds = ref([])
 const fulfilled = ref(0)
 const count = ref(0)
 const neutral = 'color: var(--k-ink); border-color: var(--k-line2)'
-const filters = () => ({ tags: selTags.value, logic: logic.value, cities: selCities.value, from: from.value, to: to.value, kinds: kinds.value, fulfilled: fulfilled.value, sort: sort.value })
+const filters = () => ({ localOnly: localOnly.value, tags: selTags.value, logic: logic.value, cities: selCities.value, from: from.value, to: to.value, kinds: kinds.value, fulfilled: fulfilled.value, sort: sort.value })
 let timer = null
 function countNow() {
   clearTimeout(timer)
+  const req = ++countReq
+  count.value = 0
+  if (!sid()) return
   timer = setTimeout(async () => {
     try {
-      count.value = (await apiTalentSearch(filters(), true, sid())).data.total
+      const total = (await apiTalentSearch(filters(), true, sid())).data.total
+      if (req === countReq) count.value = total
     } catch (e) {
-      toast(errText(e, '统计失败'))
+      if (req === countReq) toast(errText(e, '统计失败'))
     }
   }, 300)
 }
-watch([selTags, logic, selCities, from, to, kinds, fulfilled], () => { if (s.value === 2) countNow() }, { deep: true })
-const reset = () => { selTags.value = []; logic.value = 'or'; selCities.value = []; from.value = ''; to.value = ''; kinds.value = []; fulfilled.value = 0 }
+watch([localOnly, selTags, logic, selCities, from, to, kinds, fulfilled], () => { if (s.value === 2) countNow() }, { deep: true })
+const reset = () => { clearTags(); logic.value = 'or'; selCities.value = []; from.value = ''; to.value = ''; kinds.value = []; fulfilled.value = 0 }
 const removeTag = (i) => { selTags.value = selTags.value.filter((_, k) => k !== i) }
 const tagPop = ref(null)
 const tagOptions = computed(() => (cloud.value.tags || []).map(t => t.name))
@@ -172,10 +204,14 @@ const toResults = () => { listFromCloud.value = false; s.value = 3 }
 const sort = ref('match')
 const res = ref({ total: 0, rows: [] })
 async function search() {
+  const req = ++listReq
+  res.value = { total: 0, rows: [] }
+  if (!sid()) return
   try {
-    res.value = (await apiTalentSearch(filters(), false, sid())).data || res.value
+    const data = (await apiTalentSearch(filters(), false, sid())).data
+    if (req === listReq && data) res.value = data
   } catch (e) {
-    toast(errText(e, '人才加载失败'))
+    if (req === listReq) toast(errText(e, '人才加载失败'))
   }
 }
 // 原来按下标把设计稿里的四张真人照片依次套在真实候选人身上，等于给每个真实人物配了一张别人的脸：
@@ -192,12 +228,19 @@ async function pickSort() {
   search()
 }
 async function restoreHidden() {
+  const revision = scopeRevision
+  if (!sid()) return
   try {
     const rows = (await apiTalentSearch({ hidden: true }, false, sid())).data?.rows || []
+    if (revision !== scopeRevision) return
     if (!rows.length) return toast('本店没有已隐藏人才')
     const i = await sheet(rows.map(p => p.name || p.nickname || '用户' + p.userId))
     if (i < 0 || !(await confirm('恢复人才', '恢复后会重新出现在本店人才库，确认？'))) return
+    if (revision !== scopeRevision) return
     await apiTalentMark(rows[i].userId, { what: 'hidden', on: false }, sid())
+    if (revision !== scopeRevision) return
+    await loadTags()
+    if (revision !== scopeRevision) return
     await search()
     toast('已恢复到本店人才库')
   } catch (e) { toast(errText(e, '恢复失败')) }
@@ -209,14 +252,17 @@ const pf = ref(null)
 const cur = ref(0)
 async function openProfile(p) {
   if (!canProfile.value) return toast(PROFILE_DENIED)
+  const req = ++profileReq
   try {
-    pf.value = (await apiTalent(p.userId, sid())).data
+    const data = (await apiTalent(p.userId, sid())).data
+    if (req !== profileReq) return
+    pf.value = data
     cur.value = p.userId
     profTab.value = 'exp'
     expKind.value = ''
     s.value = 4
   } catch (e) {
-    toast(errText(e, '档案打开失败'))
+    if (req === profileReq) toast(errText(e, '档案打开失败'))
   }
 }
 const P = computed(() => pf.value || { tags: [], experiences: [], expCounts: [0, 0, 0, 0], recommends: [], reviews: [], trainings: [], activity: [] })
@@ -261,6 +307,7 @@ const profileActions = computed(() => [
 let marking = false
 let inviting = false
 async function act(a) {
+  const revision = scopeRevision
   if (a.label === '联系TA' || a.label === '发消息') return applyContact()
   if (a.label === '分享') return alert('分享', '为保护个人信息，人才档案不支持分享。')
   if (a.label === '收藏' || a.label === '已收藏') {
@@ -269,6 +316,7 @@ async function act(a) {
     marking = true
     try {
       toast((await apiTalentMark(cur.value, { what: 'favorite', on: !P.value.favorite }, sid())).data.message)
+      if (revision !== scopeRevision) return
       pf.value = { ...pf.value, favorite: !P.value.favorite }
     } catch (e) {
       toast(errText(e, '操作失败'))
@@ -280,29 +328,62 @@ async function act(a) {
   const i = await sheet(['不感兴趣（本店隐藏此人）'])
   if (i !== 0) return
   if (!(await confirm('隐藏此人', '隐藏后本店人才库里不再显示 TA（不影响 TA 的报名）。确认？'))) return
+  if (revision !== scopeRevision) return
   try {
     toast((await apiTalentMark(cur.value, { what: 'hidden', on: true }, sid())).data.message)
-    s.value = 3
+    if (revision !== scopeRevision) return
+    await loadTags()
+    if (revision === scopeRevision) s.value = 3
   } catch (e) {
     toast(errText(e, '操作失败'))
   }
 }
 const showRaw = () => alert('原始技能（自由填写）', P.value.rawSkills || '—')
+// 旧服务会返回全部身份。仅保留本店和账号明确负责的城市，排除旧的临时跨店身份。
+function legacyInviteStores(grants, source) {
+  const active = grants.filter(g => g.active === true && !g.sharedRecruitment && g.roleCode === 'manager')
+  const cities = active.filter(g => g.storeId == null && g.cityId != null
+    && !['', '全国', '不限', '全部城市'].includes(String(g.city || '').trim()))
+  const stores = active.filter(g => g.storeId != null)
+  const own = stores.find(g => String(g.storeId) === String(source))
+  const covered = g => cities.some(city => g.cityId != null
+    ? String(city.cityId) === String(g.cityId)
+    : String(city.city).trim() === String(g.city || '').trim())
+  if (!own) return []
+  return covered(own) ? stores.filter(covered) : [own]
+}
 async function applyContact() {
+  const source = sid()
+  const talent = cur.value
+  let destination = source
   let jobs = []
   try {
-    jobs = (await apiTalentJobs(sid())).data || []
+    if (isMouse.value) {
+      if (!source) return toast('请先选择当前门店')
+      const { data } = await apiStaffStores(source)
+      const choices = Array.isArray(data) ? legacyInviteStores(data, source) : data.rows
+      const stores = [...new Map(choices.map(g => [String(g.storeId), g])).values()]
+      if (!stores.length) return toast('还没有可推送的门店')
+      const index = await pickPaged(stores.map(g => g.storeName), '选择接收人才的门店')
+      if (index < 0) return
+      destination = stores[index].storeId
+    }
+    if (sid() !== source || cur.value !== talent) return toast('门店或人选已变更，请重新选择')
+    jobs = (await apiTalentJobs(destination)).data || []
   } catch (e) {
     return toast(errText(e, '岗位加载失败'))
   }
-  if (!jobs.length) return toast('本店没有在招岗位，发布岗位后再邀请')
-  const i = await pickPaged(jobs.slice(0, 20).map(j => j.title), '邀请报名的岗位')
+  if (!jobs.length) return toast('这家门店暂无在招岗位')
+  const i = await pickPaged(jobs.slice(0, 20).map(j => j.title), '选择推送的岗位')
   if (i < 0) return
   if (!(await confirm('邀请报名', `邀请 TA 报名「${jobs[i].title}」？对方报名后你会在报名管理里看到 TA 的报名信息；在此之前看不到联系方式。`)) || inviting) return
   inviting = true
   try {
-    toast((await apiTalentInvite(cur.value, jobs[i].jobId, sid())).data.message)
-    pf.value = (await apiTalent(cur.value, sid())).data
+    if (sid() !== source || cur.value !== talent) return toast('门店或人选已变更，请重新选择')
+    toast((await apiTalentInvite(talent, jobs[i].jobId, source, destination)).data.message)
+    if (sid() !== source || cur.value !== talent) return
+    const profile = await apiTalent(talent, source)
+    if (sid() === source && cur.value === talent) pf.value = profile.data
   } catch (e) {
     toast(errText(e, '邀请失败'))
   } finally {
@@ -310,6 +391,26 @@ async function applyContact() {
   }
 }
 const moreJobs = () => go(R.staffJobs)
+
+function invalidateRequests() {
+  clearTimeout(timer)
+  scopeRevision++; tagReq++; countReq++; listReq++; profileReq++
+}
+onBeforeUnmount(invalidateRequests)
+watch(scope, () => {
+  invalidateRequests()
+  cloud.value = emptyCloud()
+  res.value = { total: 0, rows: [] }
+  count.value = cur.value = 0
+  pf.value = tagPop.value = null
+  dateWhich.value = ''
+  showAllTags.value = listFromCloud.value = false
+  reset()
+  if (signedIn) {
+    s.value = 1
+    loadTags()
+  }
+})
 </script>
 
 <style scoped lang="scss">
@@ -325,6 +426,11 @@ const moreJobs = () => go(R.staffJobs)
 .cloud-page{padding:0 12px calc(170px + var(--k-safe-bottom))}.cloud-head{height:48px}.cloud-head button{height:28px;border-color:var(--k-red-line);background:var(--k-paper);color:var(--k-red-deep);font-size:12px}
 .skill-pill{border:0;font-family:var(--k-sans);font-weight:600}.skill-pill.size-3{font-size:17px}.skill-pill.size-2{font-size:14px}.skill-pill.green{background:var(--k-green-soft)}
 .more-tags{font-size:12px}
+.local-workers{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 14px;padding:12px 10px;line-height:1.45;text-align:left;color:var(--k-ink);background:var(--k-paper);border-radius:12px}
+.local-workers.chosen{background:var(--k-green-soft);color:var(--k-green);box-shadow:inset 0 0 0 1px var(--k-green)}
+.local-copy{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0;font-size:14px;font-weight:600}
+.local-copy>text:last-child{font-size:11px;font-weight:400;color:var(--k-muted)}
+.local-number{flex:none;font-size:13px;font-weight:600}
 .cloud-bottom{padding:10px 12px}.cloud-bottom button{height:44px;border-radius:999px;background:linear-gradient(135deg,#B5814D,#8E5E33);font-family:var(--k-sans);font-size:15px;font-weight:600}
 .filter-page{padding:0 12px calc(88px + var(--k-safe-bottom))}
 .filter-title{font-family:var(--k-sans);font-size:15px}.filter-label{font-family:var(--k-sans);font-size:14px;font-weight:600}
@@ -392,4 +498,5 @@ const moreJobs = () => go(R.staffJobs)
 .contact button{flex-shrink:0}.contact>view:last-child{min-width:0;flex-shrink:1;text-align:center}
 @media (max-width:360px){.contact button{width:112px}}
 .switch{background:var(--k-red-deep)}
+.mouse-push{margin:20px 16px;padding-bottom:var(--k-safe-bottom)}.mouse-push button{background:var(--k-ink);color:white;border-radius:12px;font-size:15px}.filter-page .filter-block{margin-top:12px;padding:14px;background:#fff;border-radius:12px}.filter-page .filter-block::before{display:none}
 </style>

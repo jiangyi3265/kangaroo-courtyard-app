@@ -14,7 +14,7 @@
       <text class="req-card__label">商家联系方式</text>
       <view class="req-contact"><view class="req-contact__copy"><text class="req-contact__name">{{ detail.contactName || '联系人' }}</text><text class="req-contact__phone">{{ detail.contactPhone }}</text></view><template v-if="callable && detail.contactPhone"><view class="req-contact__btn" hover-class="k-press-s" @click="copy(detail.contactPhone, '手机号已复制')"><text>复制</text></view><view class="req-contact__btn req-contact__btn--main" hover-class="k-press-s" @click="call"><k-icon name="phone" :size="14" color="#8A5E36" /><text>打电话</text></view></template></view>
     </view>
-    <view v-if="showNote && detail.verifyNote" class="req-card"><text class="req-card__label">换工主理人核实备注</text><text class="req-card__body">{{ detail.verifyNote }}</text></view>
+    <view v-if="showNote && detail.verifyNote" class="req-card"><text class="req-card__label">城市鼠核实备注</text><text class="req-card__body">{{ detail.verifyNote }}</text></view>
   </view>
 </template>
 

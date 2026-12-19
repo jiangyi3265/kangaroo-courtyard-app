@@ -1,18 +1,19 @@
 <template>
-<view class="governance gov-med" :class="$userSurface"><k-topbar :title="caseId?'调解进度':creating?'申请调解':overdueFilter?'逾期纠纷':'纠纷调解'" back/>
+<view class="governance gov-med" :class="[$userSurface, $staffSurface]"><k-topbar :title="caseId?'调解进度':creating?'申请调解':overdueFilter?'逾期纠纷':'纠纷调解'" back/>
     <k-subscribe class="gov-sub" scenes="mediation" label="订阅调解进展提醒" /><view class="gov-body">
   <text v-if="error" class="gov-error">{{ error }}</text><text v-if="feedback" class="gov-success">{{ feedback }}</text>
   <template v-if="!caseId&&!creating">
     <template v-if="overdueFilter">
-      <text class="gov-title">{{ overdueFilter.dutyRole==='keeper'?'小院主理人代岗门店':overdueFilter.dutyRole==='manager'?'换工主理人代岗门店':'本城授权门店' }}</text><text class="gov-muted">显示发起已超过 7 天且仍未结案的纠纷。</text>
+      <text class="gov-title">{{ overdueFilter.dutyRole==='keeper'?'小院主理人代岗门店':overdueFilter.dutyRole==='manager'?'城市鼠代岗门店':'本城授权门店' }}</text><text class="gov-muted">显示发起已超过 7 天且仍未结案的纠纷。</text>
     </template>
     <template v-else>
-    <text class="gov-title">{{mode==='support'?'换工调解跟进':'调解进度与记录'}}</text><text class="gov-muted" :class="{'med-intro':mode!=='support'}">{{mode==='support'?'这里只显示授权门店的报名调解。店家补充材料后可接单跟进；本人参与的申请请切换「我的调解」。处理结果由城市负责人或平台发布。':'已提交的申请都在这里，也可以从原报名或订单查看进度。'}}</text>
+    <text class="gov-title">{{mode==='support'?'换工调解跟进':'调解进度与记录'}}</text><text class="gov-muted" :class="{'med-intro':mode!=='support'}">{{mode==='support'?'查看授权门店的义工低分评价和商家回复，联系门店并跟进调解。正式工单的处理结果由大区经理或平台发布。':'已提交的申请都在这里，也可以从原报名或订单查看进度。'}}</text>
     <view class="gov-actions gov-bar"><button @click="go('/pages/governance/jury')"><view class="gov-bar__icon"><k-icon name="scale" :size="22" color="red" /></view><text>大众评审</text></button><button @click="go('/pages/governance/merchant-cases')"><view class="gov-bar__icon"><k-icon name="store" :size="22" color="red" /></view><text>合作复核通知</text></button><button @click="go('/pages/messages/reminders')"><view class="gov-bar__icon"><k-icon name="bell-ring" :size="22" color="red" /></view><text>消息提醒</text></button></view>
-    <view class="gov-tabs gov-modes"><button :class="{active:mode==='user'}" @click="switchMode('user')">我的调解</button><button v-if="context.canSupport" :class="{active:mode==='support'}" @click="switchMode('support')">换工跟进</button><button v-if="context.canCity" :class="{active:mode==='city'}" @click="switchMode('city')">本城待办</button></view>
+    <view class="gov-tabs gov-modes"><button :class="{active:mode==='user'}" @click="switchMode('user')">我的调解</button><button class="t-M-governance-mediation-L12-2" v-if="context.canMerchant" :class="{active:mode==='merchant'}" @click="switchMode('merchant')">店家回复</button><button v-if="context.canSupport" :class="{active:mode==='support'}" @click="switchMode('support')">换工跟进</button><button v-if="context.canCity" :class="{active:mode==='city'}" @click="switchMode('city')">本城待办</button></view>
     </template>
+    <LowReviewList v-if="!overdueFilter && ['user','merchant','support'].includes(mode)" :mode="mode"/>
     <view class="gov-filter"><text v-if="overdueFilter && !error && !loading" class="gov-muted">当前可跟进 {{ total }} 起</text><picker v-else-if="!overdueFilter" :range="stateOptions" range-key="label" @change="state=stateOptions[$event.detail.value].value;page=1;loadList()"><view class="gov-select gov-select--pill"><text>{{ stateOptions.find(s=>s.value===state)?.label }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view></picker><button class="gov-refresh" @click="load"><k-icon name="refresh-cw" :size="14" color="muted" /><text>刷新</text></button></view>
-    <text v-if="loading" class="gov-empty">正在读取工单…</text><view v-else-if="!list.length&&!error" class="gov-empty-box"><view class="gov-empty-art"><k-icon name="scale" :size="28" color="red" /></view><text v-if="overdueFilter" class="gov-empty-title">目前没有可跟进的逾期纠纷</text><template v-else><text v-if="state||mode!=='user'" class="gov-empty-title">{{state?'暂无这类工单':'暂无调解工单'}}</text><text v-else class="gov-empty-title">你还没有调解记录。</text><text class="gov-empty">{{state?'当前状态下暂无工单，可切换「全部状态」查看。':mode==='user'?'提交申请后，处理进度和结果会显示在这里。':mode==='support'?'主理人授权门店暂无调解工单。本人参与的申请可切换「我的调解」查看。':'当前授权范围内暂无调解工单。'}}</text></template></view>
+    <text v-if="loading" class="gov-empty">正在读取工单…</text><view v-else-if="!list.length&&!error" class="gov-empty-box"><view class="gov-empty-art"><k-icon name="scale" :size="28" color="red" /></view><text v-if="overdueFilter" class="gov-empty-title">目前没有可跟进的逾期纠纷</text><template v-else><text v-if="state||mode!=='user'" class="gov-empty-title">{{state?'暂无这类工单':'暂无调解工单'}}</text><text v-else class="gov-empty-title">你还没有调解记录。</text><text class="gov-empty">{{state?'当前状态下暂无工单，可切换「全部状态」查看。':mode==='user'?'提交申请后，处理进度和结果会显示在这里。':mode==='support'?'城市鼠授权门店暂无调解工单。本人参与的申请可切换「我的调解」查看。':'当前授权范围内暂无调解工单。'}}</text></template></view>
     <view v-for="c in list" :key="c.caseId" class="gov-item gov-case" hover-class="k-press-s" @click="go('/pages/governance/mediation?id='+c.caseId+'&mode='+mode)"><view class="gov-row"><text class="gov-item-title">{{ c.category }}</text><text class="gov-badge" :class="{'gov-urgent':c.urgent==='1','gov-badge--closed':c.status==='closed'}">{{ c.urgent==='1'?'紧急 · ':'' }}{{ states[c.status] }}</text></view><text class="gov-copy">{{ c.storeName }} · {{ c.city }}</text><text class="gov-time">{{ c.caseNo }} · {{ c.createTime }}</text><view class="gov-link"><text>查看进度与处理记录</text><k-icon name="chevron-right" :size="12" color="red" /></view></view>
     <view v-if="total>30" class="gov-actions gov-pager"><button :disabled="page===1" @click="page--;loadList()">上一页</button><text class="gov-muted">第{{page}}页</text><button :disabled="page*30>=total" @click="page++;loadList()">下一页</button></view>
     <view v-if="!overdueFilter" class="gov-footbar"><view class="gov-footbar__inner"><button class="primary" @click="startCreate"><k-icon name="plus" :size="16" color="white" /><text>申请调解</text></button></view></view>
@@ -25,7 +26,7 @@
     <text v-if="settledCount" class="gov-muted">另有 {{settledCount}} 笔订单的调解已结案，不能再次发起。</text>
     <view v-if="orderTotal>20" class="gov-actions"><button :disabled="orderPage===1" @click="orderPage--;loadOrders(false)">前20条</button><button :disabled="orderPage*20>=orderTotal" @click="orderPage++;loadOrders(false)">后20条</button></view>
     <text id="field-category" class="form-label">纠纷类型 <text class="form-req">*</text></text><picker :range="context.categories||[]" @change="draft.category=context.categories[$event.detail.value]"><view class="gov-select"><text class="gov-select__text">{{ draft.category||'请选择' }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view></picker><text v-if="fieldErrors.category" class="form-error">{{fieldErrors.category}}</text>
-    <template v-if="selectedOrder?.volunteerApplicant"><view v-if="canRequestJury" class="gov-check"><switch :checked="draft.requestJury" :color="SWITCH_GREEN" @change="draft.requestJury=$event.detail.value"/><text>申请大众参与评审</text></view><text class="gov-muted">提交后城市负责人和平台可查看。适合大众评审的纠纷，经核实和匿名处理后邀请评审员参与。</text></template>
+    <template v-if="selectedOrder?.volunteerApplicant"><view v-if="canRequestJury" class="gov-check"><switch :checked="draft.requestJury" :color="SWITCH_GREEN" @change="draft.requestJury=$event.detail.value"/><text>申请大众参与评审</text></view><text class="gov-muted">提交后大区经理和平台可查看。适合大众评审的纠纷，经核实和匿名处理后邀请评审员参与。</text></template>
     <text id="field-incident" class="form-label">发生时间（北京时间）<text class="form-req">*</text></text><view class="gov-row"><picker mode="date" :value="draft.date" @change="draft.date=$event.detail.value"><view class="gov-select"><k-icon name="calendar" :size="16" color="muted" /><text class="gov-select__text">{{draft.date}}</text></view></picker><picker mode="time" :value="draft.time" @change="draft.time=$event.detail.value"><view class="gov-select"><k-icon name="clock" :size="16" color="muted" /><text class="gov-select__text">{{draft.time}}</text></view></picker></view><text v-if="fieldErrors.incident" class="form-error">{{fieldErrors.incident}}</text></view>
     <view class="gov-form"><text class="gov-form__title">经过与诉求</text>
     <text id="field-narrative" class="form-label">事件经过 <text class="form-req">*</text> <text class="gov-muted">{{formRules.narrativeMin}}～{{formRules.narrativeMax}} 字</text></text><textarea v-model="draft.narrative" :maxlength="formRules.narrativeMax" placeholder="写清时间、地点和经过，便于负责人核实"/>
@@ -42,15 +43,15 @@
   <template v-else-if="detail">
     <button class="med-back" @click="backToCases"><k-icon name="chevron-left" :size="12" color="muted" /><text>{{mode==='support'?'返回换工跟进':mode==='city'?'返回本城待办':'我的调解'}}</text></button>
     <view class="gov-case-head"><view class="gov-row"><text class="gov-badge" :class="{'gov-urgent':detail.urgent==='1'}">{{detail.urgent==='1'?'紧急 · ':''}}{{detailState}}</text><button @click="load"><k-icon name="refresh-cw" :size="14" color="muted" /><text>刷新</text></button><button @click="go('/pages/messages/reminders')"><k-icon name="bell-ring" :size="14" color="muted" /><text>消息提醒</text></button></view><text class="gov-title">{{detail.category}}</text><text class="gov-time">{{detail.caseNo}}</text><text class="gov-muted">订单 {{detail.orderNo}} · {{detail.city}}</text>
-    <view class="gov-progress"><view class="gov-row med-progress-row"><text class="gov-heading">当前进度</text><text class="gov-progress__state">{{detailState}}</text></view><text class="gov-copy">{{progressHint}}</text><template v-if="latestLog"><text class="gov-time">最新记录 · {{latestLog.createTime}}</text><text class="gov-copy gov-progress__log">{{logNote(latestLog)}}</text></template><text v-if="detail.viewerRole==='support'" class="gov-time">店家补充材料后，换工主理人可接单跟进并核实情况，初审由城市负责人或总部处理。任一方申诉后，由总部复核。</text></view><text v-if="isParty" class="gov-time med-footnote">下次可在原报名或订单中点击「查看调解进度」。</text></view>
+    <view class="gov-progress"><view class="gov-row med-progress-row"><text class="gov-heading">当前进度</text><text class="gov-progress__state">{{detailState}}</text></view><text class="gov-copy">{{progressHint}}</text><template v-if="latestLog"><text class="gov-time">最新记录 · {{latestLog.createTime}}</text><text class="gov-copy gov-progress__log">{{logNote(latestLog)}}</text></template><text v-if="detail.viewerRole==='support'" class="gov-time">店家补充材料后，城市鼠可接单跟进并核实情况，初审由大区经理或总部处理。任一方申诉后，由总部复核。</text></view><text v-if="isParty" class="gov-time med-footnote">下次可在原报名或订单中点击「查看调解进度」。</text></view>
     <view class="gov-section"><text class="gov-heading">事件与诉求</text><text class="gov-copy">{{detail.narrative}}</text><view class="gov-separator"/><view class="med-claim"><k-icon name="flag" :size="14" color="red" /><text class="gov-copy">{{detail.claims}}</text></view><text class="gov-time">发生于 {{detail.incidentAt}}</text><text v-if="isCity||detail.viewerRole==='hq'" class="gov-time">联系 {{detail.phone}}</text><EvidenceView :files="detail.evidence||[]"/></view>
     <view v-if="detail.viewerRole==='support'&&detail.supportMine&&(detail.merchantResponses||[]).length" class="gov-section">
-      <text class="gov-heading">店家补充材料</text><text class="gov-muted">以下是店家提交给接单主理人的说明与证据，请核实后记录协助意见。</text>
+      <text class="gov-heading">店家补充材料</text><text class="gov-muted">以下是店家提交给接单城市鼠的说明与证据，请核实后记录协助意见。</text>
       <view v-for="(response,index) in detail.merchantResponses" :key="index" class="gov-item">
         <text class="gov-time">{{response.createTime}}</text><text v-if="response.note" class="gov-copy">{{response.note}}</text><EvidenceView :files="response.evidence||[]"/>
       </view>
     </view>
-    <view v-if="detail.jury" class="gov-section"><text class="gov-heading">大众评审</text><text class="gov-copy">{{detail.jury.status==='open'?'评议中，截止 '+detail.jury.deadline:'评审已结束，由城市负责人作最终裁决'}}</text><view v-if="juryParts(detail.jury.resultJson).length" class="med-jurybar"><view v-for="x in juryParts(detail.jury.resultJson)" :key="x.value" class="med-jurybar__seg" :class="'med-jurybar__seg--'+x.value" :style="{flexGrow:x.n}"/></view><view v-if="detail.jury.resultJson" class="med-jurysum"><text v-for="(s,i) in jurySummary(detail.jury.resultJson).split(' · ')" :key="i" class="med-jurysum__item">{{s}}</text></view>
+    <view v-if="detail.jury" id="field-jury" class="gov-section"><text class="gov-heading">大众评审</text><text class="gov-copy">{{detail.jury.status==='open'?'评议中，截止 '+detail.jury.deadline:'评审已结束，由大区经理作最终裁决'}}</text><view v-if="juryParts(detail.jury.resultJson).length" class="med-jurybar"><view v-for="x in juryParts(detail.jury.resultJson)" :key="x.value" class="med-jurybar__seg" :class="'med-jurybar__seg--'+x.value" :style="{flexGrow:x.n}"/></view><view v-if="detail.jury.resultJson" class="med-jurysum"><text v-for="(s,i) in jurySummary(detail.jury.resultJson).split(' · ')" :key="i" class="med-jurysum__item">{{s}}</text></view>
       <template v-if="isCity&&detail.jury.status==='closed'">
         <text class="form-label">评审理由</text>
         <view v-for="opinion in adoptionVotes" :key="opinion.voteId" class="gov-item">
@@ -79,7 +80,7 @@
       <text class="gov-heading">店家材料与跟进</text>
       <text class="gov-copy">{{detail.merchantMaterialsReady?'店家已补充材料':'等待店家补充材料'}}</text>
       <text v-if="detail.merchantMaterialsAt" class="gov-time">材料提交时间 {{detail.merchantMaterialsAt}}</text>
-      <text v-if="detail.supportClaimed" class="gov-copy">{{detail.supportMine?'你已接单跟进':'换工主理人已接单跟进'}}</text>
+      <text v-if="detail.supportClaimed" class="gov-copy">{{detail.supportMine?'你已接单跟进':'城市鼠已接单跟进'}}</text>
       <text v-if="detail.supportAcceptedAt" class="gov-time">接单时间 {{detail.supportAcceptedAt}}</text>
       <template v-if="detail.viewerRole==='support'&&!detail.supportClaimed&&detail.status!=='closed'">
         <button v-if="detail.canSupportAccept" class="primary" :disabled="busy" @click="acceptSupport">{{busy?'正在接单…':'接单跟进'}}</button>
@@ -87,10 +88,10 @@
       </template>
     </view>
     <view v-if="detail.canMerchantRespond&&detail.status!=='closed'" class="gov-section">
-      <text class="gov-heading">补充店家材料</text><text class="gov-muted">填写至少10字说明，或上传至少1项证据。材料将提供给接单的换工主理人及有权限的调解处理人员。提交后会通知授权门店的换工主理人跟进。</text>
+      <text class="gov-heading">补充店家材料</text><text class="gov-muted">填写至少10字说明，或上传至少1项证据。{{ merchantSharingHint }}</text>
       <text class="form-label">补充说明</text><textarea v-model="merchantNote" maxlength="5000" placeholder="说明事件经过、已沟通情况或希望核实的问题"/>
       <text class="form-label">证据材料（选填）</text><EvidenceUpload :key="'merchant-'+uploadKey" v-model="merchantFiles" @busy="uploading=$event"/>
-      <button class="primary" :disabled="busy||uploading" @click="submitMerchantResponse">{{busy?'正在提交…':detail.merchantMaterialsReady?'补充并通知处理人':'提交材料并通知主理人'}}</button>
+      <button class="primary" :disabled="busy||uploading" @click="submitMerchantResponse">{{busy?'正在提交…':detail.merchantMaterialsReady?'补充提交材料':'提交材料'}}</button>
     </view>
     <view v-if="isCity&&detail.status==='pending'" class="gov-actions"><button class="primary" :disabled="busy" @click="act('accept',{})">接单并核实</button></view>
     <template v-if="isHandler">
@@ -103,7 +104,7 @@
     </template>
     <view v-if="detail.status!=='closed'&&detail.canContribute!==false&&detail.viewerRole!=='support'&&!detail.canMerchantRespond" class="gov-section"><text class="gov-heading">补充材料</text><EvidenceUpload :key="'evidence-'+uploadKey" v-model="files" @busy="uploading=$event"/><button :disabled="busy||uploading||!files.length" @click="act('evidence',{fileIds:files.map(f=>f.fileId)})">提交补充证据</button><template v-if="['accepted','verifying','ready','appealed'].includes(detail.status)"><text class="form-label">补充陈述</text><textarea v-model="statement" maxlength="5000" placeholder="至少10字，处理人员可见"/><button :disabled="busy||statement.length<10" @click="act('statement',{note:statement})">提交陈述</button></template></view>
     <view v-if="detail.canAssist&&detail.status!=='closed'" class="gov-section">
-      <text class="gov-heading">参与调解</text><text class="gov-copy">记录你已核实的事实、沟通情况或协助建议。</text><text class="gov-muted">意见及原始附件仅你与有权限的处理人员可见；双方可看到你已提交协助材料。初审由城市负责人或总部处理。任一方申诉后，由总部复核。</text>
+      <text class="gov-heading">参与调解</text><text class="gov-copy">记录你已核实的事实、沟通情况或协助建议。</text><text class="gov-muted">意见及原始附件仅你与有权限的处理人员可见；双方可看到你已提交协助材料。初审由大区经理或总部处理。任一方申诉后，由总部复核。</text>
       <text class="form-label">协助意见 <text class="form-req">*</text> <text class="gov-muted">10～5000 字</text></text><textarea v-model="assistNote" maxlength="5000" placeholder="写明核实情况、沟通对象和协助建议"/><view class="form-meta"><text>请区分已核实事实与个人建议</text><text>{{mediationTextCount(assistNote)}} / 5000 字</text></view>
       <text class="form-label">协助材料（选填）</text><EvidenceUpload :key="'assist-'+uploadKey" v-model="assistFiles" @busy="uploading=$event"/><button class="primary" :disabled="busy" @click="submitAssistance">{{busy?'提交中…':'提交协助意见'}}</button>
     </view>
@@ -118,18 +119,19 @@ import {onLoad,onShow,onHide,onUnload} from '@dcloudio/uni-app'
 import {getMessageScopeKey,ensureSession,experience,currentStaffStore} from '@/common/experience.js'
 import {governanceGet as get,governancePost as post,mediationStates as states,juryChoices} from '@/common/governance.js'
 import {mediationRules,mediationTextCount,combinedClaims,mediationAmountRange,mediationFormErrors,SWITCH_GREEN} from './mediation-form.js'
+import LowReviewList from './components/low-review-list.vue'
 import EvidenceUpload from './components/evidence-upload.vue'
 import EvidenceView from './components/evidence-view.vue'
-const context=ref({}),caseId=ref(0),creating=ref(false),mode=ref('user'),state=ref(''),list=ref([]),total=ref(0),page=ref(1),detail=ref(null),orders=ref([]),orderTotal=ref(0),orderPage=ref(1),orderRole=ref('user'),selectedOrder=ref(null),files=ref([]),juryFiles=ref([]),error=ref(''),feedback=ref(''),busy=ref(false),uploading=ref(false),loading=ref(false),appeal=ref(''),statement=ref(''),execution=ref(''),path=ref('direct')
+const context=ref({}),caseId=ref(0),creating=ref(false),mode=ref('user'),state=ref(''),list=ref([]),total=ref(0),page=ref(1),detail=ref(null),orders=ref([]),orderTotal=ref(0),orderPage=ref(1),orderRole=ref('user'),selectedOrder=ref(null),files=ref([]),juryFiles=ref([]),error=ref(''),feedback=ref(''),busy=ref(false),uploading=ref(false),loading=ref(true),appeal=ref(''),statement=ref(''),execution=ref(''),path=ref('direct')
 const overdueFilter=ref(null)
 function overdueScopeError(){
   if (!overdueFilter.value) return ''
   const {cityId,dutyRole}=overdueFilter.value
   if (mode.value!=='city' || !Number.isSafeInteger(cityId) || cityId<=0 || (dutyRole && !['keeper','manager'].includes(dutyRole)))
-    return '这条提醒缺少有效的城市或代岗信息，请返回城市工作台查看本城纠纷调解。'
+    return '这条提醒缺少有效的城市或代岗信息，请返回大区工作台查看辖区纠纷调解。'
   const grant=currentStaffStore.value
   if (experience.mode!=='staff' || grant?.roleCode!=='city_lead' || (grant.cityId!=null && Number(grant.cityId)!==cityId))
-    return '请切换到这条提醒对应城市的城市主理人身份，再打开提醒。'
+    return '请切换到大区经理身份并选择提醒对应的城市，再打开提醒。'
   return ''
 }
 const beijingDate=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10)
@@ -156,7 +158,7 @@ const adoptionLabel=value=>adoptionOptions.find(option=>option.value===value)?.l
 const selectedAdoptionIds=()=>adoptionVotes.value.filter(v=>adoptionValues.value[v.voteId]==='1').map(v=>v.voteId)
 function setAdoptionValues(){adoptionValues.value=Object.fromEntries(adoptionVotes.value.map(v=>[v.voteId,['0','1'].includes(v.cityAdopted)?v.cityAdopted:'']));adoptionNote.value=''}
 function submitDecision(){
-  if(detail.value?.jury&&!adoptionReady.value){error.value='请逐条核定有效评审意见的采纳情况';return}
+  if(detail.value?.jury&&!adoptionReady.value){error.value='请逐条核定有效评审意见的采纳情况';showProblem('请先核定评审意见','请在上方「大众评审」里逐条选择「已采纳」或「未采纳」，再发布裁决。','jury');return}
   const body={...decision.value,executeDeadline:decisionDate.value+' '+decisionTime.value+':00'}
   if(detail.value?.jury)body.adoptedVoteIds=selectedAdoptionIds()
   return act('decision',body)
@@ -167,8 +169,11 @@ const isCity=computed(()=>detail.value?.viewerRole==='city'),isHandler=computed(
 let requestKey='med_'+Date.now()+'_'+Math.random().toString(36).slice(2),targetOrder=null,assistAttempt=null,merchantAttempt=null
 const go=url=>uni.navigateTo({url})
 const latestLog=computed(()=>{const logs=detail.value?.log;return Array.isArray(logs)&&logs.length?logs[logs.length-1]:null})
+const merchantSharingHint=computed(()=>detail.value?.orderType==='application'
+  ? '有权限的调解处理人员可查看。该店有可跟进的城市鼠时，系统会通知对方，接单后可查看你提交的材料。'
+  : '有权限的调解处理人员可查看你提交的材料。')
 const detailState=computed(()=>detail.value?.status==='pending'&&detail.value?.supportClaimed?'已接单跟进':states[detail.value?.status]||'处理中')
-const progressHint=computed(()=>({pending:detail.value?.supportClaimed?(detail.value?.supportMine?'你已接单跟进，请核实材料并提交协助意见。':'换工主理人已接单跟进。')+'城市负责人待接单，总部也可接手初审，核实后独立裁决。':detail.value?.merchantMaterialsReady?'店家已补充材料，等待城市负责人或总部接单核实。':'申请已提交，请店家补充材料。城市负责人可在员工端接单，总部也可在后台接手初审。',accepted:detail.value?.hqHandling?'总部已接手初审，正在核实双方材料。':'城市负责人已接单，正在了解情况。',verifying:'正在核实双方陈述和证据。',ready:'核实记录已完成，等待发布处理方案。',jury:'正在征集大众评审意见，请等待后续处理。',confirmation:'请双方在本页确认裁决。双方都接受即结案，任一方提出申诉则转总部复核。',appealed:'已进入总部复核。总部在后台提交终局结果后结案，你可以在本页查看结论。',closed:'调解已结束，处理记录与结果保留在本页。'}[detail.value?.status]||'处理有新进展时会更新在这里。'))
+const progressHint=computed(()=>({pending:detail.value?.supportClaimed?(detail.value?.supportMine?'你已接单跟进，请核实材料并提交协助意见。':'城市鼠已接单跟进。')+'大区经理待接单，总部也可接手初审，核实后独立裁决。':detail.value?.merchantMaterialsReady?'店家已补充材料，等待大区经理或总部接单核实。':'申请已提交，请店家补充材料。大区经理可在员工端接单，总部也可在后台接手初审。',accepted:detail.value?.hqHandling?'总部已接手初审，正在核实双方材料。':'大区经理已接单，正在了解情况。',verifying:'正在核实双方陈述和证据。',ready:'核实记录已完成，等待发布处理方案。',jury:'正在征集大众评审意见，请等待后续处理。',confirmation:'请双方在本页确认裁决。双方都接受即结案，任一方提出申诉则转总部复核。',appealed:'已进入总部复核。总部在后台提交终局结果后结案，你可以在本页查看结论。',closed:'调解已结束，处理记录与结果保留在本页。'}[detail.value?.status]||'处理有新进展时会更新在这里。'))
 function backToCases(){
   const stack=typeof getCurrentPages==='function'?getCurrentPages():[]
   const previous=stack[stack.length-2]
@@ -185,7 +190,7 @@ let pageActive=true,viewEpoch=0,loadRequest=0,listRequest=0,orderRequest=0
 const viewKey=()=>JSON.stringify([getMessageScopeKey(),caseId.value,mode.value,creating.value])
 const viewScope=()=>({epoch:viewEpoch,key:viewKey()})
 const currentScope=scope=>pageActive&&scope.epoch===viewEpoch&&scope.key===viewKey()
-function invalidateRequests(){viewEpoch++;loadRequest++;listRequest++;orderRequest++;loading.value=false;busy.value=false}
+function invalidateRequests(){viewEpoch++;loadRequest++;listRequest++;orderRequest++;loading.value=!pageActive;busy.value=false}
 function clearIdentityView(){
   invalidateRequests();context.value={};detail.value=null;list.value=[];total.value=0;orders.value=[];selectedOrder.value=null
   files.value=[];juryFiles.value=[];assistFiles.value=[];merchantFiles.value=[];merchantNote.value='';assistNote.value='';statement.value='';appeal.value='';execution.value=''
@@ -201,7 +206,7 @@ async function loadList(){
   try{
     const scopeError=overdueScopeError()
     if(scopeError){error.value=scopeError;return}
-    if(mode.value==='support'&&context.value.canSupport===false){error.value='当前账号没有可跟进的换工主理人门店授权。本人参与的申请请切换「我的调解」，门店授权问题请联系平台核对。';return}
+    if(mode.value==='support'&&context.value.canSupport===false){error.value='当前账号没有可跟进的城市鼠门店授权。本人参与的申请请切换「我的调解」，门店授权问题请联系平台核对。';return}
     if(mode.value==='city'&&context.value.canCity===false){error.value=overdueFilter.value?'当前账号没有这条提醒所需的城市调解权限。':'当前账号没有本城调解处理权限。本人参与的申请请切换「我的调解」。';return}
     const r=(await get('cases',{mode:mode.value,status:state.value,pageNum:page.value,...overdueFilter.value})).data
     if(!currentScope(scope)||request!==listRequest)return
@@ -316,7 +321,7 @@ onLoad(q=>{
     overdueFilter.value={overdue:1,cityId:Number(q.cityId),...(q.dutyRole?{dutyRole:q.dutyRole}:{})}
     return
   }
-  caseId.value=Number(q.id)||0;mode.value=['city','support'].includes(q.mode)?q.mode:'user';if(q.submitted==='1'&&caseId.value)feedback.value='提交成功，可在原报名或订单中持续查看处理结果。';if(q.orderType&&q.orderId){orderRole.value=q.orderRole==='merchant'?'merchant':'user';creating.value=true;targetOrder={type:q.orderType,id:q.orderId};loadOrders()}
+  caseId.value=Number(q.id)||0;mode.value=['city','support','merchant'].includes(q.mode)?q.mode:'user';if(q.submitted==='1'&&caseId.value)feedback.value='提交成功，可在原报名或订单中持续查看处理结果。';if(q.orderType&&q.orderId){orderRole.value=q.orderRole==='merchant'?'merchant':'user';creating.value=true;targetOrder={type:q.orderType,id:q.orderId};loadOrders()}
 })
 watch(getMessageScopeKey,()=>{clearIdentityView();if(pageActive)load()},{flush:'sync'})
 onHide(()=>{pageActive=false;invalidateRequests()})
@@ -416,7 +421,7 @@ onShow(()=>{pageActive=true;load()})
    4) 「下次可从…查看」收进头卡底部（发丝线隔开），不再悬在两张卡之间、也不会被客服钮压住；
    5) 评审票数改成 2×2 图例，每项前一个 8 的圆点（颜色和比例条一致）；诉求前一个 14 号小旗；
    6) 申请表单是填写页：选择框 / 输入框 48 高，底部「提交调解」实心棕、圆角 12、48 高；
-   7) 城市负责人填写区：文本框 96 高，标签上距 16；320 宽「请确认处理结果」两颗按钮上下排；
+   7) 大区经理填写区：文本框 96 高，标签上距 16；320 宽「请确认处理结果」两颗按钮上下排；
    8) 只有「我的调解」一项时，小标题离下面筛选行 12（原来悬在中间）；空状态说明最宽 180，两行差不多长。 */
 .gov-select{gap:6px}
 .gov-select__text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

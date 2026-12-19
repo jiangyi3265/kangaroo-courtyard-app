@@ -46,8 +46,8 @@ test('列表接口认筛选面板的参数名', () => {
 })
 
 test('排班 / 房型 / 性别只有一份取值口径', () => {
-  assert.deepEqual(REST, [['1-1', '做一休一'], ['4-3', '做四休三'], ['2-1', '做二休一'], ['5-2', '做五休二'], ['3-2', '做三休二'], ['3-1', '做三休一'], ['6-1', '做六休一']])
-  assert.deepEqual(ROOM, [['single', '单人间'], ['double', '双人间'], ['triple', '三人间'], ['multi', '多人间']])
+  assert.deepEqual(REST, [['1-2', '做一休二'], ['1-1', '做一休一'], ['2-1', '做二休一'], ['3-1', '做三休一'], ['4-1', '做四休一'], ['5-2', '做五休二'], ['6-1', '做六休一'], ['4-3', '做四休三'], ['3-2', '做三休二']])
+  assert.deepEqual(ROOM, [['single', '单人间'], ['double', '双人间'], ['triple', '三人间'], ['quad', '四人间'], ['multi', '多人间']])
   assert.deepEqual(GENDER, [['F', '女'], ['M', '男']])
   // 后台表单的下拉和后端同一套
   const opts = (name) => {
@@ -108,8 +108,10 @@ test('mapper：三列查得出、能写，筛选条件走参数绑定', () => {
     assert.equal(mapper.split(`<if test="${p} != null">${c} = #{${p}},</if>`).length - 1, 2, p + ' 局部更新 + 后台整表单更新')
   }
   assert.match(mapper, /and j\.gender_pref in \('', #\{params\.gender\}\)/)
-  assert.match(mapper, /and j\.rest_mode in\s*<foreach item="rm" collection="params\.restModes"/)
-  assert.match(mapper, /and j\.room_type in\s*<foreach item="rt" collection="params\.roomTypes"/)
+  assert.match(mapper, /and \(j\.rest_mode in\s*<foreach item="rm" collection="params\.restModes"/)
+  assert.match(mapper, /and \(j\.room_type in\s*<foreach item="rt" collection="params\.roomTypes"/)
+  assert.match(mapper, /j\.board_desc regexp #\{params\.legacyQuad\}\s+and j\.board_desc not regexp #\{params\.ambiguousRoom\}/)
+  assert.match(mapper, /j\.shift_desc regexp #\{params\.legacyRest\}/)
   // 代招用实际招聘门店的认证状态，自招才读发布门店。
   assert.match(mapper, /<if test="params\.assured == true"> and j\.job_type &lt;&gt; 'online' and j\.insurance_flag = '0' and \(case when j\.recruit_store_id is null then s\.safe_cert else rs\.safe_cert end\) = '0'<\/if>/)
   assert.match(mapper, /<foreach item="kt" collection="params\.keywordTerms">/)

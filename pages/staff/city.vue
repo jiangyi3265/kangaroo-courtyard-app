@@ -1,12 +1,12 @@
 <template>
-  <view class="k-page city-page">
+  <view class="k-page staff-surface city-page">
     <template v-if="s === 1">
       <k-topbar title="本城情况" back />
       <view class="k-body k-pad-tab">
         <view class="city-switch"><view v-for="v in VIEWS" :key="v.key" :class="{ active: view === v.key }" hover-class="k-press" @click="setView(v.key)"><text>{{ v.label }}</text></view></view>
 
         <template v-if="view === 'requests'">
-          <view class="req-head"><view class="req-head__copy"><text class="req-head__title">{{ list.city.value ? list.city.value + ' · ' : '' }}商家需求</text><text class="req-head__sub">{{ cityLeadFull ? '这里是总览；要处理请从「顶上日常」进入' : '只能查看；处理由换工主理人、商家服务人和平台负责' }}</text></view></view>
+          <view class="req-head"><view class="req-head__copy"><text class="req-head__title">{{ list.city.value ? list.city.value + ' · ' : '' }}商家需求</text><text class="req-head__sub">{{ cityLeadFull ? '需要处理时，请从「大区业务」进入「协助门店办理」' : '只能查看；处理由城市鼠、商家服务人和平台负责' }}</text></view></view>
           <scroll-view scroll-x class="req-tabs" :show-scrollbar="false"><view class="req-tabs__row"><view v-for="t in CITY_TABS" :key="t.label" class="req-tab" :class="{ active: status === t.status }" hover-class="k-press" @click="setStatus(t.status)"><text>{{ t.label }}</text></view></view></scroll-view>
           <view v-if="list.error.value" class="req-state"><text>{{ list.error.value }}</text><k-button label="重新加载" size="md" type="outline" @click="list.reload" /></view>
           <template v-else>
@@ -17,7 +17,7 @@
         </template>
 
         <template v-else>
-          <view class="req-head"><view class="req-head__copy"><text class="req-head__title">{{ overview.city || '当地' }} · 各店换工概况</text><text class="req-head__sub">{{ overview.date || '' }} · 本城全部合作门店</text></view><view class="req-head__act" hover-class="k-press-s" @click="loadOverview"><text>{{ overviewLoading ? '更新中…' : '刷新' }}</text></view></view>
+          <view class="req-head"><view class="req-head__copy"><text class="req-head__title">{{ overview.city || '当地' }} · 各店换工概况</text><text class="req-head__sub">{{ overview.date || '' }} · {{ overview.scope || '本城合作门店' }}</text></view><view class="req-head__act" hover-class="k-press-s" @click="loadOverview"><text>{{ overviewLoading ? '更新中…' : '刷新' }}</text></view></view>
           <view v-if="overviewError" class="req-state"><text>{{ overviewError }}</text><k-button label="重新加载" size="md" type="outline" @click="loadOverview" /></view>
           <template v-else-if="overviewLoaded">
             <view class="req-tiles"><view v-for="t in SHOP_TABS" :key="t.key" class="req-tile" :class="{ on: shopTab === t.key }" hover-class="k-press-s" @click="shopTab = t.key"><text class="req-tile__num">{{ overview[t.key] || 0 }}</text><text class="req-tile__label">{{ t.label }}</text></view></view>
@@ -48,7 +48,7 @@
 </template>
 
 <script setup>
-// 城市负责人（city_lead）：这一页只读（全部权限后要处理走「顶上日常」）。本城商家需求（手机号服务端已脱敏，不给拨打）+ 各店换工概况（和「当地换工招募概况」同一份数据，不给进报名详情）。
+// 城市负责人（city_lead）：这一页只读（全部权限后要处理走「门店业务」）。本城商家需求（手机号服务端已脱敏，不给拨打）+ 各店换工概况（和「当地换工招募概况」同一份数据，不给进报名详情）。
 // 管人、审批合营院子是下一轮的事，这里没有任何写操作。
 import { ref, computed, watch } from 'vue'
 import { onShow, onUnload, onReachBottom, onPullDownRefresh } from '@dcloudio/uni-app'
@@ -155,6 +155,7 @@ async function loadOverview() {
 </script>
 
 <style scoped lang="scss">
+$req-view: list;
 @import './request-pages.scss';
 /* 2026-11-17 改版「小而精」：浅灰底 + 白卡（12 圆角、去阴影），切换条和人数标签按统一规范；内容不变。共用写法在 ./work-lite.scss；.req-* 在 ./request-pages.scss */
 @import './work-lite.scss';

@@ -1,3 +1,4 @@
+import { pendingStaffScope } from '../common/staff-scope.js'
 // 2026-11-03 主人：简化（D-staff-misc 组：主理人与服务人的几处小改）的回归（node --test，不构建、不发请求）。守住这几件事：
 //   · M11 评价回复草稿：页面内文本框（500 字、带计数），没有「AI 优化」按钮，也不再弹系统输入框；
 //   · K6 面试详情：没有「会议信息与操作」菜单，电话联系 / 标记结束 / 双向确认 / 改期各一个按钮；评分是页面内点星 + 评语框 + 保存；
@@ -32,7 +33,7 @@ function runSetup(rel, stubs) {
   const body = ast.program.body.filter(n => n.type !== 'ImportDeclaration').map(n => source.slice(n.start, n.end)).join('\n')
   const sandbox = { console, setTimeout, clearTimeout, setInterval, clearInterval, Date, JSON, Math, Number, String, Promise }
   for (const n of ast.program.body.filter(n => n.type === 'ImportDeclaration')) for (const s of n.specifiers) sandbox[s.local.name] = () => new Promise(() => {})
-  Object.assign(sandbox, { ref: vue.ref, computed: vue.computed, watch: vue.watch, reactive: vue.reactive, onShow() {}, onHide() {}, onUnload() {}, onUnmounted() {}, onLoad() {}, onReachBottom() {}, onPullDownRefresh() {}, onMounted() {}, onBeforeUnmount() {}, getCurrentPages: () => [{}] }, stubs)
+  Object.assign(sandbox, { pendingStaffScope, ref: vue.ref, computed: vue.computed, watch: vue.watch, reactive: vue.reactive, onShow() {}, onHide() {}, onUnload() {}, onUnmounted() {}, onLoad() {}, onReachBottom() {}, onPullDownRefresh() {}, onMounted() {}, onBeforeUnmount() {}, getCurrentPages: () => [{}] }, stubs)
   vm.createContext(sandbox)
   const scope = vue.effectScope()
   scope.run(() => vm.runInContext(body, sandbox, { filename: rel + ':script-setup' }))
@@ -106,6 +107,27 @@ function interviews({ detail } = {}) {
   })
   return { ...h, s, log }
 }
+
+test('多人面试改号不复用旧密码或短链接，同号改备注保留原邀请', async (t) => {
+  const h = interviews()
+  t.after(h.stop)
+  const saves = []
+  Object.assign(h.sandbox, await load('common/meeting.js'), {
+    apiStaffInterviewMeeting: async (id, meetingInfo) => {
+      saves.push(meetingInfo)
+      return { data: { interviewId: id, canEditMeeting: true, sharedMeeting: true, meetingInfo } }
+    }
+  })
+  h.run("d.value = { interviewId: 8, sharedMeeting: true, canEditMeeting: true, meetingInfo: formatTencentMeeting('900000001','223344','','https://meeting.tencent.com/dm/old') }")
+  await h.run("editMeeting(); mCode.value='900-000-001'; mNote.value='准时'; saveMeeting()")
+  assert.equal(saves[0], '腾讯会议号：900 000 001\n腾讯会议链接：https://meeting.tencent.com/dm/old\n密码：223344\n准时')
+  await h.run("editMeeting(); mCode.value='900000002'; saveMeeting()")
+  assert.equal(saves[1], '腾讯会议号：900 000 002\n准时')
+  await h.run("editMeeting(); mCode.value='腾讯会议号：900000003 密码：1234 https://meeting.tencent.com/dm/new'; fillCode(); mPwd.value='2222'; saveMeeting()")
+  assert.equal(saves[2], '腾讯会议号：900 000 003\n腾讯会议链接：https://meeting.tencent.com/dm/new\n密码：2222\n准时')
+  await h.run("editMeeting(); mCode.value='腾讯会议号：900000004'; fillCode(); saveMeeting()")
+  assert.equal(saves[3], '腾讯会议号：900 000 004\n准时')
+})
 
 test('K6 模板：没有「会议信息与操作」菜单，四个操作各一个按钮；评分是页面内点星 + 评语输入框 + 保存', () => {
   const text = code(src('pages/staff/interviews.vue'))
@@ -242,26 +264,31 @@ function business(who, hub = {}) {
   return { ...h, s, log }
 }
 
-test('K7 业务页：三个菜单都拆成格子，点了直接进，全程不弹菜单', async (t) => {
+test('K7 业务页：城市鼠常用入口、门店跟进、门店管理分组，点格子直接进入', async (t) => {
   const b = business('manager', { isManager: true })
   t.after(b.stop)
   assert.doesNotMatch(b.script, /label: '(人员管理|下周任务|二消管理)'/)
   assert.doesNotMatch(b.template, /人员管理|下周任务|二消管理|换工主理人中心/)
-  assert.deepEqual(b.json('frequent.value.map(e => e.label)'), ['纠纷调解', '岗位管理', '调度管理', '活动管理', '评价管理', '保险管理', '员工与权限', '人才库'])
+  assert.deepEqual(b.json('frequent.value.map(e => e.label)'), ['岗位管理', '活动管理', '评价管理', '保险管理', '人才库'])
+  assert.deepEqual(b.json('mouseGroups.value[0].entries.map(e => e.name)'), ['纠纷调解', '义工采访上传', '维护门店', '入驻跟进'])
+  assert.match(b.template, /v-for="entry in group.entries"[^>]*@click="go\(entry\.to\)"/)
+  assert.match(b.template, /<template v-if="isMouse">\s*<view v-for="group in mouseGroups"/)
   assert.deepEqual(b.json('daily.value.map(e => e.label)'), ['日报与月度任务', '招募周报', '查看任务', '发布任务', '日报管理', '数据看板'])
   assert.deepEqual(b.json('ownerEntries.map(e => e.label)'), ['看板', '钱包', '荣誉'])
-  await b.run("openItem(frequent.value.find(e => e.label === '员工与权限'))")
-  assert.equal(b.s.value, 3)
+  const keeper = business('keeper')
+  t.after(keeper.stop)
+  await keeper.run("openItem(frequent.value.find(e => e.label === '员工与权限'))")
+  assert.equal(keeper.s.value, 3)
   await b.run("openItem(frequent.value.find(e => e.label === '人才库'))")
   await b.run("openItem(daily.value.find(e => e.label === '查看任务'))")
   await b.run("openItem(daily.value.find(e => e.label === '发布任务'))")
   b.run('ownerEntries.forEach(e => openOwner(e))')
   assert.deepEqual(b.log.gone, ['/pages/staff/talents', '/pages/manage/tasks?storeId=102', '/pages/manage/tasks?s=2&storeId=102', '/pages/manage/dashboard?storeId=102', '/pages/manage/wallet', '/pages/manage/honor'])
-  await b.run("openItem(frequent.value.find(e => e.label === '纠纷调解'))")
+  await b.run("openItem(mouseGroups.value[0].entries.find(e => e.name === '纠纷调解'))")
   assert.equal(b.log.gone.at(-1), '/pages/governance/mediation?mode=support')
   assert.deepEqual(b.log.sheets, [])
   assert.match(b.template, /<view class="function-grid owner-grid"><view v-for="item in ownerEntries"/)
-  assert.match(b.template, /<template v-if="!isKeeper"><text class="group-title owner-title">换工主理人专区<\/text>/)
+  assert.match(b.template, /<template v-if="!isKeeper"><text class="group-title owner-title">城市鼠专区<\/text>/)
 })
 
 test('K7 业务页：不是本店换工主理人点专区三格只提示；小院主理人没有人才库、二消那格叫「二消订单」；没经营权限的只有查看任务', async (t) => {
@@ -269,7 +296,7 @@ test('K7 业务页：不是本店换工主理人点专区三格只提示；小�
   t.after(m.stop)
   m.run('openOwner(ownerEntries[0])')
   assert.deepEqual(m.log.gone, [])
-  assert.deepEqual(m.log.toasts, ['换工主理人专区仅对本店换工主理人开放'])
+  assert.deepEqual(m.log.toasts, ['城市鼠专区仅对本店城市鼠开放'])
 
   const k = business('keeper')
   t.after(k.stop)

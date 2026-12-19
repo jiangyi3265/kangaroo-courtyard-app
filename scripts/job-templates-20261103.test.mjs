@@ -121,7 +121,10 @@ test('模板清单：换工 7 个（主人点名的几类都有），兼职、�
 })
 
 test('每个模板都在服务端白名单和长度里：换工类型、排班、房型、门店类型、食宿、工时、年龄、性格、技能、文字长度', () => {
-  assert.ok(REST_CODES.length === 7 && ROOM_CODES.length === 4 && CATEGORY_CODES.length === 5 && KIND_CODES.length === 6, '白名单都读到了')
+  assert.deepEqual(REST_CODES, ['1-2', '1-1', '2-1', '3-1', '4-1', '5-2', '6-1', '4-3', '3-2'])
+  assert.deepEqual(ROOM_CODES, ['single', 'double', 'triple', 'quad', 'multi'])
+  assert.deepEqual(CATEGORY_CODES, ['homestay', 'hotel', 'food', 'bar', 'other'])
+  assert.deepEqual(KIND_CODES, ['daily', 'edit', 'live', 'photo', 'craft', 'other'])
   assert.ok(SEED_AGES.length && SEED_PERSONALITIES.length, 'V67 种子读到了')
   for (const [kind, list] of Object.entries(tpls.JOB_TEMPLATES)) {
     for (const { name, fill: f } of list) {
@@ -372,10 +375,20 @@ test('底部提交栏一直写还差什么；点了才标红、滚到第一项�
   assert.equal(h.run('tried.value'), true)
   assert.equal(h.log.scrolls.at(-1).selector, '#pf-title')
   assert.equal(h.log.toasts.at(-1), '请填写岗位标题')
+  h.run("setGen('title','标题'); showTodo()")
+  assert.equal(h.log.scrolls.at(-1).selector, '#pf-images')
+  h.run("form.value.images = ['/profile/upload/job.jpg']; showTodo()")
+  assert.equal(h.log.scrolls.at(-1).selector, '#pf-work')
+  h.run("setGen('work','工作说明'); form.value.genderCountsEnabled=true; form.value.startDate=''; showTodo()")
+  assert.equal(h.log.scrolls.at(-1).selector, '#pf-startDate')
+  h.run("form.value.startDate='2026-12-31'; showTodo()")
+  assert.equal(h.log.scrolls.at(-1).selector, '#pf-genderCounts')
+  h.run("form.value.genderMaleCount=1; form.value.genderFemaleCount=0")
+  assert.equal(h.run('todoText.value'), '必填的都填好了，可以提交')
   const p = await open(t, 'parttime')
   assert.equal(p.run('todoText.value'), '还差：岗位标题、岗位照片、工作内容、薪资金额（点这里去填）')
   p.run("form.value.salaryEnabled = true; form.value.jobType = 'volunteer'")
-  assert.match(p.run('todoText.value'), /补贴金额/, '换工的叫补贴')
+  assert.doesNotMatch(p.run('todoText.value'), /补贴|薪资|金额/, '换工不要求任何薪资字段')
   // 模板：两个操作条都换成这一行；能点的都有按压反馈
   const tpl = h.template
   assert.equal([...tpl.matchAll(/<view class="fc-bar__todo" :class="\{ 'fc-bar__todo--err': errCount, 'fc-bar__todo--ok': !todoKeys\.length \}" hover-class="k-press" @click="showTodo"><text>\{\{ todoText \}\}<\/text><\/view>/g)].length, 2)
@@ -388,8 +401,8 @@ test('底部提交栏一直写还差什么；点了才标红、滚到第一项�
   assert.match(tpl, /'帮我起草'/)
   const form = tpl.slice(tpl.indexOf('class="fc-form"'), tpl.indexOf('<k-tabbar v-if="!formOpen || submitted"'))
   assert.deepEqual([...form.matchAll(/<view\b[^>]*@click[^>]*>/g)].map(m => m[0]).filter(x => !x.includes('hover-class')), [])
-  // 必填一组：标题、照片、地点、工作内容、薪资在「时间和待遇」前面；住宿照片、宠物收进更多设置
-  const order = ['id="pf-title"', 'id="pf-images"', 'id="pf-address"', 'id="pf-work"', 'id="pf-salary"', '{{ stepTitles[1] }}', 'id="pf-startDate"', 'class="fc-more"', '>住宿照片或视频<', '>店里有宠物吗<']
+  // 必填一组：标题、照片、地点、工作内容、薪资在「时间和待遇」前面；住宿素材在折叠区外，宠物在更多设置里
+  const order = ['id="pf-title"', 'id="pf-images"', 'id="pf-address"', 'id="pf-work"', 'id="pf-salary"', '{{ stepTitles[1] }}', 'id="pf-startDate"', 'id="pf-genderCounts"', 'id="pf-meal"', '>住宿照片或视频<', 'class="fc-more"', '>店里有宠物吗<', 'id="pf-hope"', 'id="pf-bonus"', 'id="pf-commission"']
   const at = order.map(x => form.indexOf(x))
   assert.ok(at.every(i => i > 0), JSON.stringify(at))
   assert.deepEqual(at.slice().sort((a, b) => a - b), at)

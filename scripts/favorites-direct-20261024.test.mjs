@@ -19,6 +19,8 @@ function setup(rel, overrides = {}, accountId = 11) {
   }
   Object.assign(ctx, vue, events, {
     experience: vue.reactive({ account: { id: accountId } }),
+    recruitmentEnabled: vue.ref(true), communityEnabled: vue.ref(true), privateChatEnabled: vue.ref(true),
+    stayBookingEnabled: vue.ref(true), refreshFeatures: async () => {},
     useScreen: () => vue.ref(1), onShow() {}, onLoad() {}, onPullDownRefresh() {}, onUnmounted: f => cleanups.push(f),
     ensureSession: async () => {}, toast: m => toasts.push(m), errText: e => e.message, absUrl: s => s,
     apiStoreReviews: async () => ({ data: {} }), apiJobDetail: async () => ({ data: plain(JOB) }),
@@ -34,6 +36,91 @@ function follows(overrides, accountId) {
   h.run("mode.value='fav'; favRows.value=[{kind:'job',id:7,title:'岗位一'},{kind:'job',id:8,title:'岗位二'}]")
   return h
 }
+test('招聘关闭时岗位收藏和门店旧链接改看可用收藏，不请求岗位或关注门店', async t => {
+  for (const query of [{mode:'fav',fav:'job'},{storeId:'7'}]) {
+    const calls=[], routes=[]
+    let enter
+    const h=setup('pages/profile/follows.vue',{
+      onLoad:f=>{enter=f}, go:url=>routes.push(url),
+      recruitmentEnabled:vue.ref(false), communityEnabled:vue.ref(false), stayBookingEnabled:vue.ref(false),
+      apiJobFavorites:()=>calls.push('job'),apiMyFollows:()=>calls.push('store'),apiStoreJobs:()=>calls.push('jobs'),
+      apiFollowStore:()=>calls.push('follow'),apiToggleFavorite:()=>calls.push('cancel'),
+      apiServiceFavorites:async()=>{calls.push('service');return {data:[{serviceId:4,name:'早餐'}]}},
+      apiActivityFavorites:async()=>{calls.push('activity');return {data:[{activityId:3,title:'徒步'}]}},
+      R:{activity:'/activity'}
+    });t.after(h.stop)
+    await enter(query)
+    assert.equal(h.run('storeId.value'),0)
+    assert.equal(h.run('TABS.value.length'),0)
+    assert.deepEqual(plain(h.run('FAV_TABS.value.map(t=>t.key)')),['service','activity'])
+    assert.equal(h.run('favRows.value[0].title'),'早餐')
+    h.run("openFav({kind:'job',id:7});openStore({storeId:7});openJob({jobId:7});setMode('follow');setFavTab('job');setTab('store')")
+    await h.run("cancelFavJob({kind:'job',id:7})")
+    await h.run('loadStore()'); await h.run('loadList()')
+    h.run("setFavTab('activity')");await flush()
+    h.run('openFav(favRows.value[0])')
+    assert.deepEqual(calls,['service','activity'])
+    assert.deepEqual(routes,['/activity?id=3'])
+  }
+})
+test('岗位收藏读取中关闭招聘会改选房源；关房源和社区也不回落到岗位，重开可重新读取',async t=>{
+  let enter,respond
+  const calls=[]
+  const h=setup('pages/profile/follows.vue',{
+    onLoad:f=>{enter=f},
+    apiJobFavorites:()=>{calls.push('job');return new Promise(r=>{respond=r})},
+    apiStayFavorites:async()=>{calls.push('stay');return {data:[{stayId:1,name:'小院'}]}},
+    apiServiceFavorites:async()=>{calls.push('service');return {data:[{serviceId:4,name:'早餐'}]}},
+    apiPostFavorites:async()=>{calls.push('post');return {data:[]}}
+  });t.after(h.stop)
+  const first=enter({mode:'fav'});await flush()
+  h.ctx.recruitmentEnabled.value=false;await flush()
+  respond({data:[JOB]});await first
+  assert.equal(h.run('favRows.value[0].title'),'小院')
+  h.ctx.stayBookingEnabled.value=false;await flush()
+  h.run("setFavTab('post')");await flush()
+  h.ctx.communityEnabled.value=false;await flush()
+  assert.equal(h.run('favRows.value[0].title'),'早餐')
+  h.ctx.recruitmentEnabled.value=true;await flush()
+  assert.equal(h.run('favTab.value'),'service')
+  h.run("setFavTab('job')");respond({data:[JOB]});await flush()
+  assert.equal(h.run('favRows.value[0].id'),7)
+  assert.deepEqual(calls,['job','stay','service','post','service','job'])
+})
+test('在招岗位旧响应和取消关注弹窗不会跨过招聘关闭；仍可查看关注的用户', async t=>{
+  let enter,respond,confirm
+  const calls=[]
+  const h=setup('pages/profile/follows.vue',{
+    onLoad:f=>{enter=f}, confirm:()=>new Promise(r=>{confirm=r}),
+    apiStoreJobs:()=>new Promise(r=>{respond=r}), apiFollowStore:()=>calls.push('follow'),
+    apiFollowingUsers:async()=>{calls.push('user');return {data:[{userId:9}]}},apiFollow:()=>calls.push('user-write'),
+    apiStayFavorites:async()=>{calls.push('stay');return {data:[]}}
+  });t.after(h.stop)
+  const first=enter({storeId:'7'});await flush()
+  const pending=h.run("unfollow({storeId:7,storeName:'小院'})")
+  h.ctx.recruitmentEnabled.value=false;await flush()
+  respond({data:{store:{storeId:7},jobs:[JOB]}});confirm(true);await Promise.all([pending,first])
+  assert.equal(h.run('storeId.value'),0);assert.equal(h.run('jobs.value.length'),0)
+  assert.equal(h.run('tab.value'),'user');assert.equal(h.run('users.value[0].userId'),9)
+  const pendingUser=h.run("unfollowUser({userId:9,name:'关注用户'})")
+  h.ctx.privateChatEnabled.value=false;await flush();confirm(true);await pendingUser
+  assert.equal(h.run('mode.value'),'fav')
+  assert.deepEqual(calls,['user','stay'])
+})
+test('我的收入关闭招聘只隐藏找新任务，历史收入和交付页仍可使用',async t=>{
+  const routes=[]
+  let enter
+  const h=setup('pages/profile/income.vue',{
+    onLoad:f=>{enter=f},go:url=>routes.push(url),R:{jobDeliver:'/deliver'},
+    recruitmentEnabled:vue.ref(false),apiMyIncome:async()=>({data:{rows:[{appId:42}],totals:{confirmedCount:1}}})
+  });t.after(h.stop)
+  await enter({})
+  h.run('openTask(rows.value[0])')
+  assert.deepEqual(routes,['/deliver?appId=42'])
+  assert.equal(h.run('totals.value.confirmedCount'),1)
+  const template=fs.readFileSync(new URL('../pages/profile/income.vue',import.meta.url),'utf8')
+  assert.match(template,/v-if="recruitmentEnabled && status === 'all'"[^>]*label="看看线上任务"/)
+})
 test('游客切换收藏/关注不请求私人列表，登录返回后保留分类并读取', async t => {
   let enter, show; const calls=[]
   const h=setup('pages/profile/follows.vue',{

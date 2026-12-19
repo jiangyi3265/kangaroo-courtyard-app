@@ -2,12 +2,12 @@
   <view class="wf" :class="{ 'wf-free': free }">
     <view class="wf-head"><text>{{ free ? '让善意，去更远的地方' : '每一笔费用，都清清楚楚' }}</text><k-icon :name="free ? 'heart' : 'receipt-text'" :size="16" color="red" /></view>
     <template v-if="!free">
-      <view class="wf-line"><text>成本价</text><text>¥{{ money(value.costFen) }}</text></view>
-      <view class="wf-line"><text>发布加价 1%</text><text>+ ¥{{ money(value.markupFen) }}</text></view>
+      <view v-if="value.markupFen>0" class="wf-line"><text>原成本价</text><text>¥{{ money(value.costFen) }}</text></view>
+      <view v-if="value.markupFen>0" class="wf-line"><text>原发布加价</text><text>+ ¥{{ money(value.markupFen) }}</text></view>
       <view class="wf-total"><text>展示价 / 发布者支付</text><text>¥{{ money(value.amountFen) }}</text></view>
-      <view class="wf-line"><text>完成后手续费 5%</text><text>− ¥{{ money(value.feeFen) }}</text></view>
+      <view class="wf-line"><text>平台服务费</text><text>− ¥{{ money(value.feeFen) }}</text></view>
       <view class="wf-line wf-net"><text>{{ settled ? '服务者结算金额' : '服务者预计结算' }}</text><text>¥{{ money(value.netFen) }}</text></view>
-      <text class="wf-foot">手续费按展示价计算，金额四舍五入到分。</text>
+      <text class="wf-foot">按发布时的约定结算，服务费四舍五入到分。</text>
     </template>
     <template v-else><view class="wf-total"><text>免费互助</text><text>¥0.00</text></view><text class="wf-foot">不加价 · 不收手续费 · 不产生支付订单</text></template>
   </view>

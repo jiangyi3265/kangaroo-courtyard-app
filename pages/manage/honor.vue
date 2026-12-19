@@ -1,11 +1,12 @@
 <template>
-  <view class="k-page honor">
-    <k-topbar :title="titles[s - 1]" back custom-back @back="onBack" />
+  <view class="k-page staff-surface honor">
+    <k-topbar :title="isMouse && s === 1 ? '荣誉与奖励' : titles[s - 1]" back custom-back @back="onBack" />
 
     <view v-if="s === 1" class="k-body k-pad-tab wall-page">
       <view class="person"><image :src="avatar" mode="aspectFill" /><view class="k-flex1"><text class="person__name">{{ hw.nickname || '我' }}</text><text class="person__days">{{ daysText }}</text></view><k-chip tone="ochre" outline icon="star"><text>荣誉记录</text></k-chip></view>
       <!-- 之前荣誉墙没有去往经营成长 / 生日礼物 / 委屈奖申报的入口：从业务中心、钱包进来只能看荣誉墙，经营成长谁都打不开 -->
       <view class="links"><view v-for="l in links" :key="l.s" class="links__item" @click="s = l.s"><text>{{ l.label }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view>
+      <view v-if="isMouse" class="mouse-rewards"><view v-for="r in mouseRewards" :key="r.kind" class="mouse-reward"><view><text>{{ r.label }}</text><text>{{ rewardRules[r.kind] }}{{ r.latest?' · 已获得':'' }}</text></view><text>¥{{ Number(r.amountFen)/100 }}</text></view></view>
       <view class="k-between section-line"><text class="section-title">我的荣誉</text><text class="section-count">已获得 {{ hw.count || 0 }} 项</text></view>
       <view class="honor-list">
         <view v-for="h in awarded" :key="h.name + h.date" class="honor-card"><image :src="h.badge" mode="aspectFit" /><view class="k-flex1"><text class="honor-card__title">{{ h.name }}</text><text class="honor-card__line">获得日期　{{ h.date }}</text><text class="honor-card__line k-pre">评选依据　{{ h.basis }}</text></view><k-chip tone="green"><text>已获得</text></k-chip></view>
@@ -58,8 +59,9 @@
 // ---------------------------------------------------------------------------
 import { ref, computed, watch } from 'vue'
 import { useScreen, go, back, toast } from '@/common/screen.js'
+import { get } from '@/common/request.js'
 import { apiHonor, apiHonorGrowth, apiHonorBirthday, apiSetBirthday, apiClaimGift, apiAppealOptions, apiAppeal } from '@/common/api.js'
-import { ensureSession, hasStaffAccess, staffStores, staffStoreUrl, cityLead as cityLeadRole, cityLeadFull } from '@/common/experience.js'
+import { ensureSession, hasStaffAccess, currentStaffStore, staffStores, staffStoreUrl, cityLead as cityLeadRole, cityLeadFull } from '@/common/experience.js'
 // 只读的老城市负责人没有看板和周报入口；全部权限的有
 const cityLead = computed(() => cityLeadRole.value && !cityLeadFull.value)
 import { sheet, prompt, alert, confirm, pickPaged, errText, askMonthDay } from '@/common/ui.js'
@@ -84,7 +86,10 @@ const titles = ['荣誉墙', '经营成长', '生日礼物', '委屈奖申报']
 // 现在从荣誉墙点进去的屏返回荣誉墙，直接打开的屏返回上一页
 let landing = 1
 const onBack = () => { if (s.value !== landing) s.value = landing; else back() }
-const links = [{ s: 2, label: '经营成长' }, { s: 3, label: '生日礼物' }, { s: 4, label: '委屈奖申报' }]
+const isMouse=computed(()=>currentStaffStore.value?.roleCode==='manager')
+const mouseRewards=ref([])
+const rewardRules={first:'首位义工上岗',hundred:'累计上岗人数破百',month100:'单月换工人数破百',mvp:'本城当月上岗人数领先，同人数按月末服务分评定',mentor:'历史规则 · 带出的城市鼠达到原二级标准',calm:'连续三个月零客诉'}
+const links = computed(()=>isMouse.value ? [{s:3,label:'生日礼物'}] : [{ s: 2, label: '经营成长' }, { s: 3, label: '生日礼物' }, { s: 4, label: '委屈奖申报' }])
 watch(s, (v) => { if (ready) loadScreen(v) })
 function loadScreen(v) {
   if (v === 1) loadWall()
@@ -100,6 +105,7 @@ async function loadWall() {
   if (!hasStaffAccess.value) return toast('荣誉墙仅对门店员工开放')
   try {
     hw.value = (await apiHonor()).data || hw.value
+    if (isMouse.value) mouseRewards.value = (await get('/app/staff/host/honors')).data || []
   } catch (e) {
     toast(errText(e, '加载失败'))
   }
@@ -432,4 +438,5 @@ async function submitAppeal() {
 .honor .protection__line { transform: scaleX(.5); }
 /* 10) 生日权益卡和领取条件之间那条 1px 通栏线改成发丝线 */
 .honor .benefits__line { height: 1px; border-top: 0; background: var(--k-line); transform: scaleY(.5); }
+.mouse-rewards{margin:14px 0;border-radius:14px;background:#fff;padding:0 14px}.mouse-reward{padding:11px 0;border-bottom:1px solid var(--k-line);display:flex;justify-content:space-between}.mouse-reward text{display:block}.mouse-reward view text+text{color:var(--k-muted);font-size:12px;margin-top:4px}
 </style>

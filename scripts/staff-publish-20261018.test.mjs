@@ -18,6 +18,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as genderPlan from '../common/job-gender.js'
+import { openVolunteerDraft } from '../pages/staff/job-publish-draft.js'
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(path.join(APP, 'package.json'))
@@ -47,7 +48,7 @@ function runSetup(rel, stubs) {
 
 const R = { staffOnline: '/pages/staff/online-jobs', staffJobs: '/pages/staff/jobs' }
 
-function jobsHarness({ canEdit = true, describe } = {}) {
+function jobsHarness({ canEdit = true, describe, device } = {}) {
   const log = { created: [], described: [], toasts: [], gone: [], confirms: [], backs: 0, scrolls: [] }
   const ctl = { confirm: true }
   let onLoad = null
@@ -68,7 +69,8 @@ function jobsHarness({ canEdit = true, describe } = {}) {
     apiJobKinds: async () => ({ data: [{ value: 'daily', label: '日常换工', desc: '接待、打扫' }] }),
     apiStaffDescribeJob: async (storeId, payload) => { log.described.push(plain(payload)); return describe ? describe(payload) : { data: { title: '模板标题', work: '1. 模板工作。', hope: '• 模板要求。', variant: 0 } } },
     apiStaffCreateJob: async (storeId, payload) => { log.created.push(plain(payload)); return { msg: '已提交平台审核', data: { jobId: 321 } } },
-    uni: { pageScrollTo: (o) => log.scrolls.push(o) }
+    uni: { pageScrollTo: (o) => log.scrolls.push(o) },
+    ...(device || {})
   })
   return { ...h, s, log, ctl, load: async (q = {}) => { onLoad && onLoad(q); await flush(); await flush() } }
 }
@@ -174,9 +176,9 @@ test('发布入口：四个板块，线上任务去线上任务发布页；门�
   assert.match(h.template, /<view v-if="!formOpen && !submitted" class="pub-home k-pad-tab">/)
   // 板块列表后来改成按权限过滤的 publishKinds（没有线上任务发布权限的不出「发布线上任务」），KIND_LIST 还是四个
   assert.match(h.template, /<view v-for="kind in publishKinds" :key="kind\.key" class="pub-kind"/)
-  assert.match(h.run('STORE_NOTE'), /店长介绍、采访视频、该店亮点、交通参考、营业执照、店里日常属于门店资料，由袋鼠员工在电脑后台「门店资料」里统一填写/)
-  // R7（主人要求改版）：底部操作条只放按钮，流程字删了（确认框和提交成功页都说）；客服方块在提交按钮左边，员工看不到时提交按钮占满
-  assert.match(h.template, /<view class="fc-bar__btns"><fc-kefu \/><view class="fc-btn" hover-class="k-press-s" @click="submitJob">/)
+  assert.match(h.template, /v-if="currentStaffStore\?\.roleCode==='manager'" class="pub-note"[^\n]*\{\{ STORE_NOTE \}\}/)
+  assert.match(h.run('STORE_NOTE'), /城市鼠可协助绑定店家的小程序账号，填写门店资料并发布招募/)
+  assert.match(h.template, /<view class="fc-bar__btns">\s*<fc-kefu \/>\s*<view v-if="form.jobType === 'volunteer'"[^>]+@click="savePublishDraft"><text>保存草稿<\/text><\/view>\s*<view class="fc-btn" hover-class="k-press-s" @click="submitJob">/)
   assert.doesNotMatch(h.template, /提交 → 平台审核/)
   // 表单开着时底部是「提交审核」栏，不叠导航栏
   assert.match(h.template, /<k-tabbar v-if="!formOpen \|\| submitted" mode="staff" active="work" \/>/)
@@ -254,12 +256,12 @@ test('必填项没填：就地标红（点过提交才标），提示第一项�
   assert.equal(plain(h.run('err.value')).bonus, '请写清奖金怎么算，或关掉「奖金」')
   h.run("form.value.bonusEnabled = false")
   assert.equal(h.run('errCount.value'), 0)
-  // 换宿的补贴：打开了才要金额
+  // 换工不再提供补贴，即使带着旧草稿也不校验金额
   h.run("choosePublish('volunteer'); setGen('title', 't'); setGen('work', 'w'); tried.value = true")
   h.run("form.value.images = ['/profile/upload/2026/10/25/test.jpg']")
   assert.equal(h.run('errCount.value'), 0)
   h.run('toggleSalary()')
-  assert.match(plain(h.run('err.value')).salary, /请填写补贴金额.*或关掉「另有补贴」/)
+  assert.equal(plain(h.run('err.value')).salary, undefined)
   h.run('toggleSalary()')
   assert.equal(h.run('errCount.value'), 0)
   // 要求连同年龄、性格（2026-11-03 加的）、技能超过 300 字
@@ -331,7 +333,117 @@ test('点提交不弹确认框、直接交；连点只提交一次；提交失�
   assert.equal(h.run('submitted.value'), null)
 })
 
-test('填了东西再返回要确认（表单不存草稿）；返回到四个板块', async (t) => {
+async function volunteer(t, data, { user=7, store=102, role='manager', canEdit=true }={}) {
+  const events = {}
+  const h = jobsHarness({ canEdit, device:{
+    openVolunteerDraft, experience:{account:{id:user}}, hasStaffAccess:vue.ref(true),
+    currentStaffStore:vue.ref({ storeId:store, roleCode:role }), currentStaffStoreId:()=>store,
+    merchantStaff:vue.ref(role==='merchant'), onHide:f=>events.hide=f, onUnload:f=>events.unload=f,
+    uni:{ getStorageSync:key=>data.get(key), setStorageSync:(key,v)=>data.set(key,v), removeStorageSync:key=>data.delete(key) }
+  }})
+  t.after(()=>{events.unload();h.stop()})
+  h.s.value=2
+  await h.load({s:'2',kind:'volunteer'})
+  return {...h,events}
+}
+
+test('换工草稿允许不完整的表单，退出、后台和卸载保存，回到同一门店才能续填', async t=>{
+  const data = new Map(), h=await volunteer(t,data)
+  h.run('savePublishDraft()')
+  assert.equal(data.size,0)
+  h.run("setGen('title','河边客栈');form.value.restMode='5-2';form.value.images.push('/profile/a.jpg');savePublishDraft()")
+  assert.equal(data.size,1)
+  assert.equal(h.log.created.length,0)
+  h.run("setGen('work','前台接待')")
+  h.events.hide()
+  assert.equal(JSON.parse([...data.values()][0]).gen.work,'前台接待')
+  h.run("form.value.address='一号楼';form.value.headcount=4;form.value.lodgingImages.push('/profile/room.jpg')")
+  await h.run('backFromPublish()')
+  assert.equal(h.log.backs,1)
+  assert.equal(h.log.confirms.length,0)
+  for (const options of [{store:203},{user:8},{role:'merchant'},{canEdit:false}]) {
+    const other=await volunteer(t,data,options)
+    assert.equal(other.run('gen.value.title'),undefined)
+    assert.equal(other.run('hasLocalDraft.value'),false)
+  }
+  const reopened=await volunteer(t,data)
+  assert.equal(reopened.run('form.value.headcount'),4)
+  assert.equal(reopened.run('form.value.address'),'一号楼')
+  assert.equal(reopened.run('form.value.restMode'),'5-2')
+  assert.equal(reopened.run('form.value.images[0]'),'/profile/a.jpg')
+  assert.equal(reopened.run('form.value.lodgingImages[0]'),'/profile/room.jpg')
+  assert.equal(reopened.run('gen.value.work'),'前台接待')
+  reopened.run("setGen('hope','可住两周')")
+  reopened.events.unload()
+  assert.equal(JSON.parse([...data.values()][0]).gen.hope,'可住两周')
+})
+
+test('换工失焦前自动保存，清空需确认，卸载不会重建草稿', async t=>{
+  const data=new Map(), h=await volunteer(t,data,{role:'merchant'})
+  h.run("setGen('title','未提交的新岗位')")
+  await new Promise(resolve=>setTimeout(resolve,540))
+  assert.equal(data.size,1)
+  h.ctl.confirm=false
+  await h.run('clearPublishDraft()')
+  assert.equal(data.size,1)
+  h.ctl.confirm=true
+  await h.run('clearPublishDraft()')
+  assert.equal(h.run('gen.value.title'),undefined)
+  h.events.unload()
+  assert.equal(data.size,0)
+})
+
+test('换工保存失败不可提示成功或直接退出，重试保留原文',async t=>{
+  const data=new Map(),h=await volunteer(t,data)
+  const setter=h.sandbox.uni.setStorageSync
+  // 微信存储 API 即便没有抛异常，写完回读不一致仍然不能提示已保存。
+  h.sandbox.uni.setStorageSync=()=>{}
+  h.run("setGen('title','不要丢失');savePublishDraft()")
+  assert.equal(data.size,0)
+  assert.match(h.log.toasts.at(-1),/保存失败/)
+  assert.equal(h.run('hasLocalDraft.value'),false)
+  h.sandbox.uni.setStorageSync=()=>{throw Error('full')}
+  h.run("setGen('title','不要丢失');savePublishDraft()")
+  assert.match(h.log.toasts.at(-1),/保存失败/)
+  h.ctl.confirm=false
+  await h.run('backFromPublish()')
+  assert.equal(h.log.backs,0)
+  assert.equal(h.run('gen.value.title'),'不要丢失')
+  h.sandbox.uni.setStorageSync=setter
+  await h.run('backFromPublish()')
+  assert.equal(h.log.backs,1)
+  assert.equal(JSON.parse([...data.values()][0]).gen.title,'不要丢失')
+})
+
+test('换工提交失败仍可续填，成功才移除，旧页面不能覆盖或清掉新草稿',async t=>{
+  const data=new Map(), h=await volunteer(t,data)
+  h.run("setGen('title','换工');setGen('work','前台');form.value.images=['/profile/a.jpg'];assistedStore.value={payload:()=>({memberCode:'222'})}")
+  const create=h.sandbox.apiStaffCreateJob
+  h.sandbox.apiStaffCreateJob=async()=>{throw Error('网络异常')}
+  await h.run('submitJob()')
+  assert.equal(data.size,1)
+  assert.equal(h.run('submitted.value'),null)
+  const stale=await volunteer(t,data)
+  h.sandbox.apiStaffCreateJob=create
+  await h.run('submitJob()')
+  assert.equal(h.log.created.length,1)
+  assert.equal(data.size,0)
+  stale.events.unload()
+  assert.equal(data.size,0)
+  const a=await volunteer(t,data)
+  a.run("setGen('title','再次换工');setGen('work','前台');form.value.images=['/profile/a.jpg'];assistedStore.value={payload:()=>({memberCode:'222'})}")
+  let finish
+  a.sandbox.apiStaffCreateJob=()=>new Promise(resolve=>{finish=resolve})
+  const pending=a.run('submitJob()')
+  a.events.unload()
+  const b=await volunteer(t,data)
+  b.run("setGen('title','下一份');savePublishDraft()")
+  finish({data:{jobId:3}})
+  await pending
+  assert.equal(JSON.parse([...data.values()][0]).gen.title,'下一份')
+})
+
+test('兼职填了东西再返回要确认，返回到四个板块', async (t) => {
   const h = jobsHarness()
   t.after(h.stop)
   await h.load()
@@ -415,9 +527,11 @@ test('表单分组：基本信息 / 时间与地点 / 工作安排 / 食宿与�
   for (const label of ['岗位标题', '岗位照片', '工作内容', '每日工时', '食宿', '结算方式', '其他要求', '上班时段', '食宿说明', '试用期', '培训', '招募性别', '住宿条件', '住宿照片或视频', '餐补', '店里有宠物吗', '薪资']) {
     assert.match(tpl, new RegExp('<text class="fc-label__t">' + label + '<\\/text>'), label)
   }
-  for (const label of ['换工类型', '门店类型', '工作地点', '到岗日期', '最短期限', '招募人数', '休息排班', '年龄', '技能 \\/ 关键词', '另有补贴', '做满一个月有红包', '奖金', '提成', '为录用人员安排保险', '安心商家认证']) {
+  for (const label of ['换工类型', '门店类型', '工作地点', '到岗日期', '最短期限', '招募人数', '休息排班', '年龄', '技能 \\/ 关键词', '做满一个月有红包', '奖金', '提成', '为录用人员安排保险', '安心商家认证']) {
     assert.match(tpl, new RegExp('<text class="fc-row__k">' + label + '<\\/text>'), label)
   }
+  assert.match(tpl, /<text class="fc-label__t">额外福利（选填）<\/text>/)
+  assert.doesNotMatch(tpl,/另有补贴/)
   // 性别只给换宿、门店类型 / 试用期 / 培训只给全职、结算方式不给换宿
   assert.match(tpl, /<view v-if="form\.jobType === 'volunteer'" class="fc-field gender-plan">\s*<view class="fc-label"><text class="fc-label__t">招募性别<\/text>/)
   assert.match(tpl, /<view v-if="form\.jobType==='fulltime'" class="fc-row"[^>]*><view class="fc-row__copy"><text class="fc-row__k">门店类型<\/text>/)
@@ -440,7 +554,9 @@ test('表单分组：基本信息 / 时间与地点 / 工作安排 / 食宿与�
 
 test('工作台「发布招募」：四格直接进对应的表，只给有岗位编辑权限的人（小院主理人只有线上任务、活动两格，见 luna-staff-20261030.test.mjs）', () => {
   const idx = src('pages/staff/index.vue')
-  assert.match(idx, /<template v-if="canPublish && publishEntries\.length">/)
+  assert.match(idx, /<template v-if="!pendingScope && canPublish && publishEntries\.length">/)
+  assert.match(idx, /p\.kind !== 'online' \|\| \(!isMouse\.value && staffCan\('online', 'edit'\)\)/)
+  assert.match(idx, /@click="explainRecruitment\(p\)"/)
   assert.match(idx, /const canPublish = computed\(\(\) => staffCan\('jobs', 'edit'\)\)/)
   assert.match(idx, /const openPublish = \(kind\) => go\(kind === 'activity' \? ACTIVITY_CREATE_PAGE : kind === 'online' \? R\.staffOnline \+ '\?s=1' : R\.staffJobs \+ '\?s=2&kind=' \+ kind\)/)
   const entries = idx.slice(idx.indexOf('const PUBLISH_ENTRIES = ['), idx.indexOf('const KEEPER_PUBLISH = ['))

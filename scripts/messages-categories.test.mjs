@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
+import { installMessageSelection } from './message-selection-fixture.mjs'
 import { createRequire } from 'node:module'
 import { messageWording } from '../common/display-wording.js'
 const require = createRequire(import.meta.url)
@@ -15,6 +16,7 @@ function harness({ mode = 'user', summary = {}, delay } = {}) {
   const experience = vue.reactive({ account: { id: 7 }, mode, messages: [], messagesMore: null })
   let request = 0, revision = 0
   const ctx = {
+    getCare: async path => { assert.equal(path, '/app/care/access'); return {data:{general:false, booking:false}} },
     ...vue, messageWording, setTimeout: () => 1, clearTimeout() {}, experience, session: { restored: true }, visibleMessages: vue.computed(() => experience.messages), unreadCount: vue.ref(0), groupChatEnabled:vue.ref(true), privateChatEnabled:vue.ref(true),
     onLoad() {}, onShow: fn => hooks.show = fn, onHide: fn => hooks.hide = fn, onReachBottom: fn => hooks.bottom = fn,
     ensureSession: async () => {}, getMessageScopeKey: () => [experience.account?.id,experience.mode,experience.staffStoreId,experience.account?.role,revision].join('|'), apiMessageSummary: async () => typeof summary === 'function' ? summary() : summary,
@@ -32,6 +34,7 @@ function harness({ mode = 'user', summary = {}, delay } = {}) {
     }
   }
   vm.createContext(ctx)
+  installMessageSelection(ctx)
   vm.runInContext(body, ctx)
   return { hooks, calls, writes, experience, run: js => vm.runInContext(js, ctx), json: js => JSON.parse(vm.runInContext(`JSON.stringify(${js})`, ctx)), changeScope: () => { revision++; experience.account = { id: 8 }; experience.messages = [] }, changeRole: role => { revision++; experience.account={...experience.account,role};experience.messages=[] } }
 }

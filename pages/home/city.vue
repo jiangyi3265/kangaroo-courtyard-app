@@ -41,28 +41,28 @@
     <template v-else-if="s === 2">
       <k-topbar title="切换城市" back custom-back @back="backFrom(2)">
         <!-- 边打字边滑看结果：iOS 聚焦时输入框会被提到原生层，文字会脱离输入框浮在顶栏/列表上，always-embed 让它留在页面里 -->
-        <view class="city-search-bar"><view class="city-search"><k-icon name="search" :size="16" color="muted" /><input :always-embed="true" v-model="keyword" placeholder="搜索城市、区县 / 拼音" placeholder-class="k-placeholder" /></view></view>
+        <view class="city-search-bar"><view class="city-search"><k-icon name="search" :size="16" color="muted" /><input :always-embed="true" v-model="keyword" placeholder="搜索城市、自治州或拼音" placeholder-class="k-placeholder" /></view></view>
       </k-topbar>
-      <view class="switch-body k-pad-bottom">
-        <text class="switch-title switch-title--first">当前定位</text>
-        <view class="city-card">
-          <view class="current-city" @click="chooseLocated"><k-icon name="map-pin" :size="18" color="red" /><text class="current-city__name">{{ locLabel }}</text><k-chip v-if="located && located.found && located.name === city" tone="green"><text>当前城市</text></k-chip><view class="relocate" @click.stop><k-icon name="locate-fixed" :size="20" color="ink2" @click="locate" /></view></view>
-          <!-- 从首页城市胶囊进来的才有「全部城市」：首页默认就是全部城市，选过某个城市后要能换回来（换回来后首页的 AI 匹配按全国找） -->
-          <view v-if="fromHome" class="current-city" hover-class="k-press" @click="chooseAll"><k-icon name="globe" :size="18" color="ink2" /><text class="current-city__name">全部城市</text><k-icon v-if="city === ALL" name="check" :size="18" color="red" /></view>
-        </view>
-        <view class="switch-head"><text>最近访问</text><view class="switch-head__tool" :class="{ 'is-off': !recentShown.length }"><k-icon name="trash-2" :size="16" color="muted" @click="clearRecent" /></view></view>
-        <text v-if="!recentShown.length" class="switch-empty">还没有访问过的城市，选过的会出现在这里</text>
-        <!-- 当前选着的城市：胶囊浅棕底、深棕字，字后面一个小勾（全部城市在上面那行打勾）；它不在最近访问里时（比如只在兴趣城市里选过）排到最近访问第一个 -->
-        <view class="city-chips"><view v-for="name in recentShown" :key="name" class="city-chip" :class="{ on: name === city }" @click="choose(name)"><text>{{ name }}</text><view v-if="name === city" class="city-chip__on"><k-icon name="check" :size="12" color="red" /></view></view></view>
-        <text class="switch-title hot-title">热门城市</text>
-        <view class="city-chips city-chips--five"><view v-for="name in hotCities" :key="name" class="city-chip" :class="{ on: name === city }" @click="choose(name)"><text>{{ name }}</text><view v-if="name === city" class="city-chip__on"><k-icon name="check" :size="12" color="red" /></view></view></view>
-        <view class="switch-title alpha-title"><text>{{ keyword.trim() ? `搜索结果（${matchedCities.length}）` : '按字母查找' }}</text><text v-if="!keyword.trim()" class="alpha-hint"> · 支持全国区县搜索</text></view>
-        <view v-for="group in alphaCities" :id="'city-group-' + group.letter" :key="group.letter" class="alpha-group"><text class="alpha-group__letter">{{ group.letter }}</text><view v-for="item in group.items" :key="item.name" class="alpha-group__city" hover-class="k-press" @click="choose(item.name)"><text>{{ item.name }}</text><text v-if="keyword.trim()" class="city-region">{{ item.province }}{{ item.parentName && item.parentName !== item.province ? ' · ' + item.parentName : '' }}</text></view></view>
-        <view v-if="keyword.trim() && !matchedCities.length" class="city-search-empty"><view class="state-icon"><k-icon name="map-pin-x" :size="32" color="red" /></view><text>没有找到该城市或区县，试试全称或拼音</text></view>
+      <view class="switch-body k-pad-bottom" :class="{ 'is-searching': searching }">
+        <template v-if="!searching">
+          <view class="city-card">
+            <view class="current-city" @click="chooseLocated"><k-icon name="map-pin" :size="18" color="red" /><text class="current-city__label">当前定位</text><text class="current-city__name">{{ locLabel }}</text><k-icon v-if="locatedCity && locatedCity.name === selectedName" name="check" :size="18" color="red" /><view class="relocate" aria-label="重新定位" @click.stop><k-icon name="locate-fixed" :size="20" color="ink2" @click="locate" /></view></view>
+            <!-- 从首页城市胶囊进来的才有「全部城市」：首页默认就是全部城市，选过某个城市后要能换回来（换回来后首页的 AI 匹配按全国找） -->
+            <view v-if="fromHome" class="current-city" hover-class="k-press" @click="chooseAll"><k-icon name="globe" :size="18" color="ink2" /><text class="current-city__name">全部城市</text><k-icon v-if="city === ALL" name="check" :size="18" color="red" /></view>
+          </view>
+          <view class="switch-head"><text>最近访问</text><view class="switch-head__tool" aria-label="清空最近访问" :class="{ 'is-off': !recentCities.length }"><k-icon name="trash-2" :size="16" color="muted" @click="clearRecent" /></view></view>
+          <text v-if="!recentShown.length" class="switch-empty">还没有访问过的城市，选过的会出现在这里</text>
+          <!-- 当前选着的城市：胶囊浅棕底、深棕字，字后面一个小勾（全部城市在上面那行打勾）；它不在最近访问里时（比如只在兴趣城市里选过）排到最近访问第一个 -->
+          <view v-if="hasDirectory" class="city-chips"><view v-for="name in recentShown" :key="name" class="city-chip" :class="{ on: name === selectedName }" @click="choose(name)"><text>{{ name }}</text><view v-if="name === selectedName" class="city-chip__on"><k-icon name="check" :size="12" color="red" /></view></view></view>
+          <view class="switch-title alpha-title">按字母查找</view>
+        </template>
+        <!-- 搜索时保留同一份选择列表，首条结果紧贴输入框。 -->
+        <view v-for="group in alphaCities" :id="'city-group-' + group.letter" :key="group.letter" class="alpha-group"><text v-if="!searching" class="alpha-group__letter">{{ group.letter }}</text><view v-for="item in group.items" :key="item.name" class="alpha-group__city" hover-class="k-press" @click="choose(item.name)"><text>{{ item.fullName }}</text><text v-if="searching && item.province && item.province !== item.fullName" class="city-region">{{ item.province }}</text></view></view>
+        <view v-if="searching && !matchedCities.length" class="city-search-empty"><view class="state-icon"><k-icon name="map-pin-x" :size="32" color="red" /></view><text>没有找到该城市，试试全称或拼音</text></view>
         <text v-if="visibleLimit < matchedCities.length" class="city-search-more" @click="loadMoreCities">继续加载城市</text>
-        <view class="alphabet"><text v-for="letter in letters" :key="letter" @click="jumpToLetter(letter)">{{ letter }}</text></view>
+        <view v-if="!searching" class="alphabet"><text v-for="letter in letters" :key="letter" @click="jumpToLetter(letter)">{{ letter }}</text></view>
       </view>
-      <view v-if="locateFailed" class="locate-failed"><view class="k-row k-gap8"><k-icon name="map-pin-x" :size="16" color="muted" /><text>暂时无法确认位置，可搜索后手动选择</text></view><text class="locate-failed__retry" @click="locate">重试定位</text><view class="k-home-indicator" /></view>
+      <view v-if="locateFailed && !searching" class="locate-failed"><view class="k-row k-gap8"><k-icon name="map-pin-x" :size="16" color="muted" /><text>暂时无法确认位置，可搜索后手动选择</text></view><text class="locate-failed__retry" @click="locate">重试定位</text><view class="k-home-indicator" /></view>
     </template>
 
     <template v-else>
@@ -88,14 +88,15 @@ import { communityEnabled, stayBookingEnabled, recruitmentEnabled } from "@/comm
 // 城市页接入情况：
 //   s=1 城市主页：在招机会 / 本周上新 / 可报名活动、住哪里 / 做什么 / 去活动的真实数量、城市群、安心商家占比；
 //       没有天气数据来源，天气卡不再显示温度，改为如实提示
-//   s=2 切换城市：全国城市与区县搜索、热门 + 字母索引、最近访问、行政区边界定位；
+//   s=2 切换城市：城市和自治州搜索、字母索引、最近访问、行政区边界定位；
 //       从首页城市胶囊进来（?s=2&from=home）的多一行「全部城市」，选完直接回首页，不落到城市主页
 //   s=3 智能客服：10-16 起改成底部弹出的 AI袋鼠（components/k-ai-sheet），旧链接 ?s=3 打开城市主页并弹出它，收起后回来源页
 //   s=4 找不到合适的：首页匹配为空时进来，放宽日期 / 预算 / 城市后重新匹配；可订阅新机会
 // ---------------------------------------------------------------------------
 import { ref, reactive, computed, watch, nextTick, onUnmounted, getCurrentInstance } from 'vue'
 import { onReachBottom, onShow, onPageScroll } from '@dcloudio/uni-app'
-import { filterCities, groupCities, confirmedLocation, businessCityName, cityEntries } from '@/common/city-directory.js'
+import { filterCities, groupCities, confirmedLocation, cityEntries } from '@/common/city-directory.js'
+import { buildSwitchDirectory } from '@/common/city-switch.js'
 import { useScreen, go, back, toast } from '@/common/screen.js'
 import { apiCities, apiCityOverview, apiHomeMatch, apiAddJobSub, apiJobSubs } from '@/common/api.js'
 import { experience, ensureSession, savePreferences, saveAllCities } from '@/common/experience.js'
@@ -165,7 +166,10 @@ const groupMembers = computed(() => (ov.value.siblings || []).join(' · ') || ci
 
 // ---------------- s=2 切换城市 ----------------
 const keyword = ref('')
-const dict = ref({ hot: [], groups: [] })
+const searching = computed(() => !!keyword.value.trim())
+const dict = ref({ groups: [] })
+const directory = computed(() => buildSwitchDirectory(cityEntries(dict.value)))
+const hasDirectory = computed(() => directory.value.all.length > 0)
 async function loadCities() {
   try {
     dict.value = (await apiCities()).data || dict.value
@@ -174,16 +178,26 @@ async function loadCities() {
   }
   locate()
 }
-const openSwitch = () => { s.value = 2; loadCities() }
+const openSwitch = () => { keyword.value = ''; s.value = 2; loadCities() }
 const RECENT_KEY = 'kangaroo:recent-cities'
 const recentCities = ref((() => { try { return uni.getStorageSync(RECENT_KEY) || [] } catch (e) { return [] } })())
-const recentShown = computed(() => (city.value === ALL || recentCities.value.includes(city.value) ? recentCities.value : [city.value, ...recentCities.value].slice(0, 8)))
-const hotCities = computed(() => dict.value.hot || [])
+const cityName = name => hasDirectory.value ? directory.value.resolve(name)?.name : name
+const selectedName = computed(() => city.value === ALL ? '' : cityName(city.value))
+const recentNames = computed(() => [...new Set(recentCities.value.map(cityName).filter(Boolean))])
+const recentShown = computed(() => (!selectedName.value || recentNames.value.includes(selectedName.value)
+  ? recentNames.value : [selectedName.value, ...recentNames.value]).slice(0, 8))
 const visibleLimit = ref(100)
-const matchedCities = computed(() => filterCities(dict.value, keyword.value))
+const matchedCities = computed(() => {
+  const exact = directory.value.exact(keyword.value)
+  return exact.length ? exact : filterCities(directory.value, keyword.value)
+})
 const alphaCities = computed(() => groupCities(matchedCities.value.slice(0, visibleLimit.value)))
 const letters = computed(() => groupCities(matchedCities.value).map(g => g.letter))
-watch(keyword, () => { visibleLimit.value = 100 })
+watch(keyword, async () => {
+  visibleLimit.value = 100
+  await nextTick()
+  if (s.value === 2) uni.pageScrollTo({ scrollTop: 0, duration: 0 })
+})
 const loadMoreCities = () => { visibleLimit.value += 100 }
 onReachBottom(() => { if (s.value === 2) loadMoreCities() })
 // 10-16 跟进：之前直接 pageScrollTo 到分组（如 Z）的顶端，分组字母停在屏幕最上沿，正好被吸顶的「切换城市」顶栏盖住。
@@ -208,7 +222,9 @@ const locateFailed = ref(false)
 const locating = ref(false)
 let locateAttempt = 0
 onUnmounted(() => { locateAttempt++ })
-const locLabel = computed(() => (confirmedLocation(located.value) ? located.value.label : (locateFailed.value ? '暂无法确认，请手动选择' : '正在定位…')))
+const locatedCity = computed(() => confirmedLocation(located.value)
+  ? directory.value.resolve(located.value.name, located.value.adcode) : null)
+const locLabel = computed(() => locatedCity.value?.fullName || (locateFailed.value ? '暂无法确认，请手动选择' : '正在定位…'))
 // 定位本身在 common/locate.js（首页首次打开的自动定位也用它）；这里只管「正在定位 / 定位失败」的显示和过期结果
 function locate() {
   if (locating.value) return
@@ -219,19 +235,19 @@ function locate() {
   locateCity({ onFailure: message => { if (attempt === locateAttempt) toast(message) } }).then((result) => {
     if (attempt !== locateAttempt) return
     located.value = result
-    locateFailed.value = !result
+    locateFailed.value = !locatedCity.value
     locating.value = false
   })
 }
 function choose(name) {
+  const selected = directory.value.resolve(name)
+  name = cityName(name)
   if (!name) return
-  // 搜索选中区县时按所属城市保存与查询
-  name = businessCityName(cityEntries(dict.value), name)
   city.value = name
-  const rest = (experience.cities || []).filter(c => c !== name)
+  const rest = (experience.cities || []).filter(c => c !== name && c !== selected?.fullName)
   savePreferences([name, ...rest].slice(0, 5))
   saveAllCities(false)
-  recentCities.value = [name, ...recentCities.value.filter(c => c !== name)].slice(0, 8)
+  recentCities.value = [name, ...recentNames.value.filter(c => c !== name)].slice(0, 8)
   try { uni.setStorageSync(RECENT_KEY, recentCities.value) } catch (e) { /* ignore */ }
   if (fromHome.value) return back()
   s.value = 1
@@ -244,7 +260,7 @@ function chooseAll() {
   saveAllCities(true)
   back()
 }
-const chooseLocated = () => (located.value && located.value.found ? choose(located.value.name) : locate())
+const chooseLocated = () => (locatedCity.value ? choose(locatedCity.value.name) : locate())
 async function clearRecent() {
   if (!recentCities.value.length || !(await confirm('清空最近访问', '只清除本机记录，确认？'))) return
   recentCities.value = []
@@ -363,8 +379,13 @@ async function subscribe() {
 .city-search input { flex: 1; height: 40px; font-size: 14px; }
 /* 右边留 46 给 A–Z 索引（让开客服竖钮） */
 .switch-body { position: relative; padding: 10px 46px calc(76px + var(--k-safe-bottom)) 16px; }
+.switch-body.is-searching { padding-top: 0; }
+.switch-body.is-searching .alpha-group { margin-top: 0; border-radius: 0; }
+.switch-body.is-searching .alpha-group:first-child { border-radius: 12px 12px 0 0; }
+.switch-body.is-searching .alpha-group:only-child { border-radius: 12px; }
+.switch-body.is-searching .alpha-group:first-child .alpha-group__city:first-child::before { display: none; }
 .switch-title { display: block; margin: 24px 0 12px; font-size: 16px; font-weight: 700; line-height: 22px; }
-.switch-title--first { margin-top: 6px; }
+.current-city__label { color: var(--k-muted); font-size: 13px; white-space: nowrap; }
 .city-card { padding: 0 16px; border-radius: 12px; background: var(--k-paper); }
 .current-city { position: relative; height: 52px; display: flex; align-items: center; gap: 8px; }
 .current-city + .current-city::before { content: ''; position: absolute; left: 26px; right: 0; top: 0; height: 1px; background: var(--k-line); transform: scaleY(.5); }
@@ -372,15 +393,13 @@ async function subscribe() {
 @media (max-width: 340px) { .current-city__name { font-size: 15px; } }
 /* 重新定位：小程序里 k-icon 上的 @click.stop 拦不住内部 image 的 bindtap，点定位图标会连带触发外层「选这个城市」；
    动作挂在图标自己的 @click 上，外层 view 只用 @click.stop 拦住冒泡。点击区域 36px */
-.current-city :deep(.k-chip.is-green) { color: var(--k-red-deep); background: var(--k-red-soft); font-weight: 500; }
 .relocate { width: 36px; height: 36px; margin-right: -8px; display: flex; align-items: center; justify-content: center; }
 .switch-head { display: flex; align-items: center; justify-content: space-between; height: 22px; margin: 24px 0 12px; font-size: 16px; font-weight: 700; }
 .switch-head__tool.is-off { opacity: .3; }
 .switch-head__tool { width: 36px; height: 36px; margin-right: -10px; display: flex; align-items: center; justify-content: center; }
-.city-chips { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }
+.city-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .switch-empty { display: block; color: var(--k-muted); font-size: 12px; line-height: 1.6; }
-.alpha-hint { color: var(--k-muted); font-size: 12px; font-weight: 400; }
-.city-chip { height: 32px; padding: 0 4px; border: 1px solid var(--k-paper); border-radius: 16px; background: var(--k-paper); display: flex; align-items: center; justify-content: center; gap: 2px; color: var(--k-ink2); font-size: 13px; }
+.city-chip { max-width: 100%; box-sizing: border-box; height: 32px; padding: 0 12px; border: 1px solid var(--k-paper); border-radius: 16px; background: var(--k-paper); display: flex; align-items: center; justify-content: center; gap: 2px; color: var(--k-ink2); font-size: 13px; }
 .city-chip > text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .city-chip.on { border-color: var(--k-red-soft); background: var(--k-red-soft); color: var(--k-red-deep); font-weight: 500; }
 .city-chip__on { flex: 0 0 auto; display: flex; }

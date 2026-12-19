@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page mreq">
+  <view class="k-page staff-surface mreq">
     <k-topbar :title="pageTitle" back />
     <view class="k-body k-pad-safe">
       <!-- 新申请（?type=managed | cloud_chain）或被退回后修改：需求说明、联系人、电话、可传图 -->
@@ -31,11 +31,16 @@
           <text class="head__meta">{{ metaLine }}</text>
         </view>
         <view class="card">
-          <text class="sec">进度</text>
+          <view class="head__row">
+            <text class="sec">进度</text>
+            <button class="progress-refresh" :disabled="loading" hover-class="k-press" @click="load">{{ loading ? '正在刷新…' : '刷新进度' }}</button>
+          </view>
           <view v-for="(step, i) in steps" :key="step.label" class="step" :class="'is-' + step.state">
             <view class="step__rail"><view class="step__dot"><k-icon v-if="step.state === 'done'" name="check" :size="11" color="white" :stroke="3" /></view><view v-if="i < steps.length - 1" class="step__line" /></view>
             <text class="step__text">{{ step.label }}</text>
           </view>
+          <text v-if="detail.status === 'dispatched'" class="progress-hint">已交给其他工作人员完善岗位。审核待办只发给处理人，提交人可在这里查看结果。</text>
+          <text v-else-if="detail.status === 'unassigned'" class="progress-hint">正在等待平台安排处理人，暂时没有审核待办。无需重复提交。</text>
         </view>
         <view v-if="detail.returnReason" class="reason"><text class="reason__label">退回原因</text><text>{{ detail.returnReason }}</text></view>
         <view class="card">
@@ -46,7 +51,8 @@
           </view>
           <text v-if="detail.contactName || detail.contactPhone" class="contact">联系人：{{ detail.contactName }} {{ detail.contactPhone }}</text>
         </view>
-        <k-button v-if="detail.canEdit" block label="修改后再提交" @click="startEdit" />
+        <k-button v-if="detail.jobId && ['volunteer','parttime','fulltime'].includes(detail.requestType) && ['published','paused'].includes(detail.jobStatus)" block :disabled="loading" label="申请修改岗位" @click="go('/pages/host/store-changes?role=merchant&storeId=' + storeId + '&jobId=' + detail.jobId)" />
+        <k-button v-if="detail.canEdit" block :disabled="loading" label="修改后再提交" @click="startEdit" />
         <k-button v-if="followUp" block type="outline" :label="followUp.label" @click="go(followUp.url)" />
       </template>
 
@@ -66,7 +72,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import MerchantAgreement from './components/merchant-agreement.vue'
 const merchantAgreement = ref(null)
-import { onLoad, onUnload } from '@dcloudio/uni-app'
+import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { get, post, put } from '@/common/request.js'
 import { go, replace, toast } from '@/common/screen.js'
 import { alert, errText } from '@/common/ui.js'
@@ -81,6 +87,7 @@ const applyType = ref('')
 const storeId = ref(null)
 const detail = ref(null)
 const loadError = ref('')
+const loading = ref(false)
 const editing = ref(false)
 const submitting = ref(false)
 const uploading = ref(false)
@@ -88,6 +95,7 @@ const form = reactive({ content: '', contactName: '', contactPhone: '', images: 
 let generation = 0, initialized = false, uploadIndicator = false
 function invalidate() {
   generation++
+  loading.value = false
   initialized = false
   if (uploadIndicator) { uni.hideLoading(); uploadIndicator = false }
   uploading.value = false
@@ -105,6 +113,13 @@ watch([() => experience.account?.id, () => experience.mode], () => {
   loadError.value = '当前身份已切换，请返回商家首页重新进入'
 }, { flush: 'sync' })
 onUnload(invalidate)
+// 从消息或其他页面回来时重新读取进度。编辑中的表单不能被重载覆盖。
+let returning = false
+onHide(() => { returning = true })
+onShow(() => {
+  if (returning && initialized && requestId.value && !editing.value) load()
+  returning = false
+})
 
 const kind = computed(() => APPLY_KINDS[applyType.value] || APPLY_KINDS[detail.value?.requestType] || null)
 const pageTitle = computed(() => {
@@ -114,7 +129,7 @@ const pageTitle = computed(() => {
 const tip = computed(() => kind.value ? kind.value.tip : '')
 const returnReason = computed(() => (editing.value && detail.value && detail.value.returnReason) || '')
 const steps = computed(() => detail.value ? requestSteps(detail.value.requestType, detail.value.status) : [])
-const tone = computed(() => detail.value ? requestTone(detail.value.status) : 'wait')
+const tone = computed(() => detail.value ? requestTone(detail.value.status, detail.value.jobStatus) : 'wait')
 const metaLine = computed(() => {
   const d = detail.value || {}
   return [d.storeName, d.createTime ? String(d.createTime).slice(0, 10) + ' 提交' : ''].filter(Boolean).join(' · ')
@@ -122,7 +137,9 @@ const metaLine = computed(() => {
 const followUp = computed(() => requestFollowUp(detail.value, R))
 
 async function load() {
+  if (!initialized || editing.value || !requestId.value || loading.value) return
   const current = generation
+  loading.value = true
   loadError.value = ''
   try {
     const res = await get(REQUEST_API + '/' + requestId.value, { storeId: storeId.value })
@@ -130,7 +147,12 @@ async function load() {
     detail.value = res.data || null
     if (!detail.value) loadError.value = '这条需求不存在'
   } catch (e) {
-    if (generation === current) loadError.value = errText(e, '读取失败，请重试')
+    if (generation === current) {
+      detail.value = null
+      loadError.value = errText(e, '读取失败，请重试')
+    }
+  } finally {
+    if (generation === current) loading.value = false
   }
 }
 // 新申请：联系人先带上上一条需求留的（没有就用昵称），可以改
@@ -164,6 +186,7 @@ onLoad(async (q) => {
 })
 
 function startEdit() {
+  if (loading.value) return
   const d = detail.value
   if (d.requestType === 'online_task') return replace(resubmitUrl(d, R))
   Object.assign(form, { content: d.content || '', contactName: d.contactName || '', contactPhone: d.contactPhone || '', images: [...(d.images || [])] })
@@ -266,6 +289,9 @@ async function submit() {
 .head__title { font-family: var(--k-sans); font-size: 16px; font-weight: 700; line-height: 22px; color: var(--k-ink); }
 .head__meta { font-size: 11px; color: var(--k-muted); }
 /* 卡内小标题（11-18）：14 / 600，和员工那边的需求详情（k-request-detail 的 .req-card__label）一致 */
+.progress-refresh { margin: -6px 0; padding: 0 10px; border-radius: 18px; line-height: 36px; color: var(--k-red-deep); background: var(--k-red-soft); font-size: 13px; }
+.progress-refresh::after { border: 0; }
+.progress-hint { display: block; padding: 10px 12px; line-height: 1.65; font-size: 13px; color: var(--k-ink2); background: var(--k-bg); border-radius: 8px; }
 .sec { font-family: var(--k-sans); font-size: 14px; font-weight: 600; color: var(--k-ink); }
 .step { display: flex; align-items: flex-start; gap: 10px; }
 .step__rail { display: flex; flex-direction: column; align-items: center; flex: 0 0 auto; width: 18px; }

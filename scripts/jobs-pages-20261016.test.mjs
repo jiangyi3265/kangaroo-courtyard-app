@@ -62,7 +62,7 @@ test('列表页选城市：半屏面板多选（最多 5 个），文字联想 +
   // 选了的城市列成标签，点一下去掉；底部重置 / 确定
   // 标签只写城市名：和别处重名的城市字典里叫「湘潭·湖南省」，标签写「湘潭」（选中、查岗位仍用原名）
   assert.match(t, /v-for="pickedName in picked"[^>]*@click="toggle\(pickedName\)"><k-icon name="circle-check"[^>]*\/><text class="cp-tag__name">\{\{ shortCity\(pickedName\) \}\}<\/text><k-icon name="x"/)
-  assert.match(t, /<view class="cp__reset" hover-class="k-press" @click="picked = \[\]"><text>重置<\/text><\/view>/)
+  assert.match(t, /<button class="cp__reset" :disabled="!picked\.length" hover-class="k-press" @click="picked = \[\]"><text>重置<\/text><\/button>/)
   assert.match(t, /class="cp__ok" hover-class="k-press-s" @click="confirm">/)
   // 联想、区县换所属城市、最多 5 个，都复用主包里已有的城市工具；有岗位的城市从分包里自己调接口，不进 common/api.js
   assert.match(cityPanel, /import \{ groupCities, businessCityName \} from '@\/common\/city-directory\.js'/)
@@ -114,15 +114,16 @@ test('列表页视觉（效果图 23；10-19 按参考图一比一还原）：�
 
 test('满月红包：列表卡片和详情页显示标签（后端给布尔）', () => {
   assert.match(list, /redpacket: type !== 'online' && j\.monthRedpacket === true/)
-  assert.match(list, /<view v-if="job\.redpacket" class="tag tag--gift"><k-icon name="gift"[^>]*\/><text>满月红包<\/text><\/view>/)
+  assert.match(list, /<view v-if="job\.redpacket" class="tag tag--gift"><k-icon name="gift"[^>]*\/><text>\{\{ job\.redpacketLabel \}\}<\/text><\/view>/)
+  assert.match(list,/redpacketLabel: type === 'volunteer' \? '满月可能有红包' : '满月红包'/)
   assert.match(detail, /const redpacket = computed\(\(\) => !isOnline\.value && !!detail\.value && detail\.value\.monthRedpacket === true\)/)
-  assert.match(detail, /<view v-if="redpacket" class="redpacket-tag"><text>满月红包<\/text><\/view>/)
+  assert.match(detail, /<view v-if="redpacket" class="redpacket-tag"><text>\{\{ detail\.jobType === 'volunteer' \? '满月可能有红包' : '满月红包' \}\}<\/text><\/view>/)
   assert.match(jobCtl, /m\.put\("monthRedpacket", Boolean\.valueOf\("0"\.equals\(job\.getMonthRedpacket\(\)\)\)\);/)
 })
 
 test('筛选页：去掉期望薪资；「安心保障」里是经袋鼠实地拍摄并含保险 / 满月红包（线上任务没有这一组）；最低在店时长和列表同一组', () => {
   assert.doesNotMatch(filter, /SALARY|期望薪资（元\/天）|f\.salary|salaryMin: SALARY/)
-  assert.match(filter, /safe: f\.safe, insured: f\.insured, monthBonus: f\.monthBonus\n\}\)/)
+  assert.match(filter, /safe: f\.safe, insured: f\.insured, monthBonus: \['volunteer','parttime','fulltime'\]\.includes\(f\.jobType\) && f\.monthBonus\n\}\)/)
   assert.match(filter, /if \(r\.key === 'monthBonus'\) f\.monthBonus = false/)
   const t = parse(filter).descriptor.template.content
   const more = t.slice(t.indexOf('<text class="sec-head__title">安心保障</text>'))

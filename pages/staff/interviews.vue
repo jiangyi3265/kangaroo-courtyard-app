@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page interview-page">
+  <view class="k-page staff-surface interview-page">
     <template v-if="s===1">
       <k-topbar title="面试日程" back />
       <view class="schedule k-pad-tab">
@@ -20,12 +20,12 @@
           <template v-if="dm"><view v-if="dm.code" class="tm-row"><text>会议号</text><text class="tm-code">{{ groupCode(dm.code) }}</text></view><view v-if="dm.link" class="tm-row"><text>链接</text><text class="tm-link" user-select>{{ dm.link }}</text></view><view v-if="dm.pwd" class="tm-row"><text>密码</text><text class="tm-code">{{ dm.pwd }}</text></view><text v-if="dm.note" class="meeting-copy">{{ dm.note }}</text></template>
           <text v-else class="meeting-copy">{{ d.meetingInfo || '尚未填写腾讯会议号：请先在腾讯会议里预定会议，再把会议号填到这里。' }}</text>
           <text class="meeting-hint">{{ meetingHint }}</text>
-          <text v-if="dm" class="meeting-hint">点「进入腾讯会议」加入。若只提供链接，复制链接后在浏览器打开；有密码时按提示输入。</text>
+          <text v-if="dm && dm.code" class="meeting-hint">点「进入腾讯会议」加入，有密码时按提示输入。</text>
           <view v-if="dm" class="meeting-host-guide"><text class="meeting-host-guide__title">主持人开会提醒</text><text>先用创建会议的账号开始会议，再到“管理成员 → 等候中”准入候选人。若看不到对方，请先核对双方会议号是否一致。</text><k-button type="outline" size="md" :disabled="meetingRefreshing || editingMeeting || meetingSaving" :label="meetingRefreshing ? '正在刷新…' : '刷新会议信息'" @click="refreshMeetingInfo(true)" /><text v-if="meetingRefreshError" class="meeting-error">{{ meetingRefreshError }}</text></view>
-          <view class="meeting-actions"><k-button v-if="dm" icon="video" label="进入腾讯会议" @click="joinMeeting" /><k-button v-if="dm" type="outline" :label="dm.code ? '复制会议号' : '复制入会链接'" @click="copyCode" /><k-button v-else-if="d.meetingInfo" type="outline" label="复制会议信息" @click="copyMeeting" /><k-button v-if="d.canEditMeeting && !editingMeeting" :type="dm ? 'outline' : 'primary'" :label="dm ? '修改会议信息' : d.meetingInfo ? '改填腾讯会议号' : '填写腾讯会议号'" @click="editMeeting" /></view>
+          <view class="meeting-actions"><k-button v-if="dm && dm.code" icon="video" label="进入腾讯会议" :disabled="meetingRefreshing || editingMeeting" @click="joinMeeting" /><k-button v-else-if="dm && miniMeeting" icon="video" label="打开腾讯会议小程序" :disabled="meetingRefreshing || editingMeeting" @click="joinMeeting" /><k-button v-if="dm" type="outline" :label="dm.code ? '复制会议号' : '复制入会链接'" @click="copyCode" /><k-button v-else-if="d.meetingInfo" type="outline" label="复制会议信息" @click="copyMeeting" /><k-button v-if="d.canEditMeeting && !editingMeeting" :type="dm && dm.code ? 'outline' : 'primary'" :label="dm && dm.code ? '修改会议信息' : d.meetingInfo ? '改填腾讯会议号' : '填写腾讯会议号'" @click="editMeeting" /></view>
           <!-- 四栏都是单行 input（不用原生 textarea，免得盖住底部导航）；保存成 formatTencentMeeting 的固定写法，候选人就能一键进入。
                2026-11-03 主人：会议号栏可整段粘贴腾讯会议邀请或链接，失焦时拆到会议号 / 密码 / 链接三栏 -->
-          <view v-if="editingMeeting" class="meeting-editor"><text v-if="d.sharedMeeting" class="meeting-hint">这是多人面试，保存后同一场次的候选人都会看到新的会议邀请。</text><text v-if="d.meetingInfo && !dm" class="meeting-hint">上方原来的会议信息里没认出腾讯会议号，填写会议号保存后会替换它。</text><view class="tm-field"><text>腾讯会议号</text><input v-model="mCode" :disabled="meetingSaving" maxlength="2000" placeholder="可整段粘贴腾讯会议邀请" aria-label="腾讯会议号" @blur="fillCode" /></view><view class="tm-field"><text>会议密码</text><input v-model="mPwd" :disabled="meetingSaving" maxlength="40" placeholder="选填，没有就空着" aria-label="会议密码" @blur="fillCode" /></view><view class="tm-field"><text>入会链接</text><input v-model="mLink" :disabled="meetingSaving" maxlength="300" placeholder="选填，meeting.tencent.com 开头" aria-label="入会链接" @blur="fillCode" /></view><view class="tm-field"><text>备注</text><input v-model="mNote" :disabled="meetingSaving" maxlength="200" placeholder="选填，如：请提前 5 分钟入会" aria-label="备注" /></view><text v-if="meetingError" class="meeting-error">{{ meetingError }}</text><view class="meeting-actions"><k-button :disabled="meetingSaving || !(mCode.trim() || mLink.trim())" :label="meetingSaving ? '正在保存…' : '保存会议信息'" @click="saveMeeting" /><k-button type="outline" :disabled="meetingSaving" label="取消" @click="editingMeeting=false" /></view></view>
+          <view v-if="editingMeeting" class="meeting-editor"><text v-if="d.sharedMeeting" class="meeting-hint">这是多人面试，保存后同一场次的候选人都会看到新的会议邀请。</text><text v-if="d.meetingInfo && !dm" class="meeting-hint">上方原来的会议信息里没认出腾讯会议号，填写会议号保存后会替换它。</text><view class="tm-field"><text>腾讯会议号 *</text><input v-model="mCode" :disabled="meetingSaving" maxlength="2000" placeholder="可整段粘贴腾讯会议邀请" aria-label="腾讯会议号" @blur="fillCode" /></view><view class="tm-field"><text>会议密码</text><input v-model="mPwd" :disabled="meetingSaving" maxlength="40" placeholder="选填，没有就空着" aria-label="会议密码" @blur="fillCode" /></view><view class="tm-field"><text>入会链接</text><input v-model="mLink" :disabled="meetingSaving" maxlength="300" placeholder="选填，meeting.tencent.com 开头" aria-label="入会链接" @blur="fillCode" /></view><view class="tm-field"><text>备注</text><input v-model="mNote" :disabled="meetingSaving" maxlength="200" placeholder="选填，如：请提前 5 分钟入会" aria-label="备注" /></view><text v-if="meetingError" class="meeting-error">{{ meetingError }}</text><view class="meeting-actions"><k-button :disabled="meetingSaving" :label="meetingSaving ? '正在保存…' : '保存会议信息'" @click="saveMeeting" /><k-button type="outline" :disabled="meetingSaving" label="取消" @click="editingMeeting=false" /></view></view>
         </view>
         <view v-if="d.videoEnabled" class="detail-section devices"><text class="section-title">设备状态</text><view class="device-row"><view class="device"><k-icon name="camera" :size="24" color="ink" /><view><text>摄像头</text><text>{{ dev.camera }}</text></view></view><view class="device"><k-icon name="mic" :size="24" color="ink" /><view><text>麦克风</text><text>{{ dev.mic }}</text></view></view><view class="device"><k-icon name="wifi" :size="24" color="ink" /><view><text>网络</text><text>{{ dev.net }}</text></view></view></view></view>
         <view class="detail-section outline"><text class="section-title">面试提纲</text><view v-for="(q,i) in shownQuestions" :key="q" class="question"><text>{{i+1}}</text><text>{{q}}</text></view><text class="expand" @click="allQ=!allQ">{{ allQ ? '收起⌃' : '展开全部⌄' }}</text></view>
@@ -361,15 +361,19 @@ const callCandidate = () => {
   uni.makePhoneCall({ phoneNumber: String(d.value.phone), fail: () => toast('无法拨号，请手动拨打 ' + d.value.phone) })
 }
 const opHint = computed(() => [
-  d.value.phone && d.value.contactMasked ? '候选人号码已脱敏，只有换工主理人、小院主理人能直接拨打' : '',
+  d.value.phone && d.value.contactMasked ? '候选人号码已脱敏，只有城市鼠、小院主理人能直接拨打' : '',
   d.value.interviewId && !d.value.canFinish ? '面试进行完毕后才能标记结束' : ''
 ].filter(Boolean).join('；'))
 
 // 会议走腾讯会议。后端只存一段 meetingInfo 文字：这里按「会议号 / 密码 / 备注」三栏填，保存成固定写法（formatTencentMeeting），
 // 双方都能一键拉起腾讯会议小程序；认不出会议号的旧文字照旧显示原文 + 复制
 const dm = computed(() => parseTencentMeeting(d.value.meetingInfo))
+let miniMeeting = false
+// #ifdef MP-WEIXIN
+miniMeeting = true
+// #endif
 // 只有入会链接时小程序拉不起腾讯会议（腾讯会议小程序只认会议号），候选人得复制链接去浏览器打开：提示补会议号
-const meetingHint = computed(() => (dm.value ? (dm.value.code ? '此按钮打开已填写的会议；能否入会由腾讯会议中的账号身份和主持人准入决定。首次需按腾讯会议提示授权手机号。' : '只有入会链接：候选人点进入会复制链接，要到浏览器或腾讯会议 App 打开。补上会议号可在微信里一键进入。')
+const meetingHint = computed(() => (dm.value ? (dm.value.code ? '此按钮打开已填写的会议；能否入会由腾讯会议中的账号身份和主持人准入决定。首次需按腾讯会议提示授权手机号。' : '仅有邀请链接，无法直达本场。请补填腾讯会议号，保存后通知候选人刷新。')
   : d.value.meetingInfo ? '这段会议信息里没认出腾讯会议号，候选人只能复制文字；改填腾讯会议号后可一键进入。' : '填好腾讯会议号后，候选人可在小程序里一键进入。'))
 const joinMeeting = () => {
   if (meetingRefreshing.value) return toast('正在刷新会议信息，请稍后')
@@ -380,6 +384,7 @@ const joinMeeting = () => {
 const copyCode = () => uni.setClipboardData({ data: dm.value.code || dm.value.link })
 const editingMeeting = ref(false)
 const mCode = ref('')
+let previousMeetingCode = ''
 const mPwd = ref('')
 const mLink = ref('')
 const mNote = ref('')
@@ -406,10 +411,16 @@ async function refreshMeetingInfo(manual = false) {
 function editMeeting() {
   const p = dm.value
   mCode.value = p ? p.code : ''; mPwd.value = p ? p.pwd : ''; mLink.value = p ? p.link : ''; mNote.value = p ? p.note.replace(/\s*\n\s*/g, ' ').slice(0, 200) : ''
+  previousMeetingCode = mCode.value
   meetingError.value = ''; editingMeeting.value = true
 }
 // 会议号去掉空格 / 短横；粘贴整段腾讯会议邀请或链接时拆出会议号、密码、链接（邀请里的密码为准）
-function fillCode() { const r = readCodeInput(mCode.value, mPwd.value, mLink.value); mCode.value = r.code; mPwd.value = r.pwd; mLink.value = r.link }
+function fillCode() {
+  const r = readCodeInput(mCode.value, mPwd.value, mLink.value, previousMeetingCode)
+  previousMeetingCode = mCode.value = r.code
+  mPwd.value = r.pwd
+  mLink.value = r.link
+}
 function copyMeeting() { if (d.value.meetingInfo) uni.setClipboardData({ data: d.value.meetingInfo }) }
 async function saveMeeting() {
   if (meetingSaving.value || !d.value.canEditMeeting) return
@@ -597,7 +608,7 @@ const canHire = computed(() => canAt(appStoreId.value, 'jobs', 'edit'))
 const storeLine = computed(() => {
   if (d.value.storeConfirmTime) return '已提交确认：' + md(d.value.storeConfirmTime)
   if (!st.value) return ''
-  return canHire.value ? '尚未确认' : '尚未确认 · 仅换工主理人或小院主理人可操作'
+  return canHire.value ? '尚未确认' : '尚未确认 · 仅城市鼠或小院主理人可操作'
 })
 const alertTitle = computed(() => {
   if (!st.value) return ''
@@ -631,7 +642,7 @@ const userSide = () => toast('这一栏由候选人本人在小程序里确认')
 const FEEDBACK_LABELS = [['understandJob', '岗位理解'], ['acceptBoard', '食宿条件'], ['confirmArrival', '按时到岗'], ['feedbackNote', '想让门店知道的事']]
 const feedbackRows = computed(() => FEEDBACK_LABELS.filter(([k]) => d.value[k]).map(([k, label]) => ({ label, value: d.value[k], warn: k !== 'feedbackNote' && /不太|不满意|无法/.test(d.value[k]) })))
 const feedbackEmpty = computed(() => (['interview_done', 'user_confirmed', 'store_confirmed', 'contract_signed', 'onboarded'].includes(st.value) ? '候选人没有填写面试后问卷' : ''))
-const HIRE_DENIED = '确认录用与终止仅限本店换工主理人或小院主理人操作'
+const HIRE_DENIED = '确认录用与终止仅限本店城市鼠或小院主理人操作'
 async function storePass() {
   if (!d.value.appId) return
   if (!canHire.value) return toast(HIRE_DENIED)

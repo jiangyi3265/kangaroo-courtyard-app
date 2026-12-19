@@ -37,7 +37,7 @@ function runSetup(rel, stubs) {
   const body = ast.program.body.filter(n => n.type !== 'ImportDeclaration').map(n => source.slice(n.start, n.end)).join('\n')
   const sandbox = { console, setTimeout, clearTimeout }
   for (const n of ast.program.body.filter(n => n.type === 'ImportDeclaration')) for (const s of n.specifiers) sandbox[s.local.name] = () => new Promise(() => {})
-  Object.assign(sandbox, { pendingStaffScope, ref: vue.ref, computed: vue.computed, watch: vue.watch, reactive: vue.reactive, onShow() {}, onHide() {}, onUnload() {}, onUnmounted() {}, onLoad() {}, onReachBottom() {}, onPullDownRefresh() {}, onMounted() {}, onBeforeUnmount() {}, getCurrentPages: () => [{}] }, stubs)
+  Object.assign(sandbox, { pendingStaffScope, ref: vue.ref, computed: vue.computed, watch: vue.watch, reactive: vue.reactive, nextTick: vue.nextTick, onShow() {}, onHide() {}, onUnload() {}, onUnmounted() {}, onLoad() {}, onReachBottom() {}, onPullDownRefresh() {}, onMounted() {}, onBeforeUnmount() {}, getCurrentPages: () => [{}] }, stubs)
   vm.createContext(sandbox)
   const scope = vue.effectScope()
   scope.run(() => vm.runInContext(body, sandbox, { filename: rel + ':script-setup' }))
@@ -125,12 +125,12 @@ test('业务页：hub 和本机快照不一样时刷新账号，一样时不刷�
 // 2026-11-03 主人简化（D-staff-misc）：「二消管理」改叫「二消订单」；「人员管理」拆成「员工与权限」+「人才库」（人才库要岗位编辑权、小院主理人不出）
 const FREQ_KEEPER = ['房源管理', '岗位管理', '活动管理', '评价管理', '二消订单', '员工与权限']
 const FREQ_OTHER = ['岗位管理', '调度管理', '活动管理', '评价管理', '保险管理', '员工与权限']
-const FREQ = { keeper: FREQ_KEEPER, also: FREQ_KEEPER, service: FREQ_OTHER, manager: ['纠纷调解', ...FREQ_OTHER, '人才库'], staff: FREQ_OTHER }
+const FREQ = { keeper: FREQ_KEEPER, also: FREQ_KEEPER, service: FREQ_OTHER, manager: ['岗位管理', '活动管理', '评价管理', '保险管理', '人才库'], staff: FREQ_OTHER }
 const REVIEW = {
   keeper: ['线上任务报名审核'],
   also: ['线上任务报名审核', '商家需求', '活动审核'],
   service: ['线上任务报名审核', '换工审核'],
-  manager: ['商家需求审核', '商家岗位', '换工审核'],
+  manager: ['商家审核', '全部进度', '商家需求审核'],
   staff: ['换工审核']
 }
 // 2026-11-03 主人简化：「下周任务」拆成「查看任务」+「发布任务」（发布只给主理人 / 管家 / 员工这些能经营的角色）
@@ -148,6 +148,14 @@ for (const who of Object.keys(ROLES)) {
     assert.deepEqual(b.json('reviewEntries.value.map(e => e.label)'), REVIEW[who])
     assert.deepEqual(b.json('frequent.value.map(e => e.label)'), FREQ[who])
     assert.deepEqual(b.json('daily.value.map(e => e.label)'), DAILY[who])
+    if (who === 'manager') {
+      assert.deepEqual(b.json('mouseGroups.value.map(group => [group.title, ...group.entries.map(entry => entry.name)])'), [
+        ['门店跟进', '纠纷调解', '义工采访上传', '维护门店', '入驻跟进'],
+        ['业务办理', '保险退费', '配合总部落地活动']
+      ])
+      assert.match(b.template, /<template v-if="isMouse">\s*<view v-for="group in mouseGroups"/)
+      assert.match(b.template, /<template v-else><text class="group-title daily-title">日常管理/)
+    }
     const jobs = b.json("frequent.value.find(e => e.label === '岗位管理').to")
     assert.equal(jobs, ['keeper', 'also'].includes(who) ? '/pages/staff/online-jobs?s=2' : '/pages/staff/jobs')
   })
@@ -189,14 +197,14 @@ test('业务页：兼任听 hub 的；hub 还没回来或是上一家店的，�
 
 test('业务页模板：普通小院主理人没有每日概况和换工主理人专区；兼任的每日概况是线上任务；换工主理人、员工不变', () => {
   const t = sfc('pages/staff/business.vue').template.content
-  assert.match(t, /<template v-if="!isKeeper"><text class="group-title">每日概况<\/text><view class="owner-entry stay-entry daily-entry" hover-class="k-press-s" @click="go\(DAILY_PAGE\)">/)
+  assert.match(t, /<template v-if="!isKeeper && !isMouse"><text class="group-title">每日概况<\/text><view class="owner-entry stay-entry daily-entry" hover-class="k-press-s" @click="go\(DAILY_PAGE\)">/)
   assert.match(t, /<template v-if="alsoService \|\| \(isCityLead && cityLeadFull\)"><text v-if="alsoService" class="group-title">每日概况<\/text><view class="owner-entry stay-entry daily-entry" hover-class="k-press-s" @click="go\(staffStoreUrl\(ONLINE_DAILY_PAGE, hub\.storeId\)\)">/)
   assert.match(t, /<text>线上任务招募概况<\/text><text>招募中 · 招募缺口 · 待审核报名<\/text>/)
-  assert.match(t, /<template v-if="!isKeeper"><text class="group-title owner-title">换工主理人专区<\/text>/)
+  assert.match(t, /<template v-if="!isKeeper"><text class="group-title owner-title">城市鼠专区<\/text>/)
   // 旅居订单、日常管理对小院主理人还在
   assert.match(t, /<template v-if="canStay"><text class="group-title">旅居订单<\/text>/)
   assert.match(t, /<text class="group-title daily-title">日常管理<\/text>/)
-  assert.match(t, /<k-chip v-if="roleLabel" tone="ochre"><text>\{\{ roleLabel \}\}<\/text><\/k-chip>/)
+  assert.match(t, /<view v-if="!isMouse" class="business-context">[\s\S]*?<text class="k-meta">\{\{ roleLabel \|\| '当前门店' \}\}<\/text>/)
 })
 
 test('业务页：人才库对小院主理人不出；换工主理人还有（2026-11-03 简化后是两格直接进，不再弹菜单）', async (t) => {
@@ -242,6 +250,7 @@ function workbench(who, { pms, hubData, online, onlineFail, volunteers, recruitm
     onlineStaff: { value: false }, merchantStaff: { value: false }, merchantService: { value: who === 'service' }, cityLead: { value: false },
     experience: { account: { staffGrants: [] } }, ensureSession: async () => {}, hasStaffAccess: { value: true }, checkStaffTaskReminder() {}, hasManagerTasks: false,
     currentStaffStore: store, currentAlsoService: vue.computed(() => store.value.alsoService === true), staffStoreUrl: storeUrl, getSessionRevision: () => 1,
+    getMessageScopeKey: session.getMessageScopeKey,
     staffCan: can(who), staffTaskTodoCount: { value: 0 }, go: (u) => log.gone.push(u), toast() {}, absUrl: x => x,
     apiWorkbenchHome: async () => ({ data: { counts: {}, total: 5 } }),
     apiWorkbenchTodos: async () => ({ data: { groups: [{ title: '今天', items: [{ type: 'app_review', key: 'app_review:1', sub: '探店笔记' }] }], counts: {}, overdue: 0 } }),
@@ -260,7 +269,7 @@ const QUICK = {
   keeper: ['全部待办', '线上报名', '订单管理', '活动管理'],
   also: ['全部待办', '线上报名', '订单管理', '活动管理'],
   service: ['全部待办', '报名管理', '保险管理'],
-  manager: ['全部待办', '报名管理', '保险管理'],
+  manager: ['全部待办'],
   staff: ['全部待办', '报名管理', '保险管理']
 }
 const TODO_TABS = {
@@ -282,7 +291,13 @@ for (const who of Object.keys(ROLES)) {
     const w = workbench(who)
     t.after(w.stop)
     assert.deepEqual(w.json('quick.value.map(q => q.label)'), QUICK[who])
-    assert.deepEqual(w.json('todoTabs.value'), TODO_TABS[who])
+    if (['keeper','also'].includes(who)) {
+      assert.deepEqual(w.json('todoTabs.value'), ['全部','报名','活动'])
+      w.run("todoData.value.counts['订单'] = 2")
+      assert.deepEqual(w.json('todoTabs.value'), TODO_TABS[who])
+      w.run("todoData.value.counts['订单'] = 0")
+      assert.deepEqual(w.json('todoTabs.value'), ['全部','报名','活动'])
+    } else assert.deepEqual(w.json('todoTabs.value'), TODO_TABS[who])
     assert.deepEqual(w.json('publishEntries.value.map(p => p.label)'), PUBLISH[who])
   })
 }
@@ -294,8 +309,11 @@ test('招聘关闭：不展示发布、人才库和招募岗位，仍可处理�
   for (const view of [b, w, m]) t.after(view.stop)
   const labels = b.json('frequent.value.map(item => item.label)')
   for (const label of ['岗位管理', '人才库', '调度管理']) assert.ok(!labels.includes(label), label)
-  b.run("reviewEntries.value.find(item => item.label === '换工审核').open()")
-  assert.deepEqual(b.log.gone, ['/pages/staff/applications?jobType=volunteer&storeId=102'])
+  b.run("reviewEntries.value.find(item => item.label === '全部进度').open()")
+  assert.deepEqual(b.log.gone, ['/pages/staff/applications?storeId=102'])
+  b.run('recruitmentEnabled.value = true')
+  b.run("reviewEntries.value.find(item => item.label === '全部进度').open()")
+  assert.deepEqual(b.log.gone, ['/pages/staff/applications?storeId=102', '/pages/staff/applications?storeId=102'])
   assert.deepEqual(w.json('publishEntries.value.map(entry => entry.label)'), ['活动'])
   assert.match(m.template, /v-if="recruitmentEnabled" class="boards"/)
   assert.deepEqual(m.json('otherLinks.value.map(link => link.label)'), ['线上任务与成果', '任务发布费用', '评价管理'])
@@ -310,7 +328,7 @@ test('工作台 普通小院主理人：今日概览是旅居订单三格，点�
   assert.deepEqual(w.log.gets[0][1], { storeId: 102 })
   assert.deepEqual(w.log.hub, [102], '要取一次 hub 核对兼任开关，其余接口不调')
   assert.deepEqual(w.json('overview.value.map(i => [i.label, i.value, i.unit])'), [['今日到店', 3, '单'], ['今日离店', 2, '单'], ['待排房', 0, '单']])
-  assert.equal(w.run('roleLine.value'), '角色：小院主理人')
+  assert.equal(w.run('roleLine.value'), '门店工作台 · 小院主理人')
   assert.equal(w.json('priority.value.length'), 1)
   for (const i of [0, 1, 2]) w.run(`openOverview(overview.value[${i}])`)
   assert.deepEqual(w.log.gone, ['/pages/staff/stay-orders?allStays=1&tab=arrivals&storeId=102', '/pages/staff/stay-orders?allStays=1&tab=departures&storeId=102', '/pages/staff/stay-orders?allStays=1&tab=unassigned&storeId=102'])
@@ -350,7 +368,7 @@ test('工作台 兼任：多线上任务三格；优先处理最前面多两条�
   assert.deepEqual(w.log.gets.map(g => g[0]).sort(), ['/app/staff/daily/online', '/app/staff/stay/pms/overview'])
   assert.deepEqual(w.log.hub, [102])
   assert.deepEqual(w.json('onlineOverview.value.map(i => [i.label, i.value, i.unit])'), [['招募中', 2, '个'], ['招募缺口', 5, '人'], ['待审核报名', 1, '份']])
-  assert.equal(w.run('roleLine.value'), '角色：小院主理人 + 商家服务人')
+  assert.equal(w.run('roleLine.value'), '门店工作台 · 小院主理人 + 商家服务人')
   assert.deepEqual(w.json('priority.value.map(p => p.num + p.title)'), ['2条商家需求待接手', '1场活动待审核', '1份报名待审核'])
   await w.run('openTodo(priority.value[0]); openTodo(priority.value[1])')
   assert.deepEqual(w.log.gone, ['/pages/staff/service?storeId=102', '/pages/staff/service-activities?storeId=102'])
@@ -393,11 +411,26 @@ test('工作台 兼任的模板：线上任务那一排只在 alsoService 时显
   assert.match(t, /v-if="onlineError" class="overview-error" hover-class="k-press" @click="loadService"/)
 })
 
-test('工作台 换工主理人、员工：今日概览还是当地换工，单位是人；不调旅居和兼任的接口', async (t) => {
+test('工作台 城市鼠收到缺少授权数量的旧响应时，不得显示范围不明的统计', async (t) => {
+  const w = workbench('manager')
+  t.after(w.stop)
+  await w.show()
+  assert.deepEqual(w.log.gets, [['/app/staff/daily/volunteers', { storeId: 102 }]])
+  assert.equal(w.run('overviewError.value'), '授权门店概况暂时无法加载')
+  assert.deepEqual(w.json('overview.value.map(i => i.value)'), ['—', '—', '—'])
+  assert.equal(w.run('overviewCity.value'), '')
+})
+
+test('工作台 城市鼠、员工：今日概览还是当地换工，单位是人；不调旅居和兼任的接口', async (t) => {
+  // 来自 tests/steps/staff-daily-contract.cjs。联测读取本轮的实际响应，离线用例读取上次核实过的五个展示字段。
+  const sample = process.env.STAFF_DAILY_SAMPLE || path.resolve(APP, '../tests/fixtures/staff-daily-view.json')
+  const daily = JSON.parse(fs.readFileSync(sample, 'utf8'))
+  assert.equal(daily.storeCount, 1)
   for (const who of ['manager', 'staff']) {
-    const w = workbench(who)
+    const w = workbench(who, who === 'manager' ? { volunteers: daily } : {})
     t.after(w.stop)
     await w.show()
+    if (who === 'manager') assert.equal(w.run('mouseStoreCount.value'), 1)
     assert.deepEqual(w.log.gets, [['/app/staff/daily/volunteers', { storeId: 102 }]], who)
     assert.deepEqual(w.log.hub, [], who)
     assert.deepEqual(w.json('overview.value.map(i => [i.label, i.value, i.unit])'), [['招募缺口', 7, '人'], ['今日到达', 1, '人'], ['一周内离开', 0, '人']], who)
@@ -562,7 +595,13 @@ test('商家首页：「发布活动」后面是「我的活动」，提交后�
   // 活动入口要在「我发布的」列表上面：列表长的时候放下面要滑好几屏
   const homeTpl = h.template
   assert.equal(homeTpl.split("open('/pages/governance/mediation')").length - 1, 1)
-  assert.ok(homeTpl.indexOf('activityLinks') > homeTpl.indexOf('boards-tip') && homeTpl.indexOf('activityLinks') < homeTpl.indexOf('<text>我的需求') && homeTpl.indexOf('<text>我的需求') < homeTpl.indexOf('otherLinks'))
+  assert.deepEqual(h.json('merchantTabs'), [{key:'work',label:'办理业务'},{key:'requests',label:'我的需求'}])
+  assert.equal(h.run('merchantTab.value'), 'work')
+  assert.match(homeTpl, /@click="merchantTab = tab.key"/)
+  const workTab = homeTpl.split('<template v-if="merchantTab === \'work\'">')[1].split('</template>')[0]
+  assert.ok(workTab.indexOf('boards-tip') >= 0 && workTab.indexOf('activityLinks') > workTab.indexOf('boards-tip') && workTab.indexOf('activityLinks') < workTab.indexOf('otherLinks'))
+  assert.doesNotMatch(workTab, /request-tabs|需求记录/)
+  assert.match(homeTpl, /<template v-else>[\s\S]*?<text>需求记录<\/text>[\s\S]*?class="request-tabs"/)
   h.run("open(links.find(link => link.label === '我的活动').route)")
   assert.deepEqual(h.log.gone, ['/pages/staff/activities?storeId=9'])
   const page = sfc('pages/staff/activities.vue').template.content

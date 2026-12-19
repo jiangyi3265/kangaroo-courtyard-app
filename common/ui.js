@@ -93,7 +93,17 @@ export const mdhm = (v) => {
 export async function pickPaged(labels, title = '请选择') {
   if (labels.length <= 6) return sheetOnce(labels)
   const picked = await pickFromList(labels, { title })
-  if (picked !== PICKER_UNAVAILABLE) return picked
+  return picked === PICKER_UNAVAILABLE ? sheetPages(labels) : picked
+}
+
+/** 工作身份始终显示门店、角色及当前选择。页面栈满时仍能通过微信菜单切换。 */
+export async function pickWorkIdentity(labels, selectedIndex) {
+  const picked = await pickFromList(labels, { title: '选择工作身份', value: selectedIndex, identityList: true })
+  return picked === PICKER_UNAVAILABLE ? sheetPages(labels) : picked
+}
+
+async function sheetPages(labels) {
+  if (labels.length <= 6) return sheetOnce(labels)
   let offset = 0
   for (;;) {
     const items = labels.slice(offset, offset + 5).concat(['下一页…'])

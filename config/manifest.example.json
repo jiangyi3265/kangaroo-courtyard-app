@@ -58,6 +58,12 @@
             "minifyWXSS" : true
         },
         "packOptions" : {
+            "include" : [
+                { "type" : "file", "value" : "pages/pet/static/wood-house.jpg" },
+                { "type" : "file", "value" : "pages/pet/static/pet-peek.webp" },
+                { "type" : "folder", "value" : "pages/pet/static/room-items" },
+                { "type" : "folder", "value" : "pages/community/static/pet-faces" }
+            ],
             "ignore" : [
                 { "type" : "file", "value" : "static/media/kangaroo-atlas.png" }
             ]

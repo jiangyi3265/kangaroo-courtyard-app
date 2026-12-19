@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page team-reports">
+  <view class="k-page staff-surface team-reports">
     <k-topbar :title="detail ? detail.title : '团队报表'" back custom-back @back="back" />
     <view class="body">
       <view v-if="!ready" class="state">正在读取查阅权限…</view>
@@ -40,7 +40,7 @@ const ready=ref(false),allowed=ref(false),error=ref(''),loading=ref(false),rows=
 const cityOptions=computed(()=>[{cityId:null,name:'全部城市'},...cities.value]),images=computed(()=>String(detail.value?.images||'').split(',').filter(Boolean).map(absUrl))
 let seq=0,page=1,visible=false
 let accessRequest = 0
-const roleName = role => ({ keeper: '小院主理人', manager: '换工主理人', city_lead: '城市负责人' }[role] || '团队成员')
+const roleName = role => ({ keeper: '小院主理人', manager: '城市鼠', city_lead: '大区经理' }[role] || '团队成员')
 function invalidate(){
   accessRequest++; seq++; page=1
   rows.value=[]; detail.value=null; detailId.value=null; total.value=0

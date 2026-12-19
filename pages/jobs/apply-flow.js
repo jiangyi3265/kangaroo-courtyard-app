@@ -32,7 +32,7 @@ export function flowStepOf(status, workEndTime, arrivalStep) {
 
 // 进度条下面一句话：当前这一步在等什么（只说系统里真有的事）
 const HINTS = {
-  submitted: '资料已送到门店，主理人确认信息后会通知你约视频时间',
+  submitted: '资料已送到门店，审核通过后会通知你约视频时间',
   review_rejected: '这次没有通过门店审核，可以看看其他岗位',
   review_passed: '门店已通过你的资料，下一步选一个视频面试时间',
   interview_booked: '视频面试时间已约好，到点进入会议即可',
@@ -89,9 +89,9 @@ const DURATION_WORDS = { 7: '一周', 14: '两周', 15: '半个月', 30: '一个
 /** 30 →「一个月」，20 →「20天」 */
 export const durationLabel = (n) => DURATION_WORDS[Number(n)] || (Number(n) > 0 ? Number(n) + '天' : '')
 // 岗位没写最短期限时的默认：换宿一般一个月起，全职按三个月，兼职一周
-const DEFAULT_DAYS = { volunteer: 30, fulltime: 90, parttime: 7 }
-/** 预计时长默认 = 岗位最短期限（最短 30 天就默认「一个月」）；没写最短期限按类型给一个常见值 */
-export const defaultDuration = (minDays, jobType = 'volunteer') => (Number(minDays) > 0 ? Math.min(365, Number(minDays)) : (DEFAULT_DAYS[jobType] || 30))
+const DEFAULT_DAYS = { volunteer: 30, parttime: 7 }
+/** 全职由本人填写，最短期限仅用于校验。其他岗位优先使用最短期限。 */
+export const defaultDuration = (minDays, jobType = 'volunteer') => jobType === 'fulltime' ? '' : (Number(minDays) > 0 ? Math.min(365, Number(minDays)) : (DEFAULT_DAYS[jobType] || 30))
 // 选项最多几个：6 个正好两行三列；页面下面另有一整行「其他天数」自己填
 export const DURATION_MAX_OPTIONS = 6
 /**

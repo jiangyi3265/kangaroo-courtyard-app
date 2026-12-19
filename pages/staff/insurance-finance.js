@@ -35,7 +35,7 @@ export function departureQuote(row, date) {
 }
 // 已出单保单核定可退为 0 时，服务端以 rejected 结案（总部不审已出单退费），不是「未通过审核」
 export const refundLabel = row => row.status === 'pending' && row.departureDate
-  ? (row.verifiedDepartureDate ? (Number(row.amountFen) === 0 ? '可退为零，待城市负责人确认' : '待城市负责人退款') : '待核实离店日期') : row.status === 'rejected' && row.verifiedDepartureDate ? '可退为零，已结案' : ({ pending: '平台审核中', approved: '退款处理中', processing: '退款处理中', queued: '退款处理中', success: row.destination === 'balance' ? '已存入保险余额' : '已原路退回', refunded: row.destination === 'balance' ? '已存入保险余额' : '已原路退回', rejected: '未通过审核', closed: '退款未完成', failed: '退款未完成', abnormal: '退款异常，平台处理中' }[row.status] || '退款状态待核实')
+  ? (row.verifiedDepartureDate ? (Number(row.amountFen) === 0 ? '可退为零，待大区经理确认' : '待大区经理退款') : '待核实离店日期') : row.status === 'rejected' && row.verifiedDepartureDate ? '可退为零，已结案' : ({ pending: '平台审核中', approved: '退款处理中', processing: '退款处理中', queued: '退款处理中', success: row.destination === 'balance' ? '已存入保险余额' : '已原路退回', refunded: row.destination === 'balance' ? '已存入保险余额' : '已原路退回', rejected: '未通过审核', closed: '退款未完成', failed: '退款未完成', abnormal: '退款异常，平台处理中' }[row.status] || '退款状态待核实')
 export function initialFinanceState() {
   return { loading: false, busy: false, error: '', readForbidden: false, notice: '', context: {}, rows: [], account: { balanceFen: 0, entries: [] }, selectedId: '', linkedSelection: null,
     form: { appId: '', planId: '', startDate: '', method: 'wechat' }, refundForm: { departureDate: '', amount: '', reason: '', destination: 'original' },
@@ -190,7 +190,7 @@ export function createInsuranceFinance({ state: s, api, scope, allowed, confirm,
     const body = { ...(r.policyNo ? { departureDate: s.refundForm.departureDate } : { amountFen }), reason: s.refundForm.reason.trim() || (r.policyNo ? '义工离店退费' : ''), destination: s.refundForm.destination }
     if (body.reason.length < 2 || body.reason.length > 500) throw new Error('请填写 2 至 500 字退费原因')
     if (!['original', 'balance'].includes(body.destination) || (r.paymentMethod === 'balance' && body.destination !== 'balance')) throw new Error('余额缴费只能退回保险余额')
-    if (!(await confirm('提交退费申请', `申请 ¥${money(amountFen)}，${body.destination === 'balance' ? '预存本人保险余额，用于下次缴费' : '退回原支付渠道'}。${r.policyNo ? '离店日期可由换工主理人或城市负责人核实，再由城市负责人办理退款。' : '平台核实可退金额后处理，提交不代表退费成功。'}`)) || !current(t) || form !== JSON.stringify(s.refundForm) || String(r.applyId) !== String(s.selectedId)) return
+    if (!(await confirm('提交退费申请', `申请 ¥${money(amountFen)}，${body.destination === 'balance' ? '预存本人保险余额，用于下次缴费' : '退回原支付渠道'}。${r.policyNo ? '离店日期可由城市鼠或大区经理核实，再由大区经理办理退款。' : '平台核实可退金额后处理，提交不代表退费成功。'}`)) || !current(t) || form !== JSON.stringify(s.refundForm) || String(r.applyId) !== String(s.selectedId)) return
     const requestKey = stickyKey('refund:' + r.applyId, body), result = await api.refund(r.applyId, { ...body, requestKey })
     if (!current(t)) return
     const acknowledged = (result.data || result)?.refund

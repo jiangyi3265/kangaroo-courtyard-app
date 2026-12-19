@@ -1,3 +1,17 @@
+// 直营咨询按房型展示参考价，库存单位可能仍为「间」。在线预订须与服务端实际计费单位一致。
+export function roomPriceUnit(row, direct = false, guests = 1) {
+  if (!row) return ''
+  if (direct) {
+    const name = String(row.typeName || '').trim()
+    if (name) return name.includes('大床') ? '整间价' : '单个床位价'
+  }
+  if (row.unitLabel === '床位') {
+    const count = Number(guests)
+    return Number.isInteger(count) && count > 1 ? count + '个床位合计' : '单个床位价'
+  }
+  return row.unitLabel === '间' ? '整间价' : ''
+}
+
 // Prices are server quotes for the same arrival date, never cheapest-night × days.
 export function periodDisplay(row, from = false) {
   const periods = Array.isArray(row?.periodPrices) ? row.periodPrices : []
@@ -24,7 +38,7 @@ export function lowestPeriods(rooms) {
 }
 
 // A room card shows fixed-duration quotes separately from the selected dates.
-export function bookingPriceDisplay(row) {
+export function bookingPriceDisplay(row, guests = 1) {
   const periods = Array.isArray(row?.periodPrices) ? row.periodPrices : []
   const find = nights => periods.find(p => Number(p.nights) === nights)
   const money = value => {
@@ -39,6 +53,7 @@ export function bookingPriceDisplay(row) {
     return label + '（' + nights + '晚）' + (price == null ? '待查询' : quote.bookable === false ? '暂无空房' : '¥' + price)
   }
   return {
+    priceUnit: roomPriceUnit(row, false, guests),
     price: money(week?.payFen) ?? '--',
     weekUnavailable: week?.bookable === false,
     periodText: line(15, '半个月') + '\n' + line(30, '一个月'),

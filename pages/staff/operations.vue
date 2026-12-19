@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page ops-page">
+  <view class="k-page staff-surface ops-page">
     <k-topbar :title="overdueRoute ? '逾期纠纷' : '日报与月度任务'" back />
     <view v-if="overdueRoute" class="ops-body">
       <view v-if="error" class="error"><text>{{ error }}</text><button @click="openOverdueCases">重新打开</button></view>
@@ -8,20 +8,21 @@
     <template v-else>
     <k-subscribe scenes="ops_daily,ops_weekly,ops_monthly" label="订阅日报、周报与月度提醒" />
     <view class="ops-body">
-      <view class="intro"><text class="eyebrow">把今天理清楚</text><text class="intro-title">工作有记录，进度看得见</text><text class="muted">北京时间 17:30预填 · 18:00定稿 · 18:30催报</text></view>
       <view class="tabs"><button v-for="t in tabs" :key="t.key" :class="{on: tab===t.key}" @click="setTab(t.key)">{{ t.label }}</button></view>
       <view v-if="error" class="error"><text>{{ error }}</text><button @click="reload">重新加载</button></view>
       <view v-if="busy && !report && !summary" class="empty">正在读取工作记录…</view>
       <template v-if="tab === 'today'">
         <picker v-if="access.scopes.length" :range="scopeLabels" :value="scopeIndex" @change="chooseScope"><view class="selector"><text>{{ scopeLabels[scopeIndex] }}</text><text>切换 ▾</text></view></picker>
-        <view v-if="!access.scopes.length && loaded" class="empty">当前身份无需填报日报。城市负责人可在历史记录中查看授权范围内的日报。</view>
+        <view v-if="!access.scopes.length && loaded" class="empty">当前身份无需填报日报。大区经理可在历史记录中查看授权范围内的日报。</view>
         <template v-if="report">
+          <ops-progress :items="report.progress || []" />
           <view class="paper report-head"><view class="between"><text class="section-title">{{ report.bizDate }} · {{ roleName(report.roleCode) }}</text><text class="status">{{ report.status === 'submitted' ? '已提交' : '草稿' }}</text></view><text class="muted">{{ report.cityName }} · {{ report.ownerName }}{{ report.auto?.standIn ? '（代岗）' : '' }}</text><text class="muted">{{ report.windowStart }} 至 {{ report.dataCutoff }}</text><text v-if="!report.finalData" class="notice">当前是预填数据，18:00后刷新即可核对全天数据并提交。</text><text v-if="report.auto?.lateSnapshot" class="notice">本次数据为截止后补生成，请核对库存及在岗等状态类数据。</text><button class="minor" :disabled="busy" @click="refreshReport">刷新数据</button></view>
           <view v-if="report.correctedAt" class="paper"><text class="notice">后台于 {{ report.correctedAt }} 修订本日报。{{ report.correctionReason }}</text><button class="minor" @click="showChanges">查看修改记录</button></view>
-          <ops-progress :items="report.progress" />
           <view v-if="report.roleCode==='keeper' && report.auto?.weekActivityMissing>0" class="paper"><text class="notice">本周还需发布 {{ report.auto.weekActivityMissing }} 场活动，请在下方填写未来两天活动计划。</text></view>
-          <view v-if="report.auto?.business?.length" class="paper"><text class="section-title">自动统计</text><view v-for="f in report.auto.business" :key="f.label" class="metric"><view class="between"><text>{{ f.label }}</text><text class="metric-value">{{ f.value == null ? '—' : f.value }} {{ f.unit }}</text></view><text class="source">{{ f.source }}</text></view></view>
-          <view v-for="line in report.auto?.workforce || []" :key="line.type" class="paper"><text class="section-title">{{ line.title }}</text><view v-for="f in line.fields" :key="f.label" class="metric"><view class="between"><text>{{ f.label }}</text><text class="metric-value">{{ f.value == null ? '—' : f.value }} {{ f.unit }}</text></view><text class="source">{{ f.source }}</text></view></view>
+          <!-- 12-04 主人：换工主理人日报专门留「店铺投诉」一块（自动数：今日新投诉 / 今日已解决 / 超时未处理，只算名下的店）；有新投诉或超时时下面的「投诉处理说明」必填（服务端定） -->
+          <view v-if="report.auto?.complaints" class="paper"><view class="between ops-fold t-M-staff-operations-L23" hover-class="k-press" @click="toggleSection('complaints')"><text class="section-title">店铺投诉</text><k-icon :name="expanded['complaints'] ? 'chevron-up' : 'chevron-down'" :size="16" color="muted"/></view><template v-if="expanded['complaints']"><view class="metric"><view class="between"><text>今日新投诉</text><text class="metric-value">{{ report.auto.complaints.newToday || 0 }} 条</text></view></view><view class="metric"><view class="between"><text>今日已解决</text><text class="metric-value">{{ report.auto.complaints.resolvedToday || 0 }} 条</text></view></view><view class="metric"><view class="between"><text>超时未处理</text><text class="metric-value" :class="{ warn: report.auto.complaints.overdue > 0 }">{{ report.auto.complaints.overdue || 0 }} 条</text></view></view></template></view>
+          <view v-if="report.auto?.business?.length" class="paper"><view class="between ops-fold t-M-staff-operations-L24" hover-class="k-press" @click="toggleSection('business')"><text class="section-title">自动统计</text><k-icon :name="expanded['business'] ? 'chevron-up' : 'chevron-down'" :size="16" color="muted"/></view><template v-if="expanded['business']"><view v-for="f in report.auto.business" :key="f.label" class="metric"><view class="between"><text>{{ f.label }}</text><text class="metric-value">{{ f.value == null ? '—' : f.value }} {{ f.unit }}</text></view><text class="source">{{ f.source }}</text></view></template></view>
+          <view v-for="line in report.auto?.workforce || []" :key="line.type" class="paper"><view class="between ops-fold t-M-staff-operations-L25" hover-class="k-press" @click="toggleSection(line.type)"><text class="section-title">{{ line.title }}</text><k-icon :name="expanded[line.type] ? 'chevron-up' : 'chevron-down'" :size="16" color="muted"/></view><template v-if="expanded[line.type]"><view v-for="f in line.fields" :key="f.label" class="metric"><view class="between"><text>{{ f.label }}</text><text class="metric-value">{{ f.value == null ? '—' : f.value }} {{ f.unit }}</text></view><text class="source">{{ f.source }}</text></view></template></view>
           <template v-if="report.roleCode === 'keeper'">
             <view class="paper"><text class="section-title">线下收支</text><text class="muted">只记录本窗口内未在系统记账的收支，避免重复计算。</text><view class="field"><text>线下收入（元） *</text><input v-model="manual.offlineIncome" type="digit" :disabled="!editable" placeholder="没有收入请填0" @input="dirty=true" /></view>
               <view v-for="(entry,i) in manual.expenses" :key="i" class="expense"><view class="between"><text>支出 {{ i+1 }}</text><button v-if="editable" class="text-btn" @click="removeExpense(i)">删除</button></view><picker mode="date" :value="entry.date" :disabled="!editable" @change="entry.date=$event.detail.value;dirty=true"><view class="selector">{{ entry.date || '选择支出日期' }}</view></picker><input v-model="entry.item" :disabled="!editable" maxlength="100" placeholder="支出项目 *" @input="dirty=true" /><input v-model="entry.amount" type="digit" :disabled="!editable" placeholder="金额（元） *" @input="dirty=true" /><input v-model="entry.handler" :disabled="!editable" maxlength="64" placeholder="经手人 *" @input="dirty=true" /></view>
@@ -32,7 +33,7 @@
           <view class="paper"><text class="section-title">今日记录与明日计划</text><text class="muted">带 * 的项目提交时必填；没有问题请填写“无”。</text><view v-for="f in manualFields" :key="f.key" :id="'ops-field-'+f.key" class="field"><text>{{ f.label }}{{ f.required ? ' *' : '' }}</text><input v-if="f.type==='text' || f.type==='number'" v-model="manual[f.key]" :type="f.type==='number'?'digit':'text'" :disabled="!editable" :maxlength="f.max || 1000" :placeholder="f.placeholder || '请填写'" @input="dirty=true" /><textarea v-else v-model="manual[f.key]" :disabled="!editable" :maxlength="f.max || 1000" auto-height :placeholder="f.placeholder || '请填写'" @input="dirty=true" /></view></view>
           <view v-if="report.auto?.issues?.length" class="paper"><text class="section-title">本期异常记录</text><view v-for="issue in report.auto.issues" :key="issue.caseId" class="activity"><text>{{ issue.caseNo }} · {{ issue.category }}</text><text class="muted">{{ issue.closedAt ? '已闭环' : '待跟进' }} · {{ issue.createTime }}</text></view></view>
           <view v-if="severe.length" class="paper"><text class="section-title">补救计划</text><text class="notice">以下任务严重落后，填写可执行的补救计划后才能提交。</text><view v-for="p in severe" :key="p.targetId" class="field"><text>{{ p.label }} *</text><textarea v-model="manual.remedies[String(p.targetId)]" :disabled="!editable" maxlength="1000" auto-height placeholder="准备做什么、什么时候完成？" @input="dirty=true" /></view></view>
-          <view class="paper"><text class="section-title">今日小结</text><text class="summary-text">{{ report.summaryText }}</text><text v-if="dirty" class="muted">保存后，小结会同步更新。</text></view>
+
           <view v-if="!editable" class="download-row"><button @click="download('daily',report.reportId,'pdf')">导出PDF</button><button @click="download('daily',report.reportId,'xlsx')">导出Excel</button></view>
         </template>
       </template>
@@ -56,6 +57,9 @@ import { ensureSession, hasStaffAccess, currentStaffStore, selectStaffStore, get
 import { downloadDoc } from '@/common/upload.js'
 import { toast } from '@/common/screen.js'
 import OpsProgress from './components/ops-progress.vue'
+// 12-04 日报里的「店铺投诉」一块点「去处理」到投诉处理页
+const expanded = ref({})
+function toggleSection(key) { expanded.value = { ...expanded.value, [key]: !expanded.value[key] } }
 const api='/app/operations', tab=ref('today'), error=ref(''),busy=ref(false),saving=ref(false),loaded=ref(false),dirty=ref(false)
 const access=ref({scopes:[],observerCities:[]}),scopeIndex=ref(0),report=ref(null),summary=ref(null),manual=ref({expenses:[],remedies:{}}),month=ref(''),history=ref({mine:[],observed:[],monthly:[]})
 const tabs=[{key:'today',label:'今日填报'},{key:'monthly',label:'月度总结'},{key:'history',label:'历史记录'}]
@@ -66,7 +70,7 @@ function openOverdueCases() {
   error.value = ''
   uni.redirectTo({ url: overdueRoute.value, fail: () => { error.value = '逾期纠纷未能打开，请重试。' } })
 }
-const roleName=r=>r==='keeper'?'小院主理人':'换工主理人'
+const roleName=r=>r==='keeper'?'小院主理人':'城市鼠'
 const scopeLabels=computed(()=>access.value.scopes.map(s=>s.cityName+' · '+roleName(s.roleCode)+(s.standIn?'（代岗）':'')))
 const editable=computed(()=>!!report.value?.editable)
 const severe=computed(()=>(report.value?.progress || []).filter(p=>p.status==='severe'))
@@ -80,7 +84,7 @@ const activityStatus=s=>({open:'报名中',paused:'已暂停',closed:'报名截�
 const modal=opts=>new Promise((resolve,reject)=>uni.showModal({...opts,success:resolve,fail:reject}))
 const message=e=>e?.message||e?.msg||'读取失败，请重试'
 async function discard(){if(!dirty.value)return true;return (await modal({title:'有未保存的修改',content:'切换前请确认，未保存的内容将丢失。',confirmText:'继续切换'})).confirm}
-function adopt(data){report.value=data;manual.value=JSON.parse(JSON.stringify({...data.manual,expenses:data.manual?.expenses||[],remedies:data.manual?.remedies||{}}));dirty.value=false;if(data.editable&&data.canSubmit&&severe.value.length&&prompted!==String(data.reportId)){prompted=String(data.reportId);uni.showModal({title:'月度进度需要关注',content:'有 '+severe.value.length+' 项任务严重落后，请在日报下方填写补救计划。',showCancel:false})}}
+function adopt(data){if(report.value?.reportId!==data.reportId)expanded.value={};report.value=data;manual.value=JSON.parse(JSON.stringify({...data.manual,expenses:data.manual?.expenses||[],remedies:data.manual?.remedies||{}}));dirty.value=false;if(data.editable&&data.canSubmit&&severe.value.length&&prompted!==String(data.reportId)){prompted=String(data.reportId);uni.showModal({title:'月度进度需要关注',content:'有 '+severe.value.length+' 项任务严重落后，请在日报下方填写补救计划。',showCancel:false})}}
 async function run(fn){const own=++version,started=getSessionRevision();busy.value=true;error.value='';try{const data=await fn();if(own!==version||started!==getSessionRevision())return null;return data?.data}catch(e){if(own===version)error.value=message(e);return null}finally{if(own===version)busy.value=false}}
 async function openToday(){const s=access.value.scopes[scopeIndex.value];if(!s)return;const r=await run(()=>post(api+'/daily/open',{cityId:s.cityId,roleCode:s.roleCode,standIn:!!s.standIn,date:access.value.today}));if(r)adopt(r)}
 async function reload(){if(dirty.value&&!(await discard()))return;try{
@@ -148,4 +152,5 @@ input,textarea{border-color:var(--k-line2);border-radius:10px;background:var(--k
 .empty{color:var(--k-muted)}
 .error{background:var(--k-alert-soft);border:0;color:var(--k-alert)}
 .error button{background:var(--k-paper);color:var(--k-alert);border-radius:999px}
+.complaint-link{font-size:13px;font-weight:500;color:var(--k-red-deep)}
 </style>

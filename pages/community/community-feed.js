@@ -37,7 +37,7 @@ export const restoreType = (saved, fallback = '找搭子') => {
 export const typeOfKind = (kind) => Object.keys(PUBLISH_KIND).find(name => PUBLISH_KIND[name] === kind) || ''
 
 // 找搭子分类（和服务端 CATEGORY_LABEL 一一对应）
-export const BUDDY_CATS = ['全部', '徒步登山', '摄影', '拼饭', '美食分享', '骑行', '跑步', '其他']
+export const BUDDY_CATS = ['全部', '一起做换工', '徒步登山', '摄影', '拼饭', '美食分享', '骑行', '跑步', '其他']
 export const CAT_KEY = { 徒步登山: 'hike', 摄影: 'photo', 拼饭: 'meal', 美食分享: 'food', 骑行: 'ride', 跑步: 'run', 其他: 'other' }
 // 找搭子卡片没有图时，左边放分类小图标 + 出发日期，不拿「暂无图片」占位图凑
 export const CAT_ICON = { hike: 'mountain', photo: 'camera', meal: 'utensils', food: 'coffee', ride: 'bike', run: 'footprints', other: 'users' }

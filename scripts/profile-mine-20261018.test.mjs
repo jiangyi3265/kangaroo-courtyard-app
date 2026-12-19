@@ -101,6 +101,158 @@ test('简历与机会：简历页标题改名，概览下半部分直接进入�
   for (const name of ['resume', 'opportunities', 'follows', 'orders', 'merchant']) assert.ok(profile.includes(name), name)
 })
 
+test('#433 简历卡片可补写技能、重试和打开岗位，按实际来源显示结果', async t => {
+  let data = { skills: [], jobs: [], matchMode: 'none' }
+  const routes = []
+  const h=runSetup('pages/profile/resume.vue', {
+    experience:{account:{id:1}}, getSessionRevision:()=>0, useScreen:()=>vue.ref(1), absUrl:path=>path,
+    R:{opportunities:'/pages/profile/opportunities'}, go:path=>routes.push(path),
+    apiOpportunities:async()=>{ if (!data) throw Error('offline'); return {data} }
+  })
+  t.after(h.stop)
+  const template=readSfc('pages/profile/resume.vue').template.content
+  assert.match(template,/依据你的技能特长，AI 帮你匹配/)
+  const button=vue.compile(template.match(/<k-button [^>]*@click="openOpportunities"[^>]*>/)[0],{isCustomElement:()=>true})
+  const view=vue.proxyRefs(h.run('({oppLoaded,oppError,oppAction,openOpportunities})'))
+  const props=()=>button(view,[]).props
+  h.run("skill.value='啥都会'")
+  await h.run('loadOpp()')
+  assert.equal(props().label,'补充技能特长')
+  props().onClick()
+  assert.equal(h.run('s.value'),3)
+  h.run('s.value=1')
+  data={skills:['咖啡制作'],jobs:[{jobId:7,matchKind:'direct'}],matchMode:'rules'}
+  await h.run('loadOpp()')
+  assert.equal(h.run('oppSummary.value'),'按技能标签找到 1 个在招岗位')
+  data=null
+  await h.run('loadOpp()')
+  assert.equal(props().label,'重新匹配')
+  assert.match(h.run('oppSummary.value'),/重试/)
+  data={skills:['咖啡制作'],jobs:[{jobId:7,matchKind:'direct'},{jobId:8,matchKind:'related'}],matchMode:'ai'}
+  await props().onClick()
+  assert.match(h.run('oppSummary.value'),/2 个在招岗位，含 AI 补充的 1 个/)
+  assert.equal(props().label,'查看匹配机会')
+  props().onClick()
+  assert.deepEqual(routes,['/pages/profile/opportunities?s=2'])
+})
+
+test('#433 匹配列表可进真实详情，返回刷新，普通推荐与技能匹配分开',async t=>{
+  const routes=[],hooks={}
+  const job={jobId:77,title:'咖啡师',matchKind:'direct'}, next={jobId:78,title:'拉花',matchKind:'related'}
+  let data={skills:['咖啡制作'],jobs:[job,next],matchMode:'ai'}
+  const h=runSetup('pages/profile/opportunities.vue',{
+    experience:{account:{id:1}},getSessionRevision:()=>0,ensureSession:async()=>{},
+    useScreen:(_,opts)=>{hooks.load=opts.onLoad;return vue.ref(2)},onShow:f=>{hooks.show=f},
+    apiResume:async()=>({data:{resume:{}}}),apiOpportunities:async()=>{if(!data)throw Error('offline');return {data}},
+    absUrl:x=>x,R:{jobDetail:'/pages/jobs/detail'},go:path=>routes.push(path)
+  })
+  t.after(h.stop)
+  hooks.show()
+  await hooks.load()
+  await vue.nextTick()
+  assert.match(h.run('matchHeading.value'),/AI 补充了 1 个/)
+  assert.deepEqual(h.json('jobs.value.map(j=>j.match)'),['技能','相近技能'])
+  h.run('openDetail(jobs.value[1])')
+  assert.deepEqual(routes,['/pages/jobs/detail?jobId=78'])
+  data={skills:['咖啡制作'],jobs:[job],matchMode:'rules'}
+  hooks.show()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(h.run('jobs.value.length'),1)
+  assert.match(h.run('matchHeading.value'),/按你的技能标签/)
+  data={skills:[],jobs:[],recommendations:[job],matchMode:'none'}
+  await h.run('loadJobs()')
+  assert.equal(h.run('skillBased.value'),false)
+  assert.equal(h.run('recs.value[0].tag'),'')
+  data=null
+  await h.run('loadJobs()')
+  assert.match(h.run('jobsError.value'),/再试/)
+  assert.equal(h.run('jobs.value.length'),0)
+})
+
+const deferredMatch = () => {
+  let resolve,reject
+  const promise=new Promise((ok,fail)=>{resolve=ok;reject=fail})
+  return {promise,resolve,reject}
+}
+const matchResume = name => ({data:{resume:{name,age:23,phone:'13800000000',skillText:'摄影'}}})
+const matchLegal = {termsVersion:'a',privacyVersion:'b'}
+async function opportunityHarness(t, overrides={}) {
+  const hooks={}, calls=[], routes=[], toasts=[]
+  const experience=vue.reactive({account:{id:1}})
+  let revision=1
+  const h=runSetup('pages/profile/opportunities.vue',{
+    experience, getSessionRevision:()=>revision, ensureSession:async()=>{},
+    useScreen:(_,opts)=>{hooks.load=opts.onLoad;return vue.ref(2)},onShow:f=>{hooks.show=f},onUnmounted:f=>{hooks.stop=f},
+    apiResume:async()=>matchResume('甲'), apiOpportunities:async()=>({data:{skills:['摄影'],jobs:[{jobId:88,title:'摄影师'}]}}),
+    loadLegalVersions:async()=>matchLegal,apiSubmitApplication:async body=>{calls.push(body);return {data:{appId:23}}},
+    R:{jobProgress:'/progress'}, go:path=>routes.push(path), toast:text=>toasts.push(text), errText:e=>e.message,
+    setTimeout:cb=>{hooks.redirect=cb},...overrides
+  })
+  t.after(()=>{hooks.stop();h.stop()})
+  hooks.show()
+  await hooks.load()
+  h.run("toApply(jobs.value[0]);date.value='2027-01-01';days.value='7';agreed.value=true;readVersions.value={terms:'a',privacy:'b'}")
+  return {...h,hooks,calls,routes,toasts,switchAccount(id){revision++;experience.account=id?{id}:null}}
+}
+test('#433 旧简历和旧匹配结果不能覆盖新账号，切换时立即清空报名表',async t=>{
+  const old=deferredMatch(),oldJobs=deferredMatch(),next=deferredMatch()
+  let reads=0,lists=0
+  const h=await opportunityHarness(t,{
+    apiResume:async()=>[matchResume('甲'),old.promise,next.promise][reads++],
+    apiOpportunities:async()=>[ {data:{skills:['摄影'],jobs:[{jobId:88}]}},oldJobs.promise,{data:{skills:['接待'],jobs:[{jobId:99}]}} ][lists++]
+  })
+  const stale=h.run('loadResume()'),staleJobs=h.run('loadJobs()')
+  h.run("dateOpen.value=true; idemKey='old'")
+  h.switchAccount(2)
+  assert.deepEqual(h.json('[s.value,rd.value.resume,picked.value,date.value,days.value,dateOpen.value,agreed.value,readVersions.value,idemKey,submitting.value]'),[2,{},null,'','',false,false,{},'',false])
+  next.resolve(matchResume('乙'))
+  await new Promise(resolve=>setImmediate(resolve))
+  old.resolve(matchResume('甲'));oldJobs.resolve({data:{skills:['摄影'],jobs:[{jobId:88}]}})
+  await Promise.all([stale,staleJobs])
+  assert.equal(h.run('rd.value.resume.name'),'乙')
+  assert.equal(h.run('jobs.value[0].jobId'),99)
+  assert.deepEqual(h.toasts,[])
+})
+test('#433 一键报名等待协议时重登同一账号，旧简历不得提交',async t=>{
+  const pending=deferredMatch()
+  const h=await opportunityHarness(t,{loadLegalVersions:()=>pending.promise})
+  const old=h.run('submit()')
+  assert.equal(h.run('submitting.value'),true)
+  h.switchAccount(1)
+  pending.resolve(matchLegal)
+  await old
+  assert.deepEqual(h.calls,[])
+  assert.equal(h.run('picked.value'),null)
+  assert.equal(h.run('submitting.value'),false)
+})
+test('#433 同账号读取失败清空简历，乱序响应不能复活旧简历',async t=>{
+  const pending=deferredMatch()
+  let count=0
+  const h=await opportunityHarness(t,{apiResume:async()=>{
+    if (++count===1) return matchResume('甲')
+    if (count===2) return pending.promise
+    throw Error('断网')
+  }})
+  const stale=h.run('loadResume()')
+  await h.run('loadResume()')
+  pending.resolve(matchResume('以前的甲'))
+  await stale
+  await h.run('submit()')
+  assert.equal(h.run('resumeError.value'),true)
+  assert.deepEqual(h.json('rd.value.resume'),{})
+  assert.deepEqual(h.calls,[])
+})
+test('#433 正常一键报名使用本人简历，退出后不再执行旧进度页跳转',async t=>{
+  const h=await opportunityHarness(t)
+  await h.run('submit()')
+  assert.equal(h.calls.length,1)
+  assert.equal(h.calls[0].jobId,88)
+  assert.equal(h.calls[0].name,'甲')
+  h.switchAccount(null)
+  h.hooks.redirect()
+  assert.deepEqual(h.routes,[])
+})
+
 test('简历与机会 / 技能匹配机会：没有技能标签时不写「xx%匹配」，提示把技能写具体；有标签才列机会（10-19 复查）', async (t) => {
   const job = { jobId: 9, title: '咖啡师', score: 95, typeLabel: '换宿', storeName: '喜洲小院', city: '大理' }
   const make = (opp, skillText) => {
@@ -154,9 +306,13 @@ test('成为商家：profile 分包新页面，两个接口；前端先挡漏填
     apiSubmitMerchantApply: async (b) => { posted.push(b); return { data: { approved: false, message: '已提交，袋鼠小院会尽快电话联系你', latest: { open: true, status: 'new' } } } }
   })
   t.after(h.stop)
+  h.run('draftOwner = experience.account.id')
   await h.run('submit()')
   assert.equal(toasts.pop(), '请填写联系人')
   h.run("form.contactName = '阿杰'")
+  await h.run('submit()')
+  assert.equal(toasts.pop(), '请填写门店联系电话')
+  h.run("contactPhone.value = '13800001234'")
   await h.run('submit()')
   assert.equal(toasts.pop(), '请选择城市')
   h.run("Object.assign(form, { city: '大理', storeType: 'homestay', storeName: '喜洲小院' })")

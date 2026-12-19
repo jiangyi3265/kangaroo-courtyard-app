@@ -60,6 +60,44 @@ function runModule(source, stubs, filename) {
 }
 const runSetup = (rel, plat, stubs) => runModule(platform(readSfc(rel).scriptSetup.content, plat), stubs, rel + ':' + plat)
 
+test('拍照、拒权、超限与取消分别处理，用户点击去设置才调用设置', async t => {
+  const wx = { chooseMedia: opt => {
+    assert.deepEqual(plain(opt.sourceType), ['camera'])
+    opt.fail({errMsg:'chooseMedia:fail auth deny'})
+  }, showModal: opt => { wx.modal = opt }, openSetting: () => { wx.opened = true } }
+  const h = runModule(platform(read('common/upload-avatar.js'),'MP-WEIXIN'), {wx}, 'upload-avatar.js')
+  t.after(h.stop)
+  assert.equal(await h.run("pickAvatarImage('camera')"),null)
+  assert.equal(wx.opened,undefined)
+  wx.modal.success({confirm:true})
+  assert.equal(wx.opened,true)
+  wx.modal=null
+  wx.chooseMedia=opt=>opt.fail({errMsg:'chooseMedia:fail cancel'})
+  assert.equal(await h.run("pickPersonalMedia('image')"),null)
+  assert.equal(wx.modal,null)
+  wx.chooseMedia=opt=>opt.success({tempFiles:[{tempFilePath:'tmp',size:201*1024*1024}]})
+  await assert.rejects(h.run("pickPersonalMedia('image')"), /20MB/)
+  await assert.rejects(h.run("pickPersonalMedia('video')"), /200MB/)
+  wx.chooseMedia=opt=>opt.success({tempFiles:[{tempFilePath:'tmp',size:32}]})
+  assert.equal(await h.run("pickPersonalMedia('portrait')"),'tmp')
+})
+test('Word 简历允许大写后缀和无后缀临时路径，拒绝 DOC、超限和非文档',async t=>{
+  const wx={chooseMessageFile:opt=>opt.success({tempFiles:[{name:wx.name,path:'wxfile://tmp',size:wx.size}]})}
+  const h=runModule(platform(read('pages/profile/resume-import.js'),'MP-WEIXIN'),{wx},'resume-import.js')
+  t.after(h.stop)
+  for (const name of ['简历.DOCX','简历.pdf','简历.txt']) {
+    wx.name=name
+    assert.equal(await h.run('chooseResumeDocument()'),'wxfile://tmp')
+  }
+  wx.name='简历.doc'
+  await assert.rejects(h.run('chooseResumeDocument()'),/另存为 DOCX/)
+  wx.name='简历.exe'
+  await assert.rejects(h.run('chooseResumeDocument()'),/请选择/)
+  wx.name='简历.docx';wx.size=6*1024*1024
+  await assert.rejects(h.run('chooseResumeDocument()'),/5MB/)
+  wx.chooseMessageFile=opt=>opt.fail({errMsg:'cancel'})
+  assert.equal(await h.run('chooseResumeDocument()'),null)
+})
 // ---------------------------------------------------------------- 头像裁切（pages/profile/index.vue）
 function avatar(plat, stubs) {
   const calls = { uploads: [], saves: [], toasts: [] }
@@ -142,7 +180,10 @@ test('登录完善页可从微信相册选一个压缩图片，预览后点保�
     uploadTo: async (url,path) => { calls.uploads.push([url,path]); return {data:{url:'/profile/upload/new.jpg'}} }
   }, 'upload-avatar.js')
   const src = readSfc('pages/auth/login.vue').scriptSetup.content
-  const h = runModule(src.slice(src.indexOf('const profileNickname='),src.indexOf('// Explicit user login')), {
+  const start = src.indexOf('const profileNickname=')
+  const end = src.indexOf('const startAccountLogin =', start)
+  assert.ok(start >= 0 && end > start, '未找到登录完善资料的代码范围')
+  const h = runModule(src.slice(start, end), {
     submitting: vue.ref(false), pageActive: true, experience: { account:{id:7} }, s:vue.ref(5),
     apiSaveMeProfile: async p => calls.saved.push(plain(p)), refreshAccount: async () => {},
     completeEntry: () => { calls.entered++ }, ...helpers.run('({pickAvatarImage,avatarPickerError,uploadAvatar})')
@@ -789,7 +830,7 @@ test('收藏与关注：「我的」进 follows ?mode=fav；收藏分 岗位 / �
   const m = runSetup('pages/profile/follows.vue', 'MP-WEIXIN', {
     onLoad: f => { load = f }, onShow() {}, onPullDownRefresh() {}, onUnmounted() {},
     experience: vue.reactive({ account: { id: 7 } }), ensureSession: async () => {}, getSessionRevision: () => 0,
-    communityEnabled, stayBookingEnabled, privateChatEnabled: vue.ref(true),
+    communityEnabled, stayBookingEnabled, privateChatEnabled: vue.ref(true), recruitmentEnabled: vue.ref(true), refreshFeatures: async () => {},
     apiActivityFavorites: async () => ({ data: [{ activityId: 9, title: '摄影徒步' }] }),
     go: u => gone.push(u), R: { activity: '/a', jobDetail: '/j', stayShop: '/shop' }, toast() {}
   })

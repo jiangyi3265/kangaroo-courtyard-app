@@ -7,11 +7,11 @@
     <text class="body">{{experience.account ? (error || '暂时无法读取这条提醒') : '请登录后查看收到的提醒'}}</text>
     <k-button v-if="!experience.account" @click="login">去登录</k-button>
     <template v-else>
-      <k-button block @click="load">重新读取</k-button>
-      <template v-if="mode==='staff' && staffIdentities.length"><text class="body">可选择你已有的工作身份重新核对：</text><k-button v-for="grant in staffIdentities" :key="staffGrantKey(grant)" type="secondary" block @click="choose(grant)">{{staffIdentityLabel(grant)}}</k-button></template>
+      <k-button block :label="hasId ? '重新读取' : '返回消息'" @click="retryOrInbox" />
+      <template v-if="hasId && mode==='staff' && staffIdentities.length"><text class="body">可选择你已有的工作身份重新核对：</text><k-button v-for="grant in staffIdentities" :key="staffGrantKey(grant)" type="secondary" block @click="choose(grant)">{{staffIdentityLabel(grant)}}</k-button></template>
     </template>
   </view>
-  <k-subscribe label="订阅后续微信提醒"/>
+  <k-subscribe v-if="hasId && mode!=='staff' && experience.mode!=='staff'" label="订阅后续微信提醒"/>
  </view></view>
 </template>
 <script setup>
@@ -23,7 +23,14 @@ import {staffIdentityForMessageScope} from '@/common/staff-identities.js'
 import {go} from '@/common/screen.js'
 const loading=ref(false),opening=ref(false),message=ref(null),error=ref(''),mode=ref('user')
 let id='',sequence=0,initialScope='',requestScope=null
-onLoad(q=>{id=String(q?.id||'');mode.value=q?.mode==='staff'?'staff':'user';initialScope=String(q?.scope||'')})
+const hasId=ref(false)
+onLoad(q=>{
+  id=String(q?.id||'')
+  hasId.value=/^\d+$/.test(id) && !/^0+$/.test(id)
+  mode.value=q?.mode==='staff'?'staff':'user'
+  initialScope=String(q?.scope||'')
+})
+const retryOrInbox=()=>hasId.value ? load() : go('/pages/messages/index')
 const load=async()=>{
  const n=++sequence
  requestScope=null
@@ -34,7 +41,7 @@ const load=async()=>{
  try{
   await ensureSession();const session=getSessionRevision()
   if(!experience.account||n!==sequence)return
-  if(!/^\d+$/.test(id))throw new Error('消息链接不完整')
+  if(!hasId.value)throw new Error('消息链接不完整')
   if(initialScope&&mode.value==='staff'){
    // 通知可能来自刚交接的城市，先获取最新授权，避免旧快照把有效身份误判为失效。
    await refreshAccount()

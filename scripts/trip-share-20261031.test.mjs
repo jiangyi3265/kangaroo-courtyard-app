@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+import { ref, computed, watch, effectScope } from 'vue'
 import { parse } from '@vue/compiler-sfc'
 import * as T from '../pages/jobs/trip-share.js'
 import { API_BASE } from '../common/config.js'
@@ -117,14 +119,52 @@ test('行程页在 jobs 分包，不进主包；游客能开（不在 staff / ma
   assert.match(d.template.content, /这个行程链接打不开了/)
 })
 
+test('招聘关闭后，亲友行程只显示原有日期和时长，旧岗位响应不会重开入口',async t=>{
+  const recruitmentEnabled=ref(false), routes=[], requests=[]
+  const scope=effectScope(), hooks={}
+  t.after(()=>scope.stop())
+  const ctx=vm.createContext({
+    ...T, recruitmentEnabled, ref, computed, watch,
+    R:{jobDetail:'/pages/jobs/detail'}, decodeQuery:q=>q, absUrl:x=>x,
+    onLoad:f=>{hooks.load=f},onShareAppMessage:f=>{hooks.share=f},
+    relaunch:url=>routes.push(url), go:url=>routes.push(url),
+    apiJobDetail:id=>new Promise(resolve=>requests.push({id,resolve}))
+  })
+  const run=code=>vm.runInContext(code,ctx)
+  scope.run(()=>run(sfc('pages/jobs/itinerary.vue').scriptSetup.content.replace(/^import .*$/gm,'')))
+  hooks.load({jobId:'12',date:'2026-11-07',days:'10',name:'小杨'})
+  assert.equal(run('state.value'),'summary')
+  assert.equal(run('goneTitle.value'),'小杨 11月7日 出发')
+  assert.equal(run('query.value.days'),10)
+  assert.equal(requests.length,0)
+  recruitmentEnabled.value=true
+  assert.equal(requests[0].id,12)
+  recruitmentEnabled.value=false
+  requests[0].resolve({data:{title:'过期响应'}})
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(run('state.value'),'summary')
+  run('onMain()')
+  assert.equal(routes.pop(),'/pages/home/index')
+  assert.deepEqual(hooks.share(),T.jobShareFallback(12,'岗位标题',false))
+  assert.deepEqual(T.jobShareFallback(12,'岗位标题',false),{title:'袋鼠全球青年',path:'/pages/home/index'})
+  recruitmentEnabled.value=true
+  requests[1].resolve({data:{title:'岗位详情',jobType:'volunteer'}})
+  await new Promise(resolve=>setImmediate(resolve))
+  run('onMain()')
+  assert.equal(routes.pop(),'/pages/jobs/detail?jobId=12')
+  for (const page of ['progress','interview','contract']) {
+    assert.match(sfc('pages/jobs/'+page+'.vue').scriptSetup.content,/tripShareMessage\(trip\.value, jobShareFallback\(.*recruitmentEnabled\.value\)\)/)
+  }
+})
+
 test('小入口窄屏不截断：角色、地点都写全，放不下就在两段中间折行', () => {
   const d = sfc('pages/jobs/components/safety-share.vue')
   const t = norm(d.template.content)
-  // 2026-11-03 主人：「安全负责人 · 换工主理人」改成一句「有问题找当地主理人」
-  assert.match(t, /<text class="ss-label">\{\{ isService \? '有问题找客服' : '有问题找' \+ contactParty \}\}<\/text>/)
+  // 换工按报名对应的真实身份标示，有人代接时展示其身份
+  assert.match(t, /<text class="ss-label">\{\{ isService \? '有问题找平台客服' : '有问题找' \+ contactParty \}\}<\/text>/)
   assert.doesNotMatch(t, /<text>安全负责人 ·/)
   assert.match(t, /userRoleWording\(safety\.roleLabel\)/)
-  assert.match(t, /直接联系这位当地主理人/)
+  assert.match(t, /可以直接联系' \+ contactParty/)
   assert.match(t, /<view class="ss-name ss-name--small ss-name--pair"><text>\{\{ shareWhen \}\}<\/text><text>\{\{ sharePlace \}\}<\/text><\/view>/)
   assert.match(d.styles.map(s => s.content).join('\n'), /\.ss-label--pair, \.ss-name--pair \{[^}]*flex-wrap: wrap;[^}]*white-space: normal;/)
 })
@@ -133,13 +173,13 @@ test('四个页面都有安全行程转发钩子；进度页的联系人移到�
   const apply = norm(sfc('pages/jobs/apply.vue').template.content)
   const progress = norm(sfc('pages/jobs/progress.vue').template.content)
   const interview = norm(sfc('pages/jobs/interview.vue').template.content)
-  assert.match(apply, /<safety-share v-if="saved && !isOnline && appId" :app-id="appId" @ready="onTrip" \/>/)
-  assert.match(progress, /<view v-if="detail && !isOnline" class="safety-entry"><safety-share compact :app-id="appId" :status="detail\.status" @ready="onTrip" \/><\/view>/)
-  assert.match(interview, /<safety-share v-if="appId && detail" compact :app-id="appId" :status="status" @ready="onTrip" \/>/)
+  assert.match(apply, /<safety-share v-if="saved && !isOnline && appId" :app-id="appId" :refresh-key="contactRefresh" @ready="onTrip" \/>/)
+  assert.match(progress, /<view v-if="detail && !isOnline" class="safety-entry"><safety-share compact :app-id="appId" :status="detail\.status" :refresh-key="contactRefresh" @ready="onTrip" \/><\/view>/)
+  assert.match(interview, /<safety-share v-if="appId && detail" compact :app-id="appId" :status="status" :refresh-key="contactRefresh" @ready="onTrip" \/>/)
   const inVideo = interview.slice(interview.indexOf('v-else-if="s === 2"'), interview.indexOf('v-else class="progress-body'))
   assert.doesNotMatch(inVideo, /safety-share/, '视频示意屏和问卷屏不放')
   const contract = norm(sfc('pages/jobs/contract.vue').template.content)
-  assert.match(contract, /<safety-share v-if="appId" compact :app-id="appId" :status="c\.status" @ready="onTrip" \/>/)
+  assert.match(contract, /<safety-share v-if="appId" compact :app-id="appId" :status="c\.status" :refresh-key="contactRefresh" @ready="onTrip" \/>/)
   const departure = contract.slice(contract.indexOf('v-else-if="s === 3"'), contract.indexOf('v-else class="finish-body"'))
   assert.match(departure, /safety-share/)
   assert.doesNotMatch(interview.slice(interview.indexOf('v-else class="progress-body')), /safety-share/)
@@ -164,7 +204,10 @@ test('安全负责人组件：接口写在组件里不进 api.js；四种情况�
   // 线上任务、已结束的不出
   assert.match(s, /!d\.online && !d\.ended && !!d\.trip && !!d\.safety/)
   // 有人：进门店会话；没人：微信里是客服会话按钮，网页版去客服中心
-  assert.match(s, /safety\.value\.designated \? '&contact=lead' : ''/)
+  assert.match(s, /safety\.value\.designated !== true/)
+  assert.match(s, /Number\(safety\.value\.appId\) !== Number\(props\.appId\)/)
+  assert.match(s, /if \(!contactRef\) return go\(R\.chat \+ '\?appId=' \+ appId \+ '&contact=lead'\)/)
+  assert.match(s, /expectedContactRef: contactRef/)
   assert.match(s, /go\('\/pages\/notice\/support'\)/)
   assert.match(tpl, /#ifdef MP-WEIXIN -->\s*<button v-if="isService" class="ss-act" open-type="contact" :session-from="contactFrom"/)
   assert.match(tpl, /#ifndef MP-WEIXIN -->\s*<view v-if="isService" class="ss-act"[^>]*@click="openSupport"/)

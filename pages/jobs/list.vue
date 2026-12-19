@@ -46,7 +46,13 @@
     </view>
 
     <view class="k-body k-pad-tab jobs-body">
-      <view v-if="chips.length || keyword" class="filter-summary"><text>{{ chips.length ? '已选 ' + chips.length + ' 项条件' : '正在按关键词查找' }}</text><view hover-class="k-press" @click="resetFilters"><text>重置全部</text></view></view>
+      <view v-if="chips.length || keyword" class="filter-summary">
+        <view class="filter-summary__copy">
+          <text>{{ searchSummary || (chips.length ? '已选 ' + chips.length + ' 项条件' : '按关键词查找') }}</text>
+          <text v-if="activeSearch && activeSearch.similar" class="filter-summary__note">含按入住人数匹配的房间，床型以门店食宿说明为准。</text>
+        </view>
+        <view class="filter-summary__reset" hover-class="k-press" @click="resetFilters"><text>重置全部</text></view>
+      </view>
 
       <!-- 全职旅行：主人自己的「培训活动」横幅（2026-10-18，后台「首页内容管理」栏目选「全职培训横幅」的那场活动）；点了去活动详情报名，没有就不出 -->
       <view v-if="s === 3 && training" class="train" hover-class="k-press-s" @click="openTraining">
@@ -71,8 +77,8 @@
 
       <!-- 实拍岗位用大图卡片；缺图或图片加载失败时自动收为紧凑卡片，真实条件分组展示。
            2026-11-17 改版「小而精」：外面包一层 job-feed，岗位排成两列（样式在 list-premium.scss 末尾），卡片上的信息一项不少。 -->
-      <view v-if="cur.jobs.length" class="job-feed" :class="{ 'job-feed--cols': s !== 4 }">
-      <view v-for="(feedCol, colIndex) in feedCols" :key="'col' + colIndex" class="job-col">
+      <view v-for="group in feedGroups" :key="group.key" class="job-feed" :class="{ 'job-feed--cols': s !== 4 }">
+      <view v-for="(feedCol, colIndex) in group.cols" :key="'col' + colIndex" class="job-col" :class="{ 'job-col--pairs': s === 1 }">
       <view v-for="job in feedCol" :key="job.jobId" class="card" :class="[hasJobPhoto(job) ? 'card--photo' : 'card--compact', s === 4 ? 'card--row' : 'card--tile']" hover-class="k-press-s" aria-role="button" :aria-label="'查看岗位：' + job.headline" @click="openJob(job)">
         <view class="card__left">
           <image v-if="hasJobPhoto(job)" class="card__img" :src="job.img" mode="aspectFill" @error="markJobPhotoFailed(job)" />
@@ -109,7 +115,7 @@
              名额已满 / 已暂停招聘在照片右下角显示、这一行里收起（线上任务没有照片，仍在这一行）；关键词另起一行灰字 -->
         <view class="card__chips">
           <template v-for="boardItem in job.facts" :key="'b' + boardItem.icon"><view v-if="boardItem.icon === 'utensils'" class="tag tag--board"><text>{{ boardItem.text }}</text></view></template>
-          <view v-if="job.redpacket" class="tag tag--gift"><k-icon name="gift" :size="12" color="red" /><text>满月红包</text></view>
+          <view v-if="job.redpacket" class="tag tag--gift"><k-icon name="gift" :size="12" color="red" /><text>{{ job.redpacketLabel }}</text></view>
           <view v-if="job.details.length" class="card__details">
             <view v-for="detailItem in job.details" :key="detailItem.text" class="card__detail" :class="{ 'card__detail--safe': detailItem.tone === 'green' }"><k-icon :name="detailItem.icon" :size="12" :color="detailItem.tone === 'green' ? 'green' : 'ink2'" /><text>{{ detailItem.text }}</text></view>
           </view>
@@ -155,6 +161,9 @@ import { displayWording } from '@/common/display-wording.js'
 import { absUrl } from '@/common/upload.js'
 import { ref, reactive, computed, watch } from 'vue'
 import { onShow, onHide, onUnload, onPullDownRefresh, onReachBottom, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
+// #ifdef H5
+import { onPageScroll } from '@dcloudio/uni-app'
+// #endif
 import { useScreen, go, toast } from '@/common/screen.js'
 import { apiJobList, apiJobSubs, apiJobKinds, apiJobTrainingBanner } from '@/common/api.js'
 import { checkNoticePopup, noticePopup } from '@/common/notice.js'
@@ -162,6 +171,7 @@ import { currentJobSubscription } from './subscription-model.js'
 import R from '@/common/routes.js'
 import JobBadge from './components/job-badge.vue'
 import { remainingHeadcount } from './store-page.js'
+import { jobFeedGroups } from './job-feed.js'
 import JobSearch from './components/job-search.vue'
 import { toggleCitySelection } from '@/common/city-picker-model.js'
 import JobFilterPanel from './components/job-filter-panel.vue'
@@ -218,9 +228,9 @@ function openSubscribe() {
 
 // 四类岗位共用卡片布局，搜索提示和统计文案随分类切换。
 const screens = [
-  { title: '换工旅行', placeholder: '搜索城市、岗位或偏好', countText: (n) => `${n} 个换工岗位` },
-  { title: '兼职旅行', placeholder: '搜索城市或兼职，如咖啡、前台', countText: (n) => `${n} 个兼职岗位` },
-  { title: '全职旅行', placeholder: '搜索城市或全职，如管家、店长', countText: (n) => `${n} 个全职岗位` },
+  { title: '换工旅行', placeholder: '智能搜，如海边做一休二、单人间', countText: (n) => `${n} 个换工岗位` },
+  { title: '兼职旅行', placeholder: '智能搜，如青岛咖啡店兼职', countText: (n) => `${n} 个兼职岗位` },
+  { title: '全职旅行', placeholder: '智能搜，如海边民宿管家', countText: (n) => `${n} 个全职岗位` },
   { title: '线上任务', placeholder: '搜索任务，如文案、视频剪辑', countText: (n) => `${n} 个线上任务` }
 ]
 // ---------------------------------------------------------------------------
@@ -262,6 +272,7 @@ const mapJob = (j, type) => {
   const safety = type === 'online' || assured ? [] : [...(certified ? [cond('安心商家', 'green')] : []), ...(insured ? [cond('含保险', 'green')] : [])]
   const base = {
     jobId: j.jobId,
+    full,
     status: j.status,
     urgentLevel: j.urgentLevel,
     urgentDeadline: j.urgentDeadline,
@@ -273,14 +284,15 @@ const mapJob = (j, type) => {
     category: type === 'volunteer' ? (j.workKindLabel || '') : '',
     // 到店岗位直接显示后台门店名，城市、岗位类别和食宿信息各自单独展示。
     headline: type === 'online' ? (titleParts ? titleParts[1].trim() : title) : (title.trim() || String(j.storeName || '').trim() || '岗位标题待补充'),
-    subtitle: type === 'online' && titleParts ? titleParts[2].trim() : '',
+    subtitle: type === 'online' ? (titleParts ? titleParts[2].trim() : '') : (j.storeName && !title.includes(j.storeName) ? j.storeName : ''),
     flags: [...(type==='volunteer' ? [{text:j.genderPref==='F'?'招募女生':j.genderPref==='M'?'招募男生':'男女不限',tone:'green'}] : []), ...(j.myApplication ? [{text:j.myApplication.label,tone:'green'}] : []), ...(j.status === 'paused' ? [{ text: '已暂停招聘', tone: 'muted' }] : []), ...(full ? [{ text: '名额已满', tone: 'alert' }] : [])],
     // 换工类型（如「摄影换工」）排在关键词最前面，一眼看出是哪一类
-    tags: [...new Set([...(type === 'volunteer' && j.workKindLabel ? [j.workKindLabel] : []), ...(j.tags || []), ...(j.bonusDesc ? ['奖金'] : []), ...(j.commissionDesc ? ['提成'] : [])])],
+    tags: [...new Set([...(type === 'volunteer' && j.workKindLabel ? [j.workKindLabel] : []), ...(j.tags || []), ...(j.bonusDesc ? [type === 'volunteer' ? '额外福利' : '奖金'] : []), ...(type !== 'volunteer' && j.commissionDesc ? ['提成'] : [])])],
     loc: [j.address, j.city].filter(Boolean).join(' · '),
     locationLabel: locationLabel(j),
     // 做满一个月有红包（V44，后端给布尔）；线上任务没有「做满一个月」，不显示
     redpacket: type !== 'online' && j.monthRedpacket === true,
+    redpacketLabel: type === 'volunteer' ? '满月可能有红包' : '满月红包',
     assured,
     facts: type === 'online' ? [] : [
       type === 'volunteer' ? fact('calendar-days', minDaysLabel(j.minDays)) : null,
@@ -296,8 +308,8 @@ const mapJob = (j, type) => {
   if (type === 'volunteer') {
     return {
       ...base,
-      // 换宿主要是换食宿：门店给了真实薪资才显示，奖金 / 提成已经在标签里，不再挤到标题右边
-      price: j.salaryText || '', unit: '',
+      // 换工不显示历史薪资或提成，满月福利仅在勾选后展示
+      price: '', unit: '',
       conds: [minDaysLabel(j.minDays), boardOf(j), j.restModeLabel, j.roomTypeLabel, hoursLabel(j.dailyHours)].filter(Boolean).map(t => cond(t)).concat(safety)
     }
   }
@@ -345,8 +357,31 @@ let pageVisible = false
 // 换页签的 watch 随后才跑，不能再拉一遍（之前同一个 /app/job/list 请求发两次）
 let listIndex = -1
 let requestedKeyword = ''
-const listParams = (type, f) => ({ type, keyword: keyword.value.trim() || undefined, ...filterParams(type, f) })
-const fetchJobs = async (index, append = false, silent = false) => {
+// 只在点搜索时请求智能整理。后续自动刷新、翻页和面板计数使用相同的已解析搜索词。
+const searchResult = ref(null)
+const activeSearch = computed(() => {
+  const result = searchResult.value
+  return result && result.type === curType() && result.raw === keyword.value.trim() ? result : null
+})
+const searchSummary = computed(() => {
+  const result = activeSearch.value
+  if (!result) return ''
+  if (result.resolved) return '按「' + result.resolved + '」查找'
+  return result.hints.length ? '已识别 ' + result.hints.join(' · ') : ''
+})
+const listParams = (type, f, smart = false) => {
+  const raw = keyword.value.trim()
+  const params = { type, keyword: raw || undefined, ...filterParams(type, f) }
+  if (raw && type !== 'online') {
+    if (smart) params.smart = 1
+    else if (activeSearch.value?.resolved) {
+      params.smart = 2
+      params.keyword = activeSearch.value.resolved
+    }
+  }
+  return params
+}
+const fetchJobs = async (index, append = false, silent = false, smart = false) => {
   if (!silent) requestedKeyword = keyword.value.trim()
   const request = ++listRequest
   const type = TYPES[index]
@@ -357,11 +392,18 @@ const fetchJobs = async (index, append = false, silent = false) => {
   else if (!silent) loading.value = true
   if (!silent) loadError.value = ''
   try {
-    const params = listParams(type, filterOf(type))
+    const raw = keyword.value.trim()
+    const params = listParams(type, filterOf(type), smart)
     const batches = silent ? await Promise.all(Array.from({ length: pages.value[index] }, (_, i) => apiJobList({ ...params, pageNum: i + 1, pageSize: PAGE_SIZE }))) : null
     const res = batches ? { ...batches[0], rows: batches.flatMap(x => x.rows || []), hasMore: batches[batches.length - 1].hasMore } : await apiJobList({ ...params, pageNum, pageSize: PAGE_SIZE })
     if (request !== listRequest) return
     loadError.value = ''
+    if (!append && !silent) {
+      searchResult.value = raw ? {
+        type, raw, resolved: (smart ? res.resolvedKeyword : activeSearch.value?.resolved) || '',
+        hints: Array.isArray(res.searchHints) ? res.searchHints : [], similar: res.includesSimilarRooms === true
+      } : null
+    }
     const rows = (res.rows || []).map(j => mapJob(j, type))
     lists.value[index] = append ? lists.value[index].concat(rows) : rows
     totals.value[index] = res.total || 0
@@ -405,29 +447,33 @@ const training = computed(() => {
 const openTraining = () => { if (training.value) go(R.activity + '?id=' + training.value.id) }
 
 // 触底继续加载当前分类的下一页
-onReachBottom(() => {
+function loadNextPage() {
   const index = s.value - 1
-  if (loading.value || loadingMore.value) return
+  if (!pageVisible || loading.value || loadingMore.value || keyword.value.trim() !== requestedKeyword) return
   if (!hasMore.value[index]) return
   fetchJobs(index, true)
+}
+onReachBottom(loadNextPage)
+// #ifdef H5
+// H5 连续快速滑到底时，第二次滚动可能落在框架的触底保护期内。
+// 只补实际到底的一帧。fetchJobs 在发出请求前就会设置 loadingMore。
+onPageScroll(({ scrollTop }) => {
+  if (scrollTop > 0 && scrollTop + window.innerHeight + 1 >= document.documentElement.scrollHeight) {
+    loadNextPage()
+  }
 })
+// #endif
 
 const cur = computed(() => {
   const conf = screens[s.value - 1]
   return { ...conf, jobs: lists.value[s.value - 1], count: conf.countText(totals.value[s.value - 1]) }
 })
-// 纯展示：到店三类排成两列瀑布，按估算卡高往矮的那列放（只看文字多少，不改列表本身）；线上任务一列横排卡
+// 换工同行等高，兼职和全职按估算卡高往矮的那列放，线上任务一列横排卡。
 // 第四轮：估高补上价格行（26）；小标签按真正显示在标签行里的枚数估（每 3 枚一行 24）；标题按 10 字一行、说明段按 12 字一行估
 const tileChipCount = (job) => job.facts.filter(f => f.icon === 'utensils').length + job.details.length + (job.redpacket ? 1 : 0) + job.flags.filter(f => f.tone === 'green').length + (job.assured && !hasJobPhoto(job) ? 1 : 0)
 const tileDescChars = (job) => [job.category, job.arrangement && job.arrangement.text, ...job.facts.filter(f => f.icon !== 'utensils').map(f => f.text)].filter(Boolean).join(' · ').length
 const tileHeight = (job) => 150 + Math.ceil((job.headline || '').length / 10) * 20 + (job.subtitle ? 18 : 0) + (job.price ? 26 : 0) + Math.ceil(tileDescChars(job) / 12) * 20 + (tileChipCount(job) ? Math.ceil(tileChipCount(job) / 3) * 24 + 8 : 0) + (job.keywordTags.length ? Math.ceil(job.keywordTags.join('').length / 10) * 16 + 8 : 0) + (s.value === 3 ? ((job.train ? Math.ceil(job.train.length / 12) * 16 + 4 : 0) + (job.probation ? 20 : 0) + (job.benefits.length ? 26 : 0)) : 0) + (s.value === 2 ? ((job.days ? Math.ceil(job.days.length / 12) * 20 : 0) + (job.time ? 20 : 0)) : 0)
-const feedCols = computed(() => {
-  if (s.value === 4) return [cur.value.jobs]
-  const cols = [[], []]
-  const heights = [0, 0]
-  cur.value.jobs.forEach((job) => { const c = heights[1] < heights[0] ? 1 : 0; cols[c].push(job); heights[c] += tileHeight(job) })
-  return cols
-})
+const feedGroups = computed(() => jobFeedGroups(cur.value.jobs, curType(), tileHeight))
 
 // 上架、暂停可能发生在别的设备；每次回到列表重新读取服务端，不能只在首次挂载时加载。
 const refreshJobs = () => fetchJobs(s.value - 1)
@@ -508,7 +554,7 @@ function resetFilters() {
   fetchJobs(s.value - 1)
 }
 const openCityChip = () => (filterOpen.value ? openCityDraft() : openCityLive())
-const doSearch = () => { uni.hideKeyboard(); fetchJobs(s.value - 1) }
+const doSearch = () => { uni.hideKeyboard(); searchResult.value = null; return fetchJobs(s.value - 1, false, false, true) }
 const clearKeyword = () => { keyword.value = ''; fetchJobs(s.value - 1) }
 const openJob = (job) => go(R.jobDetail + '?jobId=' + job.jobId)
 
@@ -723,7 +769,9 @@ onShow(showPublicShareMenu)
 .city-tag text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .city-tags__reset { display: flex; align-items: center; min-height: 36px; padding: 0 4px; color: var(--k-muted); font-size: 12px; }
 .filter-summary { display: flex; align-items: center; justify-content: space-between; color: var(--k-muted); font-size: 12px; }
-.filter-summary view { min-height: 36px; display: flex; align-items: center; color: var(--k-red-deep); }
+.filter-summary__copy { flex: 1; min-width: 0; line-height: 1.6; padding: 6px 12px 6px 0; overflow-wrap: anywhere; color: var(--k-ink2); }
+.filter-summary__note { display: block; color: var(--k-muted); }
+.filter-summary__reset { flex-shrink: 0; min-height: 36px; display: flex; align-items: center; color: var(--k-red-deep); }
 @import "list-premium.scss";
 
 .jobs.user-surface {

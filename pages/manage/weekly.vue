@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page weekly">
+  <view class="k-page staff-surface weekly">
     <k-topbar :title="titles[s - 1]" back custom-back @back="onBack">
       <view v-if="s === 1" class="tabs">
         <view v-for="t in tabs" :key="t" class="tabs__item" :class="{ active: tab === t }" @click="tab = t"><text>{{ t }}</text></view>
@@ -387,7 +387,7 @@ async function openCard(r) {
 const openAnomaly = () => go(staffStoreUrl(R.dashboard + '?view=trend', storeFilter.value))
 async function newReport() {
   const list = wl.value.stores || []
-  if (!list.length) return toast('仅门店换工主理人或小院主理人可以写周报')
+  if (!list.length) return toast('仅门店城市鼠或小院主理人可以写周报')
   // 已选定门店（含业务中心带来的当前门店）就直接写这家，不再让人从全部门店里挑
   const scoped = list.find(x => sameStore(x.storeId, storeFilter.value))
   let st = scoped || list[0]
@@ -456,7 +456,7 @@ async function pickSummaryStore() {
   // 从消息直接打开周报时列表还没加载过，门店清单是空的：之前这里会误报「仅门店主理人或管家可以写周报」
   if (!(wl.value.stores || []).length) await loadList()
   const list = wl.value.stores || []
-  if (list.length < 2) return toast(list.length ? '你只有这一家门店可以写周报' : '仅门店换工主理人或小院主理人可以写周报')
+  if (list.length < 2) return toast(list.length ? '你只有这一家门店可以写周报' : '仅门店城市鼠或小院主理人可以写周报')
   const i = await pickPaged(list.map(x => x.storeName), '选择门店')
   if (i < 0 || sameStore(list[i].storeId, rep.storeId)) return
   await loadSummary(list[i].storeId, rep.weekStart || null)

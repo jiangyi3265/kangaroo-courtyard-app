@@ -102,15 +102,20 @@ await go('auth/identity')
 assert.ok(await hashHas('pages/staff'), 'identity without choose should still enter the workbench when granted')
 checks.push('identity without choose: still enters workbench automatically')
 
-// 6. 城市页搜索并选中区县：按所属城市（厦门）查询
+// 6. 城市页搜索区县只列所属市，展示全称厦门市、按业务名厦门查询
 await go('home/city?s=2')
 await page.locator('.city-search input').fill('思明')
-await page.locator('.alpha-group__city').filter({ hasText: '思明区' }).first().click()
+const cityMatches = page.locator('.alpha-group__city')
+await cityMatches.getByText('厦门市', { exact: true }).waitFor()
+assert.equal(await cityMatches.count(), 1)
+assert.equal(await cityMatches.filter({ hasText: '思明区' }).count(), 0)
+await cityMatches.click()
 const end = Date.now() + 5000
 while (Date.now() < end && !overviews.includes('厦门')) await page.waitForTimeout(150)
-assert.ok(overviews.includes('厦门'), 'choosing 思明区 should query 厦门, got ' + JSON.stringify(overviews))
+assert.ok(overviews.includes('厦门'), 'searching 思明 and choosing 厦门市 should query 厦门, got ' + JSON.stringify(overviews))
 assert.ok(!overviews.includes('思明区'))
-checks.push('city search pick 思明区: overview requested for 厦门')
+assert.ok(!overviews.includes('厦门市'))
+checks.push('思明 search: only 厦门市 shown, overview requested for 厦门')
 
 assert.deepEqual(errors, [])
 await writeFile(`${out}/result.json`, JSON.stringify({ checks, pageErrors: errors.length }, null, 2))

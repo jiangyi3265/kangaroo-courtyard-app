@@ -15,7 +15,7 @@
 						:label="busy ? '正在创建房间…' : '一键开房'"
 						@click="create"
 					/>
-					<text class="ww-note lobby-note">默认6人局，房主可在设置中调整人数与玩法</text>
+					<text class="ww-note lobby-note">6–12人按到场人数开局，房主可在设置中调整玩法与时长</text>
 				</ww-hero>
 				<view
 					v-if="currentRoom"
@@ -110,7 +110,7 @@
 									{{ roleOf(game.role).label }} · {{ game.day }}天
 								</text>
 								<text class="history-date">
-									{{ new Date(Number(game.finishedAt)).toLocaleString() }}
+									{{ playedAt(game.finishedAt) }}
 								</text>
 							</view>
 						</view>
@@ -143,6 +143,8 @@ import {
 	resultLabel
 } from './api.js'
 const guides = [ROLES.wolf, ROLES.seer, ROLES.witch, ROLES.hunter, ROLES.guard, ROLES.villager]
+// 战绩时间手拼「12月7日 15:04」：安卓微信的 JS 引擎可能没带完整中文格式，toLocaleString 会变成英文格式
+const playedAt = (t) => { const d = new Date(Number(t)), p = (n) => String(n).padStart(2, '0'); return d.getMonth() + 1 + '月' + d.getDate() + '日 ' + p(d.getHours()) + ':' + p(d.getMinutes()) }
 const tab = ref('lobby')
 const joinCode = ref('')
 const busy = ref(false)

@@ -7,7 +7,7 @@ const W = 750
 const H = 1060
 
 function wrap(ctx, text, x, y, maxWidth, lineHeight, maxLines) {
-  const chars = String(text || '').split('')
+  const chars = Array.from(String(text || ''))
   let line = ''
   let lines = 0
   for (let i = 0; i < chars.length; i++) {
@@ -15,7 +15,9 @@ function wrap(ctx, text, x, y, maxWidth, lineHeight, maxLines) {
     if (ctx.measureText(test).width > maxWidth && line) {
       lines++
       if (lines === maxLines) {
-        ctx.fillText(line.slice(0, -1) + '…', x, y)
+        const last = Array.from(line)
+        while (last.length && ctx.measureText(last.join('') + '…').width > maxWidth) last.pop()
+        ctx.fillText(last.join('') + '…', x, y)
         return
       }
       ctx.fillText(line, x, y)
@@ -59,6 +61,13 @@ function paint(ctx, img, { title, summary, code, kind }) {
   ctx.fillText(code ? '分享码 ' + code : kind === 'activity' ? '在活动页搜索活动名称，查看详情并报名' : '在小程序里搜索岗位名称即可报名', 80, 984)
 }
 
+// 寻伴海报由岗位分包提供画法，员工、活动海报继续使用默认版式。
+function render(ctx, img, opts) {
+  if (!opts.renderer) return paint(ctx, img, opts)
+  if (!img) throw new Error('封面读取失败，请重新打开岗位后重试')
+  opts.renderer(ctx, img, opts, { width: W, height: H, drawCover, wrap })
+}
+
 /** 生成并保存海报。成功 resolve，失败 reject（Error.message 可直接提示给用户） */
 export async function savePosterImage(opts) {
   // #ifdef H5
@@ -73,7 +82,7 @@ export async function savePosterImage(opts) {
     i.onerror = () => resolve(null)
     i.src = opts.cover
   })
-  paint(ctx, img, opts)
+  render(ctx, img, opts)
   const a = document.createElement('a')
   a.href = canvas.toDataURL('image/png')
   a.download = (opts.kind === 'activity' ? 'kangaroo-activity-' : 'kangaroo-job-') + (opts.code || 'poster') + '.png'
@@ -83,40 +92,64 @@ export async function savePosterImage(opts) {
   return true
   // #endif
   // #ifdef MP-WEIXIN
-  const canvas = wx.createOffscreenCanvas({ type: '2d', width: W, height: H })
-  const ctx = canvas.getContext('2d')
-  const img = await new Promise((resolve) => {
-    const i = canvas.createImage()
-    i.onload = () => resolve(i)
-    i.onerror = () => resolve(null)
-    i.src = opts.cover
+  let board
+  try {
+    // 优先使用页面真实的 2D 画布，避免部分手机无法导出离屏画布。
+    if (opts.canvasId && wx.createSelectorQuery) {
+      board=await new Promise(resolve=>{
+        wx.createSelectorQuery().select('#'+opts.canvasId).fields({node:true}).exec(rows=>resolve(rows?.[0]?.node))
+      })
+    }
+    if(!board) board=wx.createOffscreenCanvas({type:'2d',width:W,height:H})
+    board.width=W
+    board.height=H
+  } catch { throw new Error('画布初始化失败，请更新微信后重试') }
+  const image=await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('封面加载超时，请检查网络后重试')),15000)
+    function load(src) {
+      const picture=board.createImage()
+      picture.onload=()=>{clearTimeout(timer);resolve(picture)}
+      picture.onerror=()=>{clearTimeout(timer);reject(new Error('封面读取失败，请重新打开岗位后重试'))}
+      picture.src=src
+    }
+    if(!opts.cover) { clearTimeout(timer);resolve(null);return }
+    if(/^https?:/.test(opts.cover) && wx.getImageInfo) wx.getImageInfo({src:opts.cover,success:r=>load(r.path),fail:()=>load(opts.cover)})
+    else load(opts.cover)
   })
-  paint(ctx, img, opts)
-  const filePath = await new Promise((resolve, reject) => {
-    wx.canvasToTempFilePath({
-      canvas,
-      fileType: 'png',
-      success: (r) => resolve(r.tempFilePath),
-      fail: () => {
-        // 老基础库不支持离屏画布导出：退回 dataURL 写临时文件
-        try {
-          const base64 = canvas.toDataURL('image/png').replace(/^data:image\/\w+;base64,/, '')
-          const path = `${wx.env.USER_DATA_PATH}/poster-${Date.now()}.png`
-          wx.getFileSystemManager().writeFileSync(path, base64, 'base64')
-          resolve(path)
-        } catch (e) {
-          reject(new Error('当前微信版本不支持生成海报，请升级微信后重试'))
-        }
-      }
+  try {render(board.getContext('2d'),image,opts)}
+  catch { throw new Error('海报绘制失败，请重新打开页面后重试') }
+  let customFile
+  const path=await new Promise((resolve,reject)=>{
+    function fallback() {
+      try {
+        const data=board.toDataURL('image/png').split(',')[1]
+        if(!data) throw new Error()
+        customFile=wx.env.USER_DATA_PATH+'/poster-'+Date.now()+'.png'
+        wx.getFileSystemManager().writeFileSync(customFile,data,'base64')
+        resolve(customFile)
+      } catch {reject(new Error('海报导出失败，请检查剩余空间后重试'))}
+    }
+    try { wx.canvasToTempFilePath({canvas:board,fileType:'png',success:r=>r.tempFilePath?resolve(r.tempFilePath):fallback(),fail:fallback}) }
+    catch {fallback()}
+  })
+  try {
+    await new Promise((resolve,reject)=>{
+      uni.saveImageToPhotosAlbum({filePath:path,success:resolve,fail:e=>{
+        const reason = e?.errMsg || ''
+        if (/cancel/i.test(reason)) {
+          reject(Object.assign(new Error('已取消保存'), {code: 'ALBUM_CANCELLED'}))
+        } else if (/system (?:permission|auth)|system deny|system denied|permission denied by system|系统权限/i.test(reason)) {
+          reject(new Error('请在手机系统设置中允许微信添加照片后再试。'))
+        } else if (/auth deny|auth denied|auth fail|authorize.*den(?:y|ied)|scope\.writePhotosAlbum/i.test(reason)) {
+          const denied=new Error('请在微信设置里允许保存到相册，然后再试。')
+          denied.code='ALBUM_DENIED'
+          reject(denied)
+        } else reject(new Error('未能写入相册，请检查手机相册权限和剩余空间。'))
+      }})
     })
-  })
-  await new Promise((resolve, reject) => {
-    uni.saveImageToPhotosAlbum({
-      filePath,
-      success: resolve,
-      fail: (e) => reject(new Error(/auth|deny/i.test((e && e.errMsg) || '') ? '请在设置里允许保存到相册' : '保存失败，请重试'))
-    })
-  })
+  } finally {
+    if(customFile) { try {wx.getFileSystemManager().unlinkSync(customFile)} catch {} }
+  }
   return true
   // #endif
   // eslint-disable-next-line no-unreachable

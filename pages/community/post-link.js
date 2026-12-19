@@ -60,7 +60,22 @@ export function restoreLink(saved) {
 // 「关联帖子」直接预先选好它，和在关联选择页里选的是同一个样子（发出去照样带 linkType / linkId）；类型、编号、标题不全就当没带
 export function linkFromQuery(q) {
   if (!q || typeof q !== 'object') return null
-  return restoreLink({ type: q.linkType, id: q.linkId, title: q.linkTitle, city: q.linkCity || '' })
+  return restoreLink({ type: q.linkType, id: q.linkId, title: queryText(q.linkTitle), city: queryText(q.linkCity) })
+}
+
+function queryText(value) {
+  const text = String(value || '').trim()
+  try { return /%[0-9a-f]{2}/i.test(text) ? decodeURIComponent(text) : text } catch { return text }
+}
+
+export function buddyDraft(q, link) {
+  if (!link || link.type !== 'job' || q.kind !== 'buddy' || q.linkJobType !== 'volunteer' || q.draftId) return null
+  const province = queryText(q.linkProvince)
+  const city = link.city || ''
+  const region = province && !city.startsWith(province.replace(/[市省]$/, '')) ? province + city : city
+  const place = city || province || '这里'
+  return { title: '我想去' + place + '做换工，有没有人一起呀？', category: '一起做换工', city,
+    body: '想去' + (region || '这里') + '体验「' + link.title + '」，找个搭子一起出发。你打算什么时候去？' }
 }
 
 // ---------------- 关联选择页的打开 / 返回（同 common/city-picker.js 的做法：选的结果交还给打开它的发布页） ----------------

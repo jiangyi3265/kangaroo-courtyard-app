@@ -1,20 +1,21 @@
 <template>
-  <view class="k-page picker-page" :class="$userSurface">
+  <view class="k-page picker-page" :class="[$userSurface, $staffSurface]">
     <k-topbar :title="o.title || '请选择'" back custom-back @back="close(o.cancelValue)" />
 
-    <!-- 长名单：一屏列出，多了可搜索；点一行即选中返回 -->
+    <text v-if="o.identityList && experience.account?.id" class="picker-member" selectable>会员编号 {{ experience.account.id }}</text>
     <template v-if="o.mode === 'list'">
       <view v-if="(o.items || []).length > 10" class="picker-tools">
         <view class="picker-search">
           <k-icon name="search" :size="16" color="muted" />
-          <input v-model="keyword" placeholder="搜索" placeholder-class="k-placeholder" confirm-type="search" @confirm="hideKeyboard" />
+          <input v-model="keyword" :placeholder="o.identityList ? '搜索门店、城市或身份' : '搜索'" placeholder-class="k-placeholder" confirm-type="search" @confirm="hideKeyboard" />
           <view v-if="keyword" class="picker-clear" @click="keyword = ''"><k-icon name="x" :size="14" color="muted" /></view>
         </view>
       </view>
       <scroll-view scroll-y class="picker-results">
         <view class="picker-card">
-        <view v-for="row in rows" :key="row.i" class="picker-row" :class="{ chosen: row.i === o.value }" hover-class="k-press" @click="close(row.i)">
-          <text class="picker-row__text">{{ row.label }}</text>
+        <view v-for="row in rows" :key="row.i" class="picker-row" :class="{ chosen: row.i === o.value, 'picker-identity': o.identityList }" hover-class="k-press" @click="close(row.i)">
+          <template v-if="o.identityList"><view class="picker-identity__icon"><k-icon illustrated name="store" :size="22" color="red"/></view><view class="picker-identity__copy"><text>{{ row.name }}</text><text v-if="row.role">{{ row.role }}</text></view></template>
+          <text v-else class="picker-row__text">{{ row.label }}</text>
           <k-icon v-if="row.i === o.value" name="check" :size="18" color="red" />
           <k-icon v-else name="chevron-right" :size="12" color="muted" />
         </view>
@@ -53,6 +54,7 @@ import { ref, computed } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { pickerRequest, finishPicker, daysIn, range, ymd, clampYmd, snapTime } from '@/common/picker.js'
 import { todayCn } from '@/common/ui.js'
+import { experience } from '@/common/experience.js'
 
 const o = ref({})
 const keyword = ref('')
@@ -77,7 +79,11 @@ onUnload(() => finishPicker(requestId, result))
 // ---- 列表 ----
 const rows = computed(() => {
   const k = keyword.value.trim()
-  return (o.value.items || []).map((label, i) => ({ label, i })).filter((r) => !k || r.label.includes(k))
+  return (o.value.items || []).map((label, i) => {
+    // 工作身份的末段才是角色；店名本身也可能带间隔号。
+    const split = o.value.identityList ? label.lastIndexOf(' · ') : -1
+    return { label, i, name: split < 0 ? label : label.slice(0, split), role: split < 0 ? '' : label.slice(split + 3) }
+  }).filter(r => !k || r.label.includes(k))
 })
 
 // ---- 滚轮 ----
@@ -169,6 +175,7 @@ function close(value) {
 <style scoped lang="scss">
 .picker-page { --pg: 16px; --k-bg: var(--k-page); height: 100vh; height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--k-bg); }
 .picker-tools { padding: 4px var(--pg) 8px; flex-shrink: 0; }
+.picker-member {padding:8px var(--pg);font-size:13px;color:var(--k-muted);font-variant-numeric:tabular-nums}
 .picker-search { min-height: 40px; padding: 0 4px 0 14px; display: flex; align-items: center; gap: 8px; border-radius: 20px; background: var(--k-paper); }
 .picker-search input { flex: 1; min-width: 0; height: 40px; font-size: 14px; }
 .picker-clear { width: 36px; height: 40px; display: flex; align-items: center; justify-content: center; }

@@ -3,11 +3,45 @@
 // 只在 jobs 分包里用，不进主包；不引用 @/ 下的模块，node --test 直接测。
 import { defaultArrival, durationLabel } from './apply-flow.js'
 import { monthDay } from './trip-share.js'
+import { ROOM_OPTS, REST_OPTS } from './job-filters.js'
 
 export const MAX_PICK = 5
 export const PAGE_SIZE = 30
 export const TYPE_CHIPS = [['换工', 'volunteer'], ['兼职', 'parttime'], ['全职', 'fulltime']]
 const TYPE_TEXT = { volunteer: '换工', parttime: '兼职', fulltime: '全职' }
+
+// 按约定的优先级取前缀，不能用每周休息天数折算。未参与排序的旧档位只匹配同档。
+const ROOM_ORDER = ['single', 'double', 'triple', 'quad']
+const REST_ORDER = ['1-2', '1-1', '2-1', '3-1', '4-1', '5-2', '6-1']
+const label = (options, code) => options.find(item => item[1] === code)?.[0] || ''
+export const ROOM_RULE = ROOM_ORDER.map(code => label(ROOM_OPTS, code)).join(' ＞ ')
+export const REST_RULE = REST_ORDER.map(code => label(REST_OPTS, code)).join(' ＞ ')
+export const conditionText = job => [label(ROOM_OPTS, job.roomType), label(REST_OPTS, job.restMode)].filter(Boolean).join(' · ')
+
+// 原岗位未填时默认不限，仍可主动设定最低档。未排序的旧档位只匹配同档或不限。
+export function lowerChoices(job) {
+  const choices = (order, options, value) => {
+    const start = order.indexOf(value)
+    const codes = !value ? order : start < 0 ? [value] : order.slice(start)
+    return [...codes.map(code => ({ code, text: label(options, code) || '原条件' })), { code: '', text: '不限' }]
+  }
+  return { roomType: choices(ROOM_ORDER, ROOM_OPTS, job.roomType), restMode: choices(REST_ORDER, REST_OPTS, job.restMode) }
+}
+
+function atLeast(order, value) {
+  if (!value) return []
+  const index = order.indexOf(value)
+  return index < 0 ? [value] : order.slice(0, index + 1)
+}
+
+export function multiConditions(job) {
+  const rooms = atLeast(ROOM_ORDER, job.roomType)
+  const rests = atLeast(REST_ORDER, job.restMode)
+  const params = {}
+  if (rooms.length) params.roomTypes = rooms.join(',')
+  if (rests.length) params.restModes = rests.join(',')
+  return { rooms, rests, params }
+}
 
 /** 简历性别 → 列表筛选（服务端不挡性别，一键投递又跳过了看详情，不滤就可能把男生投给「仅女生」）；其他 / 没填不传 */
 export const genderParam = (g) => (g === '女' ? 'F' : g === '男' ? 'M' : undefined)
@@ -16,9 +50,11 @@ export const genderParam = (g) => (g === '女' ? 'F' : g === '男' ? 'M' : undef
 export const appliedSet = (rows) => new Set((rows || []).map(x => String(x && x.jobId)).filter(id => id && id !== 'undefined' && id !== 'null'))
 
 /** 排除：当前岗位、已投过、暂停和不再招的、满员、线上任务（remainingCount 没给的不算满员） */
-export const candidates = (rows, { currentJobId, appliedJobIds }) => (rows || []).filter(j => j
+export const candidates = (rows, { currentJobId, appliedJobIds, conditions }) => (rows || []).filter(j => j
   && j.jobType !== 'online' && j.status === 'published'
   && !(j.remainingCount != null && Number(j.remainingCount) <= 0)
+  && (!conditions?.rooms.length || conditions.rooms.includes(j.roomType))
+  && (!conditions?.rests.length || conditions.rests.includes(j.restMode))
   && String(j.jobId) !== String(currentJobId) && !(appliedJobIds && appliedJobIds.has(String(j.jobId))))
 
 /**

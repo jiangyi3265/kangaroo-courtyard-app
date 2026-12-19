@@ -221,7 +221,9 @@ test('M8 详情模板：待审核 / 被驳回只留 状态 + 驳回原因 + 修�
   assert.match(head, /\{\{ d\.auditReason \}\}/)
   assert.match(head, /请点下面的「修改活动」改好后再提交/)
   // 审核中：两个大按钮，修改活动打开修改表，联系客服小程序用 open-type="contact"、网页版进客服中心
-  assert.match(review, /<view class="rv-btn" hover-class="k-press-s" @click="editActivity">[\s\S]*<text>修改活动<\/text>/)
+  // 12-04：特殊场地核准后这个位置换成「提交发布」（一键带原内容再保存一次），其余情况照旧是「修改活动」
+  assert.match(review, /<view v-if="venueApproved" class="rv-btn" hover-class="k-press-s" @click="submitApproved">[\s\S]*<text>提交发布<\/text>/)
+  assert.match(review, /<view v-else class="rv-btn" hover-class="k-press-s" @click="editActivity">[\s\S]*<text>修改活动<\/text>/)
   assert.match(review, /<!-- #ifdef MP-WEIXIN -->\s*<button class="rv-btn rv-btn--ghost" open-type="contact" :session-from="kefuFrom" hover-class="k-press-s" aria-label="联系人工客服">[\s\S]*<text>联系客服<\/text><\/button>\s*<!-- #endif -->/)
   assert.match(review, /<!-- #ifndef MP-WEIXIN -->\s*<view class="rv-btn rv-btn--ghost" hover-class="k-press-s" @click="contactSupport">[\s\S]*<text>联系客服<\/text><\/view>\s*<!-- #endif -->/)
   assert.match(review, /\{\{ reviewTip \}\}/)

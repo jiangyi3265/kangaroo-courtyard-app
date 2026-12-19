@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page service-activities">
+  <view class="k-page staff-surface service-activities">
     <template v-if="s === 1">
       <k-topbar :title="asKeeper ? '审核本店活动' : '待审核活动'" back />
       <view class="k-body k-pad-tab">

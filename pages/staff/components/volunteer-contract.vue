@@ -11,7 +11,7 @@
           <text>用户确认：{{ time(doc.record.signedTime) }}</text>
           <scroll-view class="vc-text" scroll-y><text class="vc-copy" selectable>{{ doc.record.contentMasked }}</text></scroll-view>
           <template v-if="canDecide">
-            <text class="vc-tip">请核对本店签约资料和视频沟通差异。如店家资料有误，请先更新门店资料，再退回给报名人重新确认。</text>
+            <text class="vc-tip">报名时可能使用昵称，请先核对签署人身份和证件姓名，再核对本店签约资料和视频沟通差异。有误请退回修改。如店家资料有误，请先更新门店资料，再退回给报名人重新确认。</text>
             <label class="vc-field"><text>乙方授权签署人姓名 *</text><input v-model="name" :disabled="saving" maxlength="32" placeholder="填写真实姓名" aria-label="乙方授权签署人姓名" /></label>
             <checkbox-group @change="agree = $event.detail.value.includes('agree')"><label class="vc-check"><checkbox value="agree" :checked="agree" :disabled="saving" color="#966331" /><text>我已获本店授权，已核对本协议全部信息、岗位条件及差异事项，同意代表乙方确认。</text></label></checkbox-group>
             <button class="vc-primary" :disabled="saving || !agree || !name.trim()" @click="decide('confirm')">{{ saving ? '正在保存…' : '代表店家确认协议' }}</button>

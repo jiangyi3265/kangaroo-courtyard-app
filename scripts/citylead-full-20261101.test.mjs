@@ -76,7 +76,10 @@ test('页面路由守卫：全部权限的城市负责人不被送回工作台�
 
 test('本城情况、活动财务的说明：全部权限不再说只能查看、只含授权门店；老版文字留给没有 fullAccess 的', () => {
   const city = src('pages/staff/city.vue')
-  assert.match(city, /cityLeadFull \? '这里是总览；要处理请从「顶上日常」进入' : '只能查看；/)
+  assert.match(city, /cityLeadFull \? '需要处理时，请从「大区业务」进入「协助门店办理」' : '只能查看；/)
+  const area = src('pages/staff/components/k-city-work.vue')
+  assert.ok(area.includes('大区业务') && area.includes('协助门店办理'))
+  assert.ok(area.includes("go(R.staffBusiness + '?storeOps=1')"))
   const finance = src('pages/staff/city-finance.vue')
   assert.match(finance, /cityLeadFull \? '本城全部门店。' : '只含你有授权的门店，/)
   for (const s of [city, finance]) assert.match(s, /import \{[^}]*cityLeadFull[^}]*\} from '@\/common\/experience\.js'/)

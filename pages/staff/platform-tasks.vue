@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page platform-tasks">
+  <view class="k-page staff-surface platform-tasks">
     <k-topbar :title="taskId ? '管理员任务详情' : '管理员任务'" back custom-back @back="leaveDetail" />
     <k-subscribe scenes="work_task" label="订阅任务提醒" />
     <view class="k-body task-body">

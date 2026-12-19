@@ -123,7 +123,7 @@ test('面板分组：换工八组（性别、技能、排班、时长、住宿�
   assert.ok(!board.options.some(o => o.label === board.title))
   const vol = F.panelGroups('volunteer', { ...F.blankFilter(), gender: 'F' }, kinds)
   assert.deepEqual(vol[0].options.map(o => [o.label, o.on]), [['男', false], ['女', true], ['男女不限', false]])
-  assert.deepEqual(vol.find(g => g.key === 'restModes').options.map(o => o.label), ['做一休一', '做四休三', '做二休一', '做五休二', '做三休二', '做三休一', '做六休一'])
+  assert.deepEqual(vol.find(g => g.key === 'restModes').options.map(o => o.label), ['做一休二', '做一休一', '做二休一', '做三休一', '做四休一', '做五休二', '做六休一', '做四休三', '做三休二'])
   assert.deepEqual(vol.find(g => g.key === 'bathroom').options.map(o => o.label), ['不限', '独卫', '公卫'])
   assert.deepEqual(vol.find(g => g.key === 'assured').options.map(o => o.label), ['经袋鼠实地拍摄并含保险'])
   // 效果图里重复的「女」「做三休一」不照抄
@@ -170,6 +170,54 @@ function listHarness(extra = {}) {
   const h = runSetup('pages/jobs/list.vue', stubs)
   return { ...h, calls, toasts, load: (q) => onLoad && onLoad(q) }
 }
+
+test('#410 主动搜索才请求整理，自动刷新、计数与翻页复用同一组条件', async (t) => {
+  const calls = []
+  const h = listHarness({
+    apiJobList: async params => {
+      calls.push(plain(params))
+      return { rows: [], total: 22, hasMore: true, resolvedKeyword: params.smart === 1 ? '海边 做一休二 单人床' : '', includesSimilarRooms: true }
+    }
+  })
+  t.after(h.stop)
+  h.load({ type: 'volunteer', city: '青岛' })
+  await h.run("keyword.value='想在能看日出的海边，上一天休两天，住单人床'; doSearch()")
+  assert.equal(calls[0].smart, 1)
+  assert.equal(calls[0].cities, '青岛')
+  assert.equal(h.run('searchSummary.value'), '按「海边 做一休二 单人床」查找')
+  assert.equal(h.run('activeSearch.value.similar'), true)
+  await h.run('fetchJobs(0,true)')
+  assert.equal(calls[1].pageNum, 2)
+  await h.run('fetchJobs(0,false,true)')
+  assert.equal(calls.length, 4)
+  calls.push(plain(h.run('listParams(curType(), draft)')))
+  for (const c of calls.slice(1)) {
+    assert.equal(c.smart, 2)
+    assert.equal(c.keyword, '海边 做一休二 单人床')
+  }
+  h.run("keyword.value='大理咖啡馆'; pageVisible=true; loadNextPage()")
+  await flush()
+  assert.equal(calls.length, 5, '编辑中不拼入新词的第二页')
+  assert.equal(h.run('searchSummary.value'), '')
+  h.run('clearKeyword()')
+  await flush()
+  assert.equal(calls.at(-1).keyword, undefined)
+  assert.equal(calls.at(-1).smart, undefined)
+})
+
+test('#410 搜索框按实际条件显示，线上任务只保留普通搜索', async (t) => {
+  const calls = []
+  const h = listHarness({ apiJobList: async params => {
+    calls.push(plain(params))
+    return { rows: [], total: 0, searchHints: ['沿海或海岛', '做一休二'] }
+  } })
+  t.after(h.stop)
+  await h.run("keyword.value='我想去靠海边岛上做一休二'; doSearch()")
+  assert.equal(h.run('searchSummary.value'), '已识别 沿海或海岛 · 做一休二')
+  await h.run("s.value=4; keyword.value='海报设计'; doSearch()")
+  assert.equal(calls.at(-1).smart, undefined)
+  assert.equal(calls.at(-1).type, 'online')
+})
 
 // 普通入口不带城市；显式旧筛选链接仍兼容 ?city=。
 test('列表页：显式筛选链接带 ?city= 进来按这个城市拉；条件按约定的参数名带上', async (t) => {
@@ -388,7 +436,7 @@ test('列表页：去掉「只看X的岗位」那一行和「全部筛选」；�
   assert.match(list, /<view class="bell" :class="\{ on: notify \}" hover-class="k-press" @click="openSubscribe"><k-icon :name="notify \? 'bell-ring' : 'bell'"/)
   assert.match(list, /<view class="refresh" aria-live="off"><k-icon name="clock"/)
   assert.match(list, /autoRefreshing \? '更新中' : refreshSeconds \+ '秒更新'/)
-  assert.match(list, /placeholder: '搜索城市、岗位或偏好'/)
+  assert.match(list, /placeholder: '智能搜，如海边做一休二、单人间'/)
   assert.match(list, /countText: \(n\) => `\$\{n\} 个换工岗位`/)
 })
 
@@ -442,12 +490,24 @@ function staffHarness(extra = {}) {
     apiStaffCreateJob: async (storeId, payload) => { created.push(plain(payload)); return { msg: '已提交平台审核' } },
     ...extra
   })
+  // 脚本沙箱没有渲染模板。挂接店长发布表单里的真实绑定组件，只替换门店查询请求。
+  const binding = runSetup('pages/staff/assisted-store.vue', {
+    defineEmits: () => () => {},
+    defineProps: () => ({ storeId: 102 }),
+    defineExpose: exposed => { h.run('assistedStore').value = exposed },
+    post: async (url, body) => {
+      assert.equal(url, '/app/staff/jobs/assisted-store?storeId=102')
+      assert.equal(body.memberCode, '107')
+      return { data: { account: { userId: 107 }, profile: {} } }
+    }
+  })
   const openPublish = async kind => {
     assert.equal(await h.run('loadJobs()'), true)
     h.run('startPublish(); choosePublish(' + JSON.stringify(kind) + ')')
     assert.equal(h.run('formOpen.value'), true)
+    await binding.run("code.value = '107'; bind()")
   }
-  return { ...h, created, openPublish }
+  return { ...h, created, openPublish, stop: () => { binding.stop(); h.stop() } }
 }
 
 test('发布表单：性别偏好只有换宿有，住宿条件只有包住才有，最短在店 7 / 15 / 20 / 30 / 不限', (t) => {
@@ -481,6 +541,7 @@ test('发布表单：按约定的字段名提交，不适用的项传空（兼�
   await h.run('submitJob()')
   const v = h.created.at(-1)
   assert.ok(v, '完整照片、地址与内容应通过发布校验')
+  assert.equal(v.memberCode, '107')
   assert.deepEqual([v.genderPref, v.restMode, v.roomType, v.minDays], ['F', '5-2', 'double', 15])
   await h.openPublish('parttime')
   h.run(`gen.value = { title: '标题', work: 'b', hope: 'c' }`)
@@ -494,6 +555,17 @@ test('发布表单：按约定的字段名提交，不适用的项传空（兼�
   await h.run('submitJob()')
   assert.equal(h.created.at(-1).roomType, 'single')
   assert.equal(h.created.at(-1).boardType, 'all')
+})
+
+test('发布表单：新房型和排班可用于换工岗位，绑定信息、房型和排班一起提交', async (t) => {
+  const h = staffHarness(); t.after(h.stop)
+  for (const rest of ['1-2', '4-1']) {
+    await h.openPublish('volunteer')
+    h.run(`gen.value = { title: '前台换工', work: '接待访客' }; Object.assign(form.value, { images: ['/profile/upload/test.jpg'], roomType: 'quad', restMode: '${rest}' })`)
+    await h.run('submitJob()')
+    const job = h.created.at(-1)
+    assert.deepEqual([job.memberCode, job.roomType, job.restMode], ['107', 'quad', rest])
+  }
 })
 
 test('发布表单：分别设置人数按真实同步校验拦截无效值，修正后合计并提交', async (t) => {
@@ -539,7 +611,13 @@ test('大图卡片按真实数据分组，线下完整标题保留，线上尾�
   assert.equal(job.subtitle, '')
   assert.equal(job.locationLabel, '福建 · 平潭')
   assert.equal(job.loc, '福建省平潭县东湖山庄98号 · 平潭')
-  assert.equal(job.price, '150元/天')
+  assert.equal(job.price, '')
+  assert.equal(job.unit, '')
+  assert.equal(job.redpacket, false)
+  const gift = plain(h.run(`mapJob(${JSON.stringify({...row,monthRedpacket:true})}, 'volunteer')`))
+  assert.equal(gift.redpacket, true)
+  assert.equal(gift.redpacketLabel,'满月可能有红包')
+  assert.equal(gift.price, '')
   assert.equal(job.hasPhoto, true)
   assert.deepEqual(job.facts.map(x => x.text), ['最短30天', '每天4小时', '包吃包住'])
   assert.equal(job.arrangement.text, '做一休一 · 双人间')

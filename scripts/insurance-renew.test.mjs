@@ -1,5 +1,5 @@
 // 「待申请保险」名单里的续保行（服务端 renew=true，daysLeft 按上一张保单止保日算）：
-// 卡片写保单到期日和「几天后到期 / 已过期几天」，已过期的算「超时」，「7日内到店」只放新录用的。
+// 默认只看待申请。续保单独分栏，已过期的算超时，全部还要包含已投保的人。
 // 跑的是 insurance.vue 真实的 script setup（接口一律挂起不返回），只看名单怎么分栏、怎么写，不涉及 HTTP / 数据库。
 import fs from 'node:fs'
 import path from 'node:path'
@@ -34,7 +34,7 @@ function load() {
   return { run: code => vm.runInContext(code, sandbox), stop: () => scope.stop() }
 }
 
-test('to-buy list shows renewals by policy end date and keeps 7-day tab for new arrivals', (t) => {
+test('默认待申请只显示新录用，待过期按到期日显示，全部包含已投保，切换后不带入旧勾选', (t) => {
   const h = load()
   t.after(h.stop)
   h.run(`tb.value = { counts: { all: 4, within7: 1, overdue: 1 }, rows: [
@@ -42,18 +42,34 @@ test('to-buy list shows renewals by policy end date and keeps 7-day tab for new 
     { appId: 2, name: '快到期', arrivalDate: '2026-09-01', lastEnd: '2026-10-16', daysLeft: 3, renew: true },
     { appId: 3, name: '今天到期', arrivalDate: '2026-09-01', lastEnd: '2026-10-13', daysLeft: 0, renew: true },
     { appId: 4, name: '已过期', arrivalDate: '2026-09-01', lastEnd: '2026-10-10', daysLeft: -3, renew: true }
-  ] }`)
+  ], covered: [{ appId:5, name:'已投保' }] }`)
   const view = () => JSON.parse(JSON.stringify(h.run('pending.value')))
+  const read = expression => JSON.parse(JSON.stringify(h.run(expression)))
+  assert.equal(h.run('tab.value'), 'new')
+  assert.deepEqual(read('insuranceTabs.value'), [
+    {key:'new',label:'待申请',count:1},
+    {key:'renew',label:'待过期',count:3},
+    {key:'all',label:'全部',count:5}
+  ])
+  assert.deepEqual(view().map(p => p.appId), [1], '7 日内新录用的出现在待申请')
+  assert.deepEqual(read('covered.value'), [])
+  h.run("selected.value = [1]; changeInsuranceTab('renew')")
+  assert.deepEqual(read('selected.value'), [])
+  assert.deepEqual(view().map(p => p.appId), [2,3,4])
+  assert.deepEqual(view().filter(p => p.late).map(p => p.appId), [4], '保单已过期的算超时')
+  assert.deepEqual(read('covered.value'), [])
+  h.run("selected.value = [2]; changeInsuranceTab('all')")
+  assert.deepEqual(read('selected.value'), [])
+  assert.deepEqual(read('covered.value.map(p=>p.appId)'), [5])
   const all = view()
   assert.deepEqual(all.map(p => p.appId), [1, 2, 3, 4])
-  assert.equal(all[0].date, '到店日期　2026-10-20')
+  assert.equal(all[0].date, '到岗时间　2026-10-20')
   assert.deepEqual(all.slice(1).map(p => [p.date, p.left, p.late]), [
-    ['保单到期　2026-10-16', '3 天后到期·待续保', false],
-    ['保单到期　2026-10-13', '今天到期·待续保', false],
-    ['保单到期　2026-10-10', '已过期 3 天·待续保', true]
+    ['保单到期　2026-10-16', '3 天后到期', false],
+    ['保单到期　2026-10-13', '今天到期', false],
+    ['保单到期　2026-10-10', '已过期 3 天', true]
   ])
-  h.run(`tab.value = 'within7'`)
-  assert.deepEqual(view().map(p => p.appId), [1], '「7日内到店」只放新录用的')
-  h.run(`tab.value = 'overdue'`)
-  assert.deepEqual(view().map(p => p.appId), [4], '保单已过期的算超时')
+  h.run("changeInsuranceTab('new')")
+  assert.deepEqual(view().map(p => p.appId), [1])
+  assert.deepEqual(read('covered.value'), [])
 })

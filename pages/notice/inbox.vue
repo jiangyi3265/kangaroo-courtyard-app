@@ -1,5 +1,8 @@
 <template>
-  <view class="k-page inbox-page" :class="$userSurface">
+  <!-- #ifdef MP-WEIXIN -->
+  <page-meta :page-style="messagePreview ? 'overflow: hidden' : ''" />
+  <!-- #endif -->
+  <view class="k-page inbox-page" :class="[$userSurface, $staffSurface]">
     <k-topbar :title="personId ? '报名人的消息记录' : TITLES[type]" back />
     <view class="inbox-body k-pad-safe"><text v-if="type==='system'" class="inbox-explain">账号、内容审核、心愿处理与平台公告；报名、面试和订单请到对应分类查看。</text>
       <!-- 公告（后台「小程序公告」发布，游客也能看）：列最新两条，点「全部」看完整列表 -->
@@ -10,12 +13,16 @@
       <view class="inbox-intro"><view class="inbox-intro__copy"><view v-if="type === 'system' && experience.account" class="unread-summary" :class="{ 'is-zero': unreadCount === 0 }">
         <text>{{ unreadCount === null ? '未读消息' : `未读消息 ${unreadCount} 条` }}</text>
         <button v-if="unreadFailed" @click="loadUnreadCount">数量暂未获取，点此重试</button>
-      </view><text v-if="experience.account" class="inbox-tools">历史消息保留，长按可删除</text></view><button v-if="experience.account" class="inbox-manage" @click="managing = !managing">{{ managing ? '完成' : '管理' }}</button></view>
+      </view><text v-if="experience.account" class="inbox-tools">历史消息保留，长按可删除</text></view><button v-if="experience.account" class="inbox-manage" :disabled="deleting" @click="managing = !managing">{{ managing ? '完成' : '管理' }}</button></view>
 
+      <view v-if="managing && experience.mode !== 'staff'" class="batch-tools">
+        <button class="t-M-notice-inbox-L16" :disabled="deleting || selecting" @click="toggleAll">{{ selecting ? '正在选择…' : allSelected ? '取消全选' : '一键全选' }}</button>
+        <button class="batch-remove t-M-notice-inbox-L17" :disabled="!selectionCount || deleting || selecting" @click="removeSelected">{{ deleting ? '删除中…' : '删除所选（'+selectionCount+'）' }}</button>
+      </view>
       <view v-for="sec in sections" :key="sec.name" class="sec">
         <text v-if="sec.name" class="sec__name">{{ sec.name }}</text>
         <view class="group">
-          <view v-for="m in sec.rows" :key="m.id" class="it" hover-class="k-press" @click="open(m)" @longpress.stop="removeMessage(m)">
+          <view v-for="m in sec.rows" :key="m.id" class="it" hover-class="k-press" @click="managing && experience.mode !== 'staff' ? toggle(m.id) : open(m)" @longpress.stop="!managing && removeMessage(m)">
             <!-- 评论 / 赞：对方头像（大多数账号没有头像，用昵称第一个字） + 动态首图 -->
             <template v-if="m.social">
               <text v-if="m.fresh" class="inbox-count it__count">1</text>
@@ -26,7 +33,7 @@
                 <text class="it__name k-ellipsis">{{ m.name }}</text>
                 <text class="it__act">{{ m.action }}</text>
                 <text v-if="m.body" class="it__body">{{ m.body }}</text>
-                <text v-if="m.wordingUpdated" class="wording-original" @click.stop="alert('消息原文', m.originalText)">称呼已更新 · 查看原文</text>
+                <text v-if="m.wordingUpdated" class="wording-original" @click.stop="openOriginal(m)">称呼已更新 · 查看原文</text>
                 <text v-if="m.quote" class="it__quote k-ellipsis">{{ m.quote }}</text>
               </view>
               <image v-if="m.cover" class="thumb" :src="m.cover" mode="aspectFill" />
@@ -37,11 +44,12 @@
               <view class="it__main">
                 <text class="it__title k-ellipsis">{{ m.title }}</text>
                 <text class="it__desc">{{ m.desc }}</text>
-                <text v-if="m.wordingUpdated" class="wording-original" @click.stop="alert('消息原文', m.originalText)">称呼已更新 · 查看原文</text>
+                <text v-if="m.wordingUpdated" class="wording-original" @click.stop="openOriginal(m)">称呼已更新 · 查看原文</text>
               </view>
               <view class="it__side"><text class="it__time">{{ m.time }}</text><text v-if="m.fresh" class="inbox-count">{{ m.unread > 99 ? '99+' : m.unread }}</text></view>
             </template>
-            <button v-if="managing" class="message-delete" :disabled="deleting" aria-label="删除消息" @click.stop="removeMessage(m)"><k-icon name="trash-2" :size="18" color="alert" /></button>
+            <button v-if="managing && experience.mode !== 'staff'" class="batch-check t-M-notice-inbox-L48" role="checkbox" :aria-checked="selected.includes(m.id)" aria-label="选择消息" :class="{picked:selected.includes(m.id)}" @click.stop="toggle(m.id)">{{ selected.includes(m.id) ? '✓' : '' }}</button>
+          <button v-else-if="managing" class="message-delete" :disabled="deleting" aria-label="删除消息" @click.stop="removeMessage(m)"><k-icon name="trash-2" :size="18" color="alert" /></button>
           </view>
         </view>
       </view>
@@ -57,6 +65,7 @@
         <k-button v-else-if="communityEnabled && type === 'comment'" type="secondary" size="sm" label="去社区发一条" @click="go(R.publish)" />
       </view>
     </view>
+    <k-message-preview v-if="messagePreview" :message="messagePreview" @close="messagePreview = null" @detail="openPreviewDetail" />
   </view>
 </template>
 
@@ -77,9 +86,9 @@ import { experience, ensureSession, refreshUnread, getMessageScopeKey } from '@/
 import { readSeenNotices } from '@/common/notice.js'
 import { absUrl } from '@/common/upload.js'
 import R from '@/common/routes.js'
+import { useMessageSelection } from '@/common/message-selection.js'
 import { removeInboxMessage } from '@/common/message-actions.js'
 import { messageWording } from '@/common/display-wording.js'
-import { alert } from '@/common/ui.js'
 import { get } from '@/common/request.js'
 import { showMessagePreview } from '@/common/message-preview.js'
 
@@ -87,6 +96,15 @@ const managing = ref(false)
 const deleting = ref(false)
 let suppressOpenUntil = 0
 let loadRequest = 0
+const messagePreview = ref(null)
+const openPreviewDetail = () => {
+  const route = messagePreview.value?.route
+  messagePreview.value = null
+  if (route) go(route)
+}
+const openOriginal = m => {
+  messagePreview.value = showMessagePreview({ title: '消息原文', content: m.originalText, time: m.time })
+}
 const messageScope = getMessageScopeKey
 
 const TITLES = { system: '平台通知', comment: '收到的评论', like: '收到的赞', apply: '报名', order: '订单' }
@@ -100,6 +118,9 @@ const PAGE = 20
 // 每条消息归哪一组，和服务端 KgMessageMapper.xml 的 bucketOf、消息页 pages/messages/index.vue 同一口径
 const bucketOf = (m, staff) => {
   const c = m.category, act = c === 'system' && /^activity/.test(m.bizType || '')
+  // 商家活动审核进度没有报名人，归到平台通知，活动新报名照常归到报名。
+  if (staff && c === 'system' && m.bizType === 'activity' &&
+    ['有商家活动待审核', '商家活动已提交审核', '活动已通过审核，开始报名', '活动未通过审核'].includes(m.title)) return 'system'
   return c === 'comment' || c === 'like' ? c
     : staff && (act || /^(apply|interview|contract|staff)$/.test(c)) ? 'apply'
       : staff && c === 'order' ? 'order'
@@ -312,7 +333,9 @@ const open = (m) => {
     if (m.route) return go(m.route)
     return toast('这条评论没有可打开的详情')
   }
-  showMessagePreview({title:m.title||m.name,content:m.desc||m.body||m.quote,route:m.route})
+  messagePreview.value = showMessagePreview({
+    title: m.title || m.name, content: m.desc || m.body || m.quote, time: m.time, route: m.route
+  })
 }
 
 const removeMessage = async (m) => {
@@ -343,8 +366,9 @@ onShow(() => {
   if (hasShown) reloadInbox()
   hasShown = true
 })
-const leave = () => { pageVisible = false; clearExpiry(); loadRequest++; unreadRequest++; noticeRequest++; paging.value = false }
+const leave = () => { messagePreview.value = null; pageVisible = false; clearExpiry(); loadRequest++; unreadRequest++; noticeRequest++; paging.value = false }
 watch(messageScope, () => {
+  messagePreview.value = null
   loadRequest++
   unreadRequest++
   unreadCount.value = null
@@ -361,6 +385,9 @@ watch(messageScope, () => {
 })
 onHide(leave)
 onUnload(leave)
+const {selected, count:selectionCount, selecting, allSelected, toggle, toggleAll, removeSelected} = useMessageSelection({
+  managing, deleting, filter: () => ({bucket:type.value, includes:m => bucketOf(m,false)===type.value}), refresh: () => load(false)
+})
 onReachBottom(() => load(true))
 </script>
 
@@ -426,4 +453,5 @@ onReachBottom(() => load(true))
 .empty__copy{font-size:12px;line-height:1.6;color:var(--k-muted)}
 .empty :deep(.k-button){margin-top:12px}
 .inbox-count{display:inline-block;align-self:flex-end;min-width:16px;padding:0 4px;box-sizing:border-box;border-radius:12px;background:var(--k-alert);color:white;text-align:center;font:600 11px/16px var(--k-sans)}.it__count{position:absolute;z-index:1;left:40px;top:8px}.ann__row .inbox-count{align-self:center}
+.batch-tools{display:flex;align-items:center;justify-content:space-between;padding:8px 0}.batch-tools button{margin:0;font-size:13px;color:#594a3b;background:#f5f1eb}.batch-tools .batch-remove{color:#9a4137}.batch-tools button[disabled]{color:#aaa}.batch-check{flex:none;margin:0 0 0 6px;padding:0;width:23px;height:23px;line-height:23px;border:1px solid #b7ac9e;border-radius:50%;background:white;font-size:15px}.batch-check.picked{background:#825c40;color:white}
 </style>

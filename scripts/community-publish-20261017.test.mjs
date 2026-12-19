@@ -211,9 +211,11 @@ test('发布带的字段：选了才带 linkType / linkId（r2），找搭子 / 
   assert.deepEqual(linkPayload('daily', { refType: 'application', refId: 2, label: '岗位 · 老草稿' }), {}, '老草稿的私有关联不带')
   // 页面里：关联字段在前，经历校验给的 extra 在后（经验分享的 application 不会被盖掉）
   assert.match(publish, /\.\.\.linkPayload\(KIND\[type\.value\], link0\.value\), \.\.\.extra/)
-  // 草稿：存关联对象；恢复时只认四种公开对象
+  // 关闭招聘后，草稿、预填和已选关联都不能再带出岗位。
   assert.match(publish, /link: link0\.value \? \{ \.\.\.link0\.value \} : null, expType: expType\.value,/)
-  assert.match(publish, /link0\.value = restoreLink\(d\.link\)/)
+  assert.match(publish, /link0\.value = d\.link\?\.type === 'job' && !recruitmentEnabled\.value \? null : restoreLink\(d\.link\)/)
+  assert.match(publish, /if \(preLink && \(preLink\.type !== 'job' \|\| recruitmentEnabled\.value\)\) link0\.value = preLink/)
+  assert.match(publish, /watch\(recruitmentEnabled, enabled => \{\s*if \(!enabled && link0\.value\?\.type === 'job'\) clearLink\(\)/)
   assert.deepEqual(restoreLink({ type: 'store', id: '4', title: '洱海咖啡', city: '大理' }), { type: 'store', id: 4, title: '洱海咖啡', cover: '', city: '大理', label: '门店', sub: '' })
   assert.equal(restoreLink({ refType: 'application', refId: 2 }), null)
 })
@@ -244,8 +246,9 @@ test('关联选择页：搜索框 + 页签 小院/门店 / 岗位 / 活动，列
   assert.deepEqual(LINK_TABS.map(t => [t.key, t.label]), [['place', '小院/门店'], ['job', '岗位'], ['activity', '活动'], ['post', '我的帖子']])
   const t = tpl(linkPage)
   assert.match(t, /<k-topbar title="关联帖子" back \/>/)
-  assert.match(t, /<input v-model="kwDraft" class="search__input" confirm-type="search" maxlength="30" :placeholder="tab === 'post' \? '搜索我的帖子标题' : '搜索小院、门店、岗位或活动'"[^>]*@confirm="runSearch"/)
-  assert.match(t, /<view v-for="t in LINK_TABS" :key="t\.key" class="tab" :class="\{ on: tab === t\.key \}" hover-class="k-press" @click="setTab\(t\.key\)">/)
+  assert.match(t, /<input v-model="kwDraft" class="search__input" confirm-type="search" maxlength="30" :placeholder="tab === 'post' \? '搜索我的帖子标题' : recruitmentEnabled \? '搜索小院、门店、岗位或活动' : '搜索小院、门店或活动'"[^>]*@confirm="runSearch"/)
+  assert.match(linkPage, /const linkTabs = computed\(\(\) => LINK_TABS\.filter\(item => item\.key !== 'job' \|\| recruitmentEnabled\.value\)\)/)
+  assert.match(t, /<view v-for="t in linkTabs" :key="t\.key" class="tab" :class="\{ on: tab === t\.key \}" hover-class="k-press" @click="setTab\(t\.key\)">/)
   assert.match(t, /<view v-for="it in rows" :key="it\.type \+ it\.id" class="item" :class="\{ on: isSelected\(it\) \}"[^>]*@click="choose\(it\)">/)
   // 2026-10-18：类型小标签按类型分颜色（item__tag--stay / job / activity）
   assert.match(t, /<text class="item__tag" :class="'item__tag--' \+ it\.type">\{\{ it\.label \}\}<\/text>/)
@@ -261,10 +264,10 @@ test('信息流 / 详情 / 我的发布：关联了就多一行「关联：XXX�
   const t = tpl(index)
   assert.match(index, /tags: postTags\(p\), link: linkView\(p\.link\)/)
   assert.match(index, /const openLink = \(l\) => \{ if \(l && l\.to\) go\(l\.to\) \}/)
-  assert.match(t, /<view v-if="b\.post\.link" class="fc__link" hover-class="k-press" @click="openLink\(b\.post\.link\)">[\s\S]*?<text class="fc__link-title">关联：\{\{ displayWording\(b\.post\.link\.title\) \}\}<\/text>/)
-  assert.match(t, /<view v-if="c\.post\.link" class="fc-col__link" hover-class="k-press" @click\.stop="openLink\(c\.post\.link\)">/)
+  assert.match(t, /<view v-if="b\.post\.link && \(recruitmentEnabled \|\| b\.post\.link\.type !== 'job'\)" class="fc__link" hover-class="k-press" @click="openLink\(b\.post\.link\)">[\s\S]*?<text class="fc__link-title">关联：\{\{ displayWording\(b\.post\.link\.title\) \}\}<\/text>/)
+  assert.match(t, /<view v-if="c\.post\.link && \(recruitmentEnabled \|\| c\.post\.link\.type !== 'job'\)" class="fc-col__link" hover-class="k-press" @click\.stop="openLink\(c\.post\.link\)">/)
   assert.match(t, /<view v-if="detailLink" class="link-card" hover-class="k-press-s" @click="openLink\(detailLink\)">/)
-  assert.match(index, /const detailLink = computed\(\(\) => linkView\(detail\.value\.link\)\)/)
+  assert.match(index, /const detailLink = computed\(\(\) => !recruitmentEnabled\.value && detail\.value\.link\?\.type === 'job' \? null : linkView\(detail\.value\.link\)\)/)
   assert.match(tpl(mine), /<view v-if="linkOf\(post\)" class="my-post-link" hover-class="k-press" @click="go\(linkOf\(post\)\.to\)">/)
 })
 
@@ -355,7 +358,7 @@ test('后端：关联存在 ref_type / ref_id，发布时校验能选，信息�
 test('r2：经验分享的「关联帖子」卡能点、和别的类型同一个选择页；没选时提示自动关联经历的岗位', () => {
   const s = script(publish)
   assert.match(s, /const linkSub = computed\(\(\) => \(type\.value === '经验分享' \? DIARY_AUTO_LINK_HINT : /)
-  assert.match(s, /import \{ openLinkPicker, restoreLink, (?:linkFromQuery, )?linkPayload, rememberPublished, publishedUrl, DIARY_AUTO_LINK_HINT \} from '\.\/post-link\.js'/)
+  assert.match(s, /import \{ openLinkPicker, restoreLink, linkFromQuery, buddyDraft, linkPayload, rememberPublished, publishedUrl, DIARY_AUTO_LINK_HINT \} from '\.\/post-link\.js'/)
   assert.equal(DIARY_AUTO_LINK_HINT, '不选的话，会自动关联你在「经历校验」里选的那段经历的岗位')
   // pickLink 不分类型；切到经验分享不清掉已选的关联（之前不发、现在照发）
   assert.match(s, /async function pickLink\(\) \{\n  const res = await openLinkPicker/)

@@ -1,4 +1,4 @@
-import { recruitmentEnabled, recruitmentPage } from './features.js'
+import { featureState, recruitmentEnabled, recruitmentPage, refreshFeatures } from './features.js'
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 
@@ -45,7 +45,12 @@ const reportNavigationFailure = (err) => {
   uni.showToast({ title: '页面未能打开，请重试；仍失败请更新小程序', icon: 'none' })
 }
 export const go = (url) => {
-  if (!recruitmentEnabled.value && recruitmentPage(url)) { uni.showToast({title: '求职招聘服务暂未开放',icon: 'none'}); return }
+  if (!recruitmentEnabled.value && recruitmentPage(url)) {
+    const state = featureState.recruitmentStatus
+    if (state === 'failed') refreshFeatures(true)
+    toast(state === 'ready' ? '求职招聘服务暂未开放' : '正在查询招聘服务状态，请稍后再试')
+    return
+  }
   return uni.navigateTo({
   url,
   fail: (err) => {
@@ -62,5 +67,11 @@ export const back = () => {
   const pages = getCurrentPages()
   if (pages.length > 1) uni.navigateBack()
   else uni.reLaunch({ url: '/pages/home/index' })
+}
+// 小游戏房间回大厅：上一页就是这个大厅（不带房间号）就退回去，不再叠一个新大厅
+export const backToLobby = (url) => {
+  const pages = getCurrentPages(), prev = pages[pages.length - 2]
+  if (prev && '/' + prev.route === url && !(prev.options || prev.$page?.options || {}).code) uni.navigateBack()
+  else uni.redirectTo({ url })
 }
 export const toast = (title, icon = 'none') => uni.showToast({ title, icon })

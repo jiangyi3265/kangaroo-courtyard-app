@@ -2,12 +2,18 @@
 <k-feature-gate feature="wish"><view class="wish-page wp-page" :class="$userSurface"><k-topbar :title="step===1?'发布心愿':'确认发布'" back :custom-back="step===2" :fab="false" @back="step=1"/>
   <view class="w-body" v-if="step===1"><view class="w-between"><text class="w-eyebrow">LET YOUR WISH TRAVEL</text><button class="w-link" @click="go('/pages/profile/drafts')">草稿箱</button></view><text class="w-title">把期待，寄给远方。</text><view class="w-tabs w-section"><view class="w-tabs__item" :class="{on:form.mode==='paid'}" @click="changeMode('paid')">有偿互助</view><view class="w-tabs__item" :class="{on:form.mode==='free'}" @click="changeMode('free')">免费互助</view></view>
     <view v-if="form.mode==='free'" class="wp-free"><k-icon name="heart-handshake" :size="22" color="green"/><view><text>小小善意，也能跨越山海</text><text>免费发布，完成后也不收任何费用。</text></view></view>
-    <view class="w-card"><input v-model="form.title" class="w-input wp-title" placeholder="说说你的小心愿" placeholder-class="wp-ph" maxlength="80"/><textarea v-model="form.description" class="w-input w-area wp-description" placeholder="希望对方帮你做什么？写清规格、数量和交付要求。请勿填写手机号或详细住址。" placeholder-class="wp-ph" maxlength="2000"/><view class="wp-counter">{{form.description.length}} / 2000</view><w-photos v-model="form.images" @busy="uploading=$event"/><text class="w-caption wp-photo-cap">照片选填，第一张为封面，最多6张，单张不超过20MB。运费等支出请提前写清并计入成本。</text></view>
-    <view class="w-card"><picker :range="categories" range-key="label" :value="categoryIndex" @change="form.category=categories[$event.detail.value].key"><view class="w-field"><k-icon name="grid-2x2" :size="16" color="ink2"/><text class="w-grow">心愿分类</text><text>{{categoryText(form.category)}}</text><k-icon name="chevron-right" :size="12" color="muted"/></view></picker><view class="w-field"><k-icon name="map-pin" :size="16" color="ink2"/><text class="w-field__label">我在</text><input v-model="form.originCity" placeholder="如辽宁大连" maxlength="80"/></view><view class="w-field"><k-icon name="navigation" :size="16" color="ink2"/><text class="w-field__label">帮忙地</text><input v-model="form.targetCity" placeholder="如广西阳朔" maxlength="80"/></view><view @click="openCalendar"><view class="w-field"><k-icon name="calendar-days" :size="16" color="ink2"/><text class="w-grow">期望完成日期</text><text :class="{'w-muted':!form.deadline}">{{form.deadline||'请选择'}}</text><k-icon name="chevron-right" :size="12" color="muted"/></view></view><text class="w-caption wp-date-cap">可选今天至未来90天内的日期，灰色日期不可选。</text><picker :range="deliveries" range-key="label" @change="form.delivery=deliveries[$event.detail.value].key"><view class="w-field"><k-icon name="package" :size="16" color="ink2"/><text class="w-grow">交付方式</text><text>{{deliveryText(form.delivery)}}</text><k-icon name="chevron-right" :size="12" color="muted"/></view></picker></view>
-    <view v-if="form.mode==='paid'" class="wp-cost"><view class="w-between"><text class="w-heading">成本价</text><view class="wp-cost__input"><text>¥</text><input v-model="form.cost" type="digit" placeholder="0.00" placeholder-class="wp-ph" maxlength="9" :style="{width:(String(form.cost||'0.00').length*10.6-(String(form.cost||'0.00').split('.').length-1)*5.6)+'px'}" @blur="refreshQuote"/></view></view><text class="w-caption">公开展示价 = 成本价 + 1%，下单后金额不可修改。</text></view><w-fees v-if="quote||form.mode==='free'" :value="quote||{}" :free="form.mode==='free'"/>
+    <view class="w-card"><input v-model="form.title" class="w-input wp-title" placeholder="说说你的小心愿" placeholder-class="wp-ph" maxlength="80"/><textarea v-model="form.description" class="w-input w-area wp-description" placeholder="希望对方帮你做什么？写清规格、数量和交付要求。请勿填写手机号或详细住址。" placeholder-class="wp-ph" maxlength="2000"/><view class="wp-counter">{{form.description.length}} / 2000</view><w-photos v-model="form.images" @busy="uploading=$event"/><text class="w-caption wp-photo-cap">照片选填，第一张为封面，最多6张，单张不超过20MB。如有额外支出，请提前写清并计入总金额。</text></view>
+    <view class="w-card"><picker :range="categories" range-key="label" :value="categoryIndex" @change="form.category=categories[$event.detail.value].key"><view class="w-field"><k-icon name="grid-2x2" :size="16" color="ink2"/><text class="w-grow">心愿分类</text><text>{{categoryText(form.category)}}</text><k-icon name="chevron-right" :size="12" color="muted"/></view></picker><picker :range="deliveries" range-key="label" :value="deliveryIndex" @change="form.delivery=deliveries[$event.detail.value].key"><view class="w-field"><k-icon name="package" :size="16" color="ink2"/><text class="w-grow">交付方式</text><text>{{deliveryText(form.delivery)}}</text><k-icon name="chevron-right" :size="12" color="muted"/></view></picker>
+      <view v-if="form.delivery==='meet'" class="w-field">
+        <k-icon name="map-pin" :size="16" color="ink2"/>
+        <text class="w-field__label">见面城市</text>
+        <input v-model="form.meetCity" :placeholder="form.category==='licensed'?'核对许可城市，必填':'选填，可私下约定'" maxlength="80"/>
+      </view>
+      <template v-else><view class="w-field"><k-icon name="map-pin" :size="16" color="ink2"/><text class="w-field__label">我在</text><input v-model="form.originCity" placeholder="如辽宁大连" maxlength="80"/></view><view class="w-field"><k-icon name="navigation" :size="16" color="ink2"/><text class="w-field__label">帮忙地</text><input v-model="form.targetCity" placeholder="如广西阳朔" maxlength="80"/></view></template><view @click="openCalendar"><view class="w-field"><k-icon name="calendar-days" :size="16" color="ink2"/><text class="w-grow">期望完成日期</text><text :class="{'w-muted':!form.deadline}">{{form.deadline||'请选择'}}</text><k-icon name="chevron-right" :size="12" color="muted"/></view></view><text class="w-caption wp-date-cap">可选今天至未来90天内的日期，灰色日期不可选。</text></view>
+    <view v-if="form.mode==='paid'" class="wp-cost"><view class="w-between"><text class="w-heading">支付总额</text><view class="wp-cost__input"><text>¥</text><input v-model="form.cost" type="digit" placeholder="0.00" placeholder-class="wp-ph" maxlength="9" :style="{width:(String(form.cost||'0.00').length*10.6-(String(form.cost||'0.00').split('.').length-1)*5.6)+'px'}" @blur="refreshQuote"/></view></view><text class="w-caption">填多少就付多少。完成后平台从总额中收取 1%，其余结算给服务者。下单后金额不可修改。</text></view><w-fees v-if="quote||form.mode==='free'" :value="quote||{}" :free="form.mode==='free'"/>
     <view class="w-check"><view class="w-check__box" :class="{on:form.agreed}" @click="toggleRules"><k-icon v-if="form.agreed" name="check" :size="14" color="white"/></view><text @click="toggleRules">我已阅读并同意</text><text class="w-blue" @click="openRules">《心愿互助与品类规则》</text></view><view class="w-caption wp-foot-cap"><text>发布内容经审核后展示。</text><text>有偿心愿先支付，审核未通过原路退回全部金额。</text></view>
   </view>
-  <view v-else class="w-body"><view class="wp-confirm-head"><view class="wp-confirm-icon"><k-icon name="send" :size="22" color="red"/></view><text class="w-title">{{ '再确认一下\n你的远方心愿' }}</text><text class="w-caption">每一个清楚的约定，都是互助的好开始。</text></view><view class="w-card"><text class="w-tag" :class="{'w-tag--lime':form.mode==='free'}">{{form.mode==='free'?'免费互助':'有偿互助'}}</text><text class="w-heading w-section">{{form.title}}</text><text class="w-caption">{{categoryText(form.category)}} · {{deliveryText(form.delivery)}}</text><view class="w-route w-section"><text>{{form.targetCity}}</text><k-icon name="arrow-right" :size="16" color="light"/><text>{{form.originCity}}</text></view><text class="w-caption">期望完成：{{form.deadline}}</text><text class="w-copy wp-confirm-copy">{{form.description}}</text></view><w-fees :value="quote||{}" :free="form.mode==='free'"/><view class="w-tip w-section"><k-icon name="info" :size="16" color="red"/><text>{{form.mode==='free'?'发布与完成均不产生费用。请与服务者保持沟通，珍惜每一份善意。':'完成后从展示价扣除 5% 手续费。服务者结算需经平台核实收款资料并打款，可在订单内跟踪。'}}</text></view><button class="w-link w-section" :disabled="busy" @click="step=1">返回修改内容</button></view>
+  <view v-else class="w-body"><view class="wp-confirm-head"><view class="wp-confirm-icon"><k-icon name="send" :size="22" color="red"/></view><text class="w-title">{{ '再确认一下\n你的远方心愿' }}</text><text class="w-caption">每一个清楚的约定，都是互助的好开始。</text></view><view class="w-card"><text class="w-tag" :class="{'w-tag--lime':form.mode==='free'}">{{form.mode==='free'?'免费互助':'有偿互助'}}</text><text class="w-heading w-section">{{form.title}}</text><text class="w-caption">{{categoryText(form.category)}} · {{deliveryText(form.delivery)}}</text><view class="w-route w-section"><text v-if="form.delivery==='meet'">见面城市 · {{form.meetCity.trim()||'双方约定'}}</text><template v-else><text>{{form.targetCity}}</text><k-icon name="arrow-right" :size="16" color="light"/><text>{{form.originCity}}</text></template></view><text class="w-caption">期望完成：{{form.deadline}}</text><text class="w-copy wp-confirm-copy">{{form.description}}</text></view><w-fees :value="quote||{}" :free="form.mode==='free'"/><view class="w-tip w-section"><k-icon name="info" :size="16" color="red"/><text>{{form.mode==='free'?'发布与完成均不产生费用。请与服务者保持沟通，珍惜每一份善意。':'完成后平台仅收取总额的 1%。服务者结算需经平台核实收款资料并打款，可在订单内跟踪。'}}</text></view><button class="w-link w-section" :disabled="busy" @click="step=1">返回修改内容</button></view>
   <view class="w-bottom"><button v-if="step===1" class="w-secondary" :disabled="busy||uploading" @click="saveDraft">保存草稿</button><view v-if="step===2" class="wp-total"><text>{{form.mode==='free'?'免费发布':'应付合计'}}</text><text>¥{{money(quote?.amountFen)}}</text></view><button class="w-primary" :disabled="busy||uploading" @click="step===1?next():submit()">{{busy?'处理中…':step===1?'下一步':form.mode==='free'?'确认发布':'支付并发布'}}</button></view>
 <k-date-picker v-if="calendarOpen" title="期望完成日期" :value="form.deadline" :min-date="dateMin" :max-date="dateMax" @cancel="calendarOpen=false" @confirm="form.deadline=$event;calendarOpen=false"/></view></k-feature-gate>
 </template>
@@ -28,15 +34,17 @@ function openCalendar(){dateMin.value=todayCn();dateMax.value=shiftDate(dateMin.
 const rulesRead=ref(false)
 function openRules(){uni.navigateTo({url:route('rules'),events:{read:done=>{rulesRead.value=done===true}}})}
 function toggleRules(){if(!rulesRead.value){openRules();return}form.agreed=!form.agreed}
-const form=reactive({title:'',description:'',mode:'paid',category:'craft',originCity:'',targetCity:'',delivery:'express',deadline:'',cost:'',images:[],agreed:false,requestKey:requestKey()})
+const form=reactive({title:'',description:'',mode:'paid',category:'craft',originCity:'',targetCity:'',meetCity:'',delivery:'express',deadline:'',cost:'',images:[],agreed:false,requestKey:requestKey()})
 const step=ref(1),quote=ref(null),busy=ref(false),uploading=ref(false),categoryIndex=computed(()=>categories.findIndex(x=>x.key===form.category))
+const deliveryIndex=computed(()=>deliveries.findIndex(x=>x.key===form.delivery))
 let activeDraftId='',quoteVersion=0
 onLoad(async q=>{
   await ensureSession()
   if(experience.account?.id){
     migrateLocalDrafts(experience.account.id)
     const row=listDrafts(experience.account.id,'wish').find(x=>x.id===String(q?.draftId||''))
-    if(row){activeDraftId=row.id;Object.assign(form,row.data);form.agreed=false}
+    if(row){activeDraftId=row.id;Object.assign(form,row.data);form.agreed=false
+      if(form.delivery==='meet' && row.data.meetCity==null)form.meetCity=form.targetCity||''}
   }
   if(q.mode==='free')form.mode='free'
   if(form.cost||form.mode==='free')refreshQuote()
@@ -57,7 +65,9 @@ async function next() {
   const checks = [
     [form.title.trim().length >= 3, '请填写至少3个字的心愿标题'],
     [form.description.trim().length >= 10, '请填写至少10个字的心愿描述'],
-    [form.originCity.trim().length >= 2 && form.targetCity.trim().length >= 2, '请填写出发城市和帮忙地'],
+    form.delivery==='meet'
+      ? [form.meetCity.trim().length>=2 || (!form.meetCity.trim() && form.category!=='licensed'), form.category==='licensed'?'请填写见面城市以核对许可':'请填写完整的见面城市或留空']
+      : [form.originCity.trim().length >= 2 && form.targetCity.trim().length >= 2, '请填写出发城市和帮忙地'],
     [!!form.deadline && form.deadline >= todayCn() && form.deadline <= shiftDate(todayCn(),90), '请选择今天至未来90天内的完成日期'],
     [rulesRead.value && form.agreed, '请先阅读并同意心愿规则']
   ]
@@ -98,7 +108,12 @@ async function submit() {
   const user = experience.account?.id
   if (!user) return toast('请先登录后发布心愿')
   const isCurrent = () => pageOpen && experience.account?.id === user
-  const submitted = { ...form, images: [...form.images] }
+  const { meetCity, ...fields } = form
+  const submitted = { ...fields, images: [...form.images] }
+  if (submitted.delivery === 'meet') {
+    submitted.originCity = ''
+    submitted.targetCity = meetCity.trim()
+  }
   const quotedTotal = Number(quote.value?.amountFen)
   busy.value = true
   let order

@@ -35,7 +35,7 @@ function runSetup(rel, stubs) {
   const sandbox = { console, setTimeout, clearTimeout }
   for (const n of ast.program.body.filter(n => n.type === 'ImportDeclaration')) for (const s of n.specifiers) sandbox[s.local.name] = () => new Promise(() => {})
   const noop = () => {}
-  Object.assign(sandbox, { pendingStaffScope, ref: vue.ref, computed: vue.computed, watch: vue.watch, reactive: vue.reactive, onShow: noop, onHide: noop, onUnload: noop, onUnmounted: noop, onLoad: noop, onReachBottom: noop, onPullDownRefresh: noop, onMounted: noop, onBeforeUnmount: noop, getCurrentPages: () => [{}, {}] }, stubs)
+  Object.assign(sandbox, { pendingStaffScope, nextTick: vue.nextTick, ref: vue.ref, computed: vue.computed, watch: vue.watch, reactive: vue.reactive, onShow: noop, onHide: noop, onUnload: noop, onUnmounted: noop, onLoad: noop, onReachBottom: noop, onPullDownRefresh: noop, onMounted: noop, onBeforeUnmount: noop, getCurrentPages: () => [{}, {}] }, stubs)
   vm.createContext(sandbox)
   const scope = vue.effectScope()
   scope.run(() => vm.runInContext(body, sandbox, { filename: rel + ':script-setup' }))
@@ -284,7 +284,7 @@ test('工作台模板：入口写在快捷入口和发布区之间，能点的 v
   const d = sfc('pages/staff/index.vue')
   const t = d.template.content
   assert.match(t, /<view v-if="\(isKeeper \|\| cityLeadDaily\) && reimburseEntry" class="admin-task-entry" hover-class="k-press" @click="openReimburse">/)
-  assert.ok(t.indexOf('class="k-grid-4 quick"') < t.indexOf('reimburseEntry') && t.indexOf('reimburseEntry') < t.indexOf('<template v-if="canPublish && publishEntries.length">'))
+  assert.ok(t.indexOf('class="k-grid-4 quick"') < t.indexOf('reimburseEntry') && t.indexOf('reimburseEntry') < t.indexOf('<template v-if="!pendingScope && canPublish && publishEntries.length">'))
   assert.doesNotMatch(d.scriptSetup.content, /label: '采购报销'/, '不加进 quick（luna-staff 钉着四格）')
   assert.match(d.scriptSetup.content, /from '\.\/reimburse-logic\.js'/)
 })

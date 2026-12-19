@@ -164,12 +164,13 @@ test('U1 预订须知：读完才能勾选，勾选可取消，须知更新后�
 })
 
 // ---------------------------------------------------------------- U2 resume.vue
-test('U2 经历：底部小表单一次填完（类型按钮组 / 名称 / 门店 · 城市 / 起止日期 / 考核等级）；修改同一块表单；删除「×」+ 一次确认', async (t) => {
+test('U2 经历：表单只填写当前分类，培训单独编辑，删除仍须确认', async (t) => {
   const d = sfc('pages/profile/resume.vue')
   const tpl = d.template.content, js = d.scriptSetup.content
   assert.ok(!/askExp|tapExp|sheet\(|askYmd|alert\(/.test(js), '4 连弹、类型菜单、「修改 / 删除」菜单都去掉')
   assert.match(tpl, /<view v-if="expForm\.open" class="card exp-form k-mt16">/)
-  assert.match(tpl, /v-for="k in KIND"[^>]*class="exp-form__pill" :class="\{ on: expForm\.kind === k\[0\] \}"[^>]*@click="expForm\.kind = k\[0\]"/)
+  assert.doesNotMatch(tpl, /@click="expForm\.kind =|@click="tab =/)
+  assert.match(tpl, /expKinds\[tab\]\.title/)
   assert.match(tpl, /<input v-model="expForm\.title" maxlength="60"/)
   assert.match(tpl, /<view v-if="expForm\.kind === 'training'" class="exp-form__row">[^\n]*<input v-model="expForm\.level"/)
   assert.equal((tpl.match(/class="exp__x" hover-class="k-press" @click\.stop="removeExp\(e\)"/g) || []).length, 3, '三个页签的卡片都有「×」')
@@ -196,7 +197,9 @@ test('U2 经历：底部小表单一次填完（类型按钮组 / 名称 / 门�
   assert.deepEqual(plain(calls.add), [{ kind: 'parttime', title: '咖啡店周末店员', place: '喜洲 · 大理', startDate: '2026-05-01', endDate: '', level: '' }])
   assert.equal(h.run('expForm.open'), false, '保存后收起')
   // 修改：同一块表单带入旧值；平台记录的点了不动
-  h.run("editExp({ expId: 9, kind: 'training', title: '咖啡课', place: '', startDate: '', endDate: '', level: 'A', source: 'user' })")
+  h.run("editExp({ expId: 9, kind: 'training', source: 'user' })")
+  assert.equal(h.run('expForm.open'), false, '兼职入口不能编辑培训记录')
+  h.run("tab.value = 3; editExp({ expId: 9, kind: 'training', title: '咖啡课', place: '', startDate: '', endDate: '', level: 'A', source: 'user' })")
   assert.deepEqual(h.json('[expForm.open, expForm.expId, expForm.kind, expForm.level]'), [true, 9, 'training', 'A'])
   await h.run('saveExp()')
   await flush()

@@ -46,6 +46,9 @@ export function createApp() {
 	Object.defineProperty(app.config.globalProperties, '$userSurface', {
 		get: () => experience.mode === 'staff' ? '' : 'user-surface'
 	})
+	Object.defineProperty(app.config.globalProperties, '$staffSurface', {
+		get: () => experience.mode === 'staff' ? 'staff-surface' : ''
+	})
 	app.mixin({
 		provide() {
 			if (this.$mpType !== 'page') return {}
@@ -70,7 +73,9 @@ export function createApp() {
 			const role = grant?.roleCode
             // 管理员任务会派给 换工主理人 / 小院主理人 / 线上专员 / 商家服务人 / 城市负责人（与工作台入口、后端 @AppAuth 一致），有其中任一授权就放行
             // 本城还没有门店的城市授权也能被派任务（后端 cityGrant 放行），所以放在「门店开通后才能用」的拦截前面
-            const managerTask = route === 'pages/staff/platform-tasks' && hasStaffTaskRole(experience.account?.staffGrants)
+            // 12-05 第二批：门店维护、新店入驻跟进按账号里任一换工主理人 / 城市负责人授权放行（新城市还没门店、或当前切在别的身份时，点入驻提醒也进得去；能看什么由接口按城市判）
+            const hostPage = ['pages/staff/store-care', 'pages/staff/store-onboard'].includes(route) && (experience.account?.staffGrants || []).some(g => g.active && ['manager', 'city_lead'].includes(g.roleCode))
+            const managerTask = (route === 'pages/staff/platform-tasks' && hasStaffTaskRole(experience.account?.staffGrants)) || hostPage
             if (!managerTask && pendingStaffRoute(route, grant)) {
                 uni.redirectTo({ url: '/pages/staff/index' })
                 uni.showToast({ title: '本城还没有开通门店，门店开通并授权后可使用该业务', icon: 'none' })

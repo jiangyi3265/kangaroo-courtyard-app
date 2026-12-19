@@ -5,10 +5,13 @@
 //   · 文件逻辑放在 community 分包目录里的 chat-files.js，不引用别的分包的模块（否则 uni-app 会把它挪进主包）；
 //   · 点文件卡片按端给选项：文档「打开」、压缩包「发到微信聊天」/「保存到电脑」、网页版「下载」，都能「复制下载链接」；
 //   · 旧版本小程序看到的是文字「[文件] 名称，请升级小程序查看」；
-//   · 进度页：专员发布的线上任务按钮叫「联系专员」。
+//   · 进度页：按岗位类型和发布人显示联系人，按报名编号打开会话。
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
+import { parse, babelParse } from '@vue/compiler-sfc'
+import { computed, ref } from 'vue'
 
 const read = async (p) => (await readFile(new URL(p, import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
 const javaRoot = '../../RuoYi-Vue/ruoyi-kangaroo/src/main/java/com/ruoyi/kangaroo/'
@@ -111,9 +114,32 @@ test('旧版本小程序看到的文字、会话列表里的文字', () => {
   assert.match(chatJava, /v\.put\("type", image \? "image" : file \? "file" : "text"\);/)
 })
 
-test('进度页：专员发布的线上任务叫「联系袋鼠工作人员」，其他「联系当地主理人」（2026-11-03 统一叫法）', () => {
+test('进度页：换工联系门店，线上专员任务联系袋鼠工作人员，其他联系当地主理人', () => {
   assert.match(appCtl, /data\.put\("contactSpecialist", jobRow != null && "online"\.equals\(jobRow\.get\("jobType"\)\)/)
-  assert.match(progress, /const contactLabel = computed\(\(\) => \(contactSpecialist\.value \? '联系袋鼠工作人员' : '联系当地主理人'\)\)/)
+  const script = parse(progress).descriptor.scriptSetup.content
+  const names = ['isVolunteer', 'contactSpecialist', 'contactLabel', 'contactOwner']
+  const setup = babelParse(script, { sourceType: 'module' }).program.body
+    .filter(n => n.type === 'VariableDeclaration' && names.includes(n.declarations[0].id.name))
+    .map(n => script.slice(n.start, n.end)).join('\n')
+  const detail = ref(null), appId = ref(null), calls = [], toasts = []
+  const page = runInNewContext(setup + '\n;({ contactLabel, contactOwner })', {
+    detail, appId, computed, R: { chat: '/chat' }, go: url => calls.push(url), toast: msg => toasts.push(msg)
+  })
+  page.contactOwner()
+  assert.deepEqual(calls, [])
+  assert.equal(toasts.length, 1)
+  for (const [jobType, contactSpecialist, expected] of [
+    ['volunteer', false, '联系门店'], ['volunteer', true, '联系门店'],
+    ['online', true, '联系袋鼠工作人员'], ['online', false, '联系当地主理人'], ['parttime', false, '联系当地主理人']
+  ]) {
+    detail.value = { jobType, contactSpecialist, appId: 42 }
+    assert.equal(page.contactLabel.value, expected, jobType)
+    page.contactOwner()
+    assert.deepEqual(calls.splice(0), ['/chat?appId=42'])
+  }
+  appId.value = 73
+  page.contactOwner()
+  assert.deepEqual(calls, ['/chat?appId=73'])
   assert.match(progress, /@click="contactOwner">\{\{ contactLabel \}\}<\/k-button>/)
   assert.match(progress, /\{ icon: 'message-circle', text: contactLabel\.value, fn: \(\) => contactOwner\(\) \}/)
   assert.match(progress, /ONLINE_TIPS\.map\(\(t\) => \(\{ \.\.\.t, text: t\.text\.replace\('联系当地主理人', contactLabel\.value\) \}\)\)/)

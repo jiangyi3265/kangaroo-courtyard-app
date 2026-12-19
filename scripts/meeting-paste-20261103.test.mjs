@@ -31,10 +31,10 @@ ${LINK}
 
 复制该信息，打开手机腾讯会议即可参与`
 
-test('synthetic regression: a link pasted into the code box plus password 654321 now saves', () => {
+test('短链接与密码保留，缺少会议号不允许保存，旧资料仍能查看', () => {
   const r = m.readCodeInput(LINK, '654321', '')
   assert.deepEqual(r, { code: '', pwd: '654321', link: LINK })
-  assert.equal(m.tencentInputError(r.code, r.pwd, r.link), '')
+  assert.match(m.tencentInputError(r.code, r.pwd, r.link), /补填腾讯会议号/)
   const text = m.formatTencentMeeting(r.code, r.pwd, '', r.link)
   assert.equal(text, '腾讯会议链接：' + LINK + '\n密码：654321')
   assert.deepEqual(m.parseTencentMeeting(text), { code: '', pwd: '654321', note: '', link: LINK })
@@ -83,7 +83,11 @@ test('password box: pasted label sentences, spaces and full-width digits are cle
   assert.match(m.tencentInputError('900000001', '12'), /4–12 位/)
 })
 
-test('validation: a number or a Tencent link is required, other links are refused', () => {
+test('必填会议号，可从个人会议室链接获取，不能与链接冲突', () => {
+  const room = 'https://meeting.tencent.com/p/900000001'
+  assert.equal(m.readCodeInput('', '', room).code, '900000001')
+  assert.match(m.tencentInputError('900000002', '', room), /不一致/)
+  assert.deepEqual(m.readMeetingPaste(LINK, { code: '123456789', pwd: '9876', link: room }), {code:'',pwd:'',link:LINK})
   assert.match(m.tencentInputError('', '', ''), /粘贴腾讯会议邀请/)
   assert.match(m.tencentInputError('', '', 'https://example.com/x'), /腾讯会议链接/)
   assert.match(m.tencentInputError(LINK, '', ''), /9–12 位数字/)
@@ -106,14 +110,19 @@ const mockUni = (onNavigate) => {
   return calls
 }
 
-test('link-only meeting: entering copies the link and says where to open it (mini program and H5)', () => {
-  for (const mod of [m, h5]) {
-    const calls = mockUni()
-    mod.openTencentMeeting({ code: '', pwd: '654321', link: LINK })
-    assert.deepEqual(calls.navigate, [])
-    assert.deepEqual(calls.clipboard, [LINK])
-    assert.match(calls.modal[0], /浏览器/)
-  }
+test('历史短链接只打开腾讯会议首页，不传密码昵称；H5 仍可复制', () => {
+  let calls = mockUni()
+  m.openTencentMeeting({ code:'', pwd:'654321', nickname:'小袋鼠', link:LINK })
+  assert.equal(calls.navigate[0].path,'pages/index/index?chn=DaishuYard')
+  assert.deepEqual(calls.clipboard,[])
+  calls = mockUni()
+  h5.openTencentMeeting({ code:'', pwd:'654321', link:LINK })
+  assert.deepEqual(calls.navigate,[])
+  assert.deepEqual(calls.clipboard,[LINK])
+  assert.match(calls.modal[0], /浏览器/)
+  calls = mockUni()
+  m.openTencentMeeting({ link:'https://meeting.tencent.com/p/900000001' })
+  assert.equal(calls.navigate[0].path,'pages/index/index?chn=DaishuYard&code=900000001')
 })
 
 test('code + link: mini program still joins by code; H5 copies code, link and password', () => {

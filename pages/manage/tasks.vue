@@ -3,7 +3,7 @@
   <page-meta :page-style="calendar || staffPop || checkPop ? 'overflow: hidden' : ''" />
   <!-- page-meta 必须是页面第一个节点。日历、指定员工弹框开着时锁住页面滚动：弹框里的 scroll-view 不能用 catchtouchmove 拦（拦了它自己也滑不动）；只在小程序里加：H5 的 page-meta 关弹窗时清不掉这条样式，顶栏会从此不吸顶 -->
   <!-- #endif -->
-  <view class="k-page tasks">
+  <view class="k-page staff-surface tasks">
     <k-topbar :title="s === 1 ? listTitle : titles[s - 1]" back custom-back @back="onBack" />
     <k-subscribe scenes="work_task" label="订阅工作任务提醒" />
 
@@ -142,7 +142,7 @@
       <text class="section-title done-section">工时记录</text>
       <view class="hours"><view class="hours__card"><text>实际工时</text><view><text class="hours__num">{{ mine ? mine.actualHours : '—' }}</text><text> 小时</text></view></view><view class="hours__card"><text>折算积分</text><view><text class="hours__num">{{ mine ? mine.points : 0 }}</text><text> 积分</text></view></view></view>
       <text v-if="mine && mine.expWritten" class="section-title done-section">经历沉淀</text>
-      <view v-if="mine && mine.expWritten" class="resume-row" @click="openResume"><view class="resume-row__icon"><k-icon name="clipboard-list" :size="16" color="red" /></view><text>已写入你的经验档案</text><view class="k-flex1" /><text>查看我的经历</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
+      <view v-if="recruitmentEnabled && mine && mine.expWritten" class="resume-row" @click="openResume"><view class="resume-row__icon"><k-icon name="clipboard-list" :size="16" color="red" /></view><text>已写入你的经验档案</text><view class="k-flex1" /><text>查看我的经历</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
       <view class="action-row done-actions"><k-button size="md" type="secondary" class="k-flex1" @click="viewProofs" label="查看凭证" /><k-button size="md" type="secondary" class="k-flex1" @click="appeal" label="申诉" /></view>
     </view>
 
@@ -201,6 +201,7 @@
 //   s=4 任务完成：验收人、评分、实际工时、折算积分（1 小时 = 10 积分，生日当天双倍）、换工的经历写入档案
 // ---------------------------------------------------------------------------
 import { ref, computed, watch } from 'vue'
+import { recruitmentEnabled } from '@/common/features.js'
 import { useScreen, go, back, toast } from '@/common/screen.js'
 import { apiTasks, apiTask, apiTaskStaff, apiTaskSave, apiTaskClaim, apiTaskUnclaim, apiTaskCheck, apiTaskCancel } from '@/common/api.js'
 import { ensureSession, hasStaffAccess, currentStaffStoreId } from '@/common/experience.js'
@@ -229,7 +230,7 @@ const s = useScreen(4, {
       await openById(Number(q.taskId), true)
     } else if (s.value === 2) {
       await loadList()
-      if (!list.value.canPublish) { toast('仅换工主理人或小院主理人可以发布任务'); s.value = 1 }
+      if (!list.value.canPublish) { toast('仅城市鼠或小院主理人可以发布任务'); s.value = 1 }
     } else {
       await loadList()
     }

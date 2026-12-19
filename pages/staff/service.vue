@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page service-page">
+  <view class="k-page staff-surface service-page">
     <template v-if="s === 1">
       <k-topbar :title="manage ? '线上任务管理' : '商家需求'" back />
       <view class="k-body k-pad-tab">
@@ -79,9 +79,9 @@ const CONFIRM = {
   acceptPublish: ['接手并上架', '接手后立刻审核通过并上架，用户能看到并接单；商家会收到通知。确认？']
 }
 const KIND_SUB = {
-  online_task: '换工主理人核实后转来的线上任务：接手，核对后审核通过并上架。',
-  managed: '换工主理人核实后转来的代运营需求：接手后和商家沟通办理，办完标记完成。',
-  cloud_chain: '换工主理人核实后转来的抖音卖房需求：接手后和商家沟通办理，办完标记完成。'
+  online_task: '城市鼠核实后转来的线上任务：接手，核对后审核通过并上架。',
+  managed: '城市鼠核实后转来的代运营需求：接手后和商家沟通办理，办完标记完成。',
+  cloud_chain: '城市鼠核实后转来的抖音卖房需求：接手后和商家沟通办理，办完标记完成。'
 }
 const manage = ref(false)
 const kind = ref(REQUEST_KINDS[0].type)

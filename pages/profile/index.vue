@@ -3,24 +3,37 @@
   <page-meta :page-style="aiOpen ? 'overflow: hidden' : ''" />
   <!-- page-meta 必须是页面第一个节点。AI袋鼠弹层开着时锁住页面滚动（弹层里的对话区是 scroll-view，不能用 catchtouchmove 拦）；网页版由弹层自己锁 body -->
   <!-- #endif -->
-  <view class="k-page profile" :class="[$userSurface, { 'profile--membership': s === 3, 'profile--plain': s === 2 || s === 4, 'profile--home': s === 1 }]">
+  <view class="k-page profile" :class="[$userSurface, $staffSurface, { 'profile--membership': s === 3, 'profile--plain': s === 2 || s === 4, 'profile--home': s === 1 }]">
     <!-- 「我的」首屏不挂返回拦截：之前首屏也带 custom-back，从底栏进来时安卓返回键被拦下又什么都不做，退不出小程序。
          两个顶栏用 v-if 分开，切屏时拦截跟着挂上 / 撤掉 -->
     <k-topbar v-if="s === 1" :title="titles[0]" :bg="navSolid ? 'var(--k-page)' : 'var(--k-red-soft)'" />
     <k-topbar v-else :title="titles[s - 1]" back custom-back @back="onBack" />
 
     <view v-if="s === 1 && staffMode" class="k-body k-pad-tab staff-account">
-      <view class="card staff-account__identity"><image :src="avatar" mode="aspectFill" /><view><text>{{ account.nickname || (merchantStaff ? '商家账号' : '员工账号') }}</text><text class="k-meta">{{ staffRoleLine }}</text></view></view>
+      <view class="card staff-account__identity"><image :src="avatar" mode="aspectFill" /><view><text class="staff-account__eyebrow">工作身份</text><text class="staff-account__name">{{ account.nickname || (merchantStaff ? '商家账号' : '员工账号') }}</text><text class="k-meta">{{ staffRoleLine }}</text></view></view>
+      <view v-if="merchantStaff && account.id" class="mine-links">
+        <view class="mrow" role="button" hover-class="k-press" @click="copyMemberNo">
+          <k-icon name="copy" :size="18" color="ink2"/>
+          <view class="mrow__text"><text class="mrow__label">小程序用户码 {{ account.id }}</text><text class="mrow__hint">点按复制会员编号，可发给协助你的城市鼠</text></view>
+        </view>
+      </view>
       <!-- 11-18 第三轮返修：团队报表、保险账户并成一张卡，和「我的」常用入口同一种两行列表行（图标 18 + 名字 14 + 下面 12 号灰字 + 箭头） -->
       <view v-if="teamReportsAllowed || (signedIn && (merchantStaff || insuranceAccountVisible))" class="mine-links">
         <view v-if="teamReportsAllowed" class="mrow" hover-class="k-press" @click="go('/pages/profile/team-reports')"><k-icon name="file-text" :size="18" color="ink2"/><view class="mrow__text"><text class="mrow__label">团队报表</text><text class="mrow__hint">各城市已提交报表</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
         <view v-if="signedIn && (merchantStaff || insuranceAccountVisible)" class="mrow" hover-class="k-press" @click="go('/pages/staff/insurance-account?tab=account')"><k-icon name="shield-check" :size="18" color="ink2"/><view class="mrow__text"><text class="mrow__label">保险账户</text><text class="mrow__hint">缴费、退费与余额</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
       </view>
-      <view class="staff-mediation"><MediationEntry /></view>
-      <view class="mine-links staff-account__links"><view class="mrow" hover-class="k-press" @click="go(R.staff)"><k-icon name="store" :size="18" color="ink2"/><text class="mrow__label">{{ merchantStaff ? '发布与进度' : '门店工作台' }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view><view v-if="merchantStaff" class="mrow" hover-class="k-press" @click="go(R.support)"><k-icon name="message-circle-heart" :size="18" color="ink2"/><text class="mrow__label">体验反馈</text><k-icon name="chevron-right" :size="12" color="muted" /></view><view class="mrow" hover-class="k-press" @click="s = 2"><k-icon name="user-round" :size="18" color="ink2"/><text class="mrow__label">账号资料</text><k-icon name="chevron-right" :size="12" color="muted" /></view><view class="mrow" hover-class="k-press" @click="s = 4"><k-icon name="settings" :size="18" color="ink2"/><text class="mrow__label">设置</text><k-icon name="chevron-right" :size="12" color="muted" /></view><view class="mrow" hover-class="k-press" @click="openStaff"><k-icon name="arrow-left-right" :size="18" color="ink2"/><text class="mrow__label">返回用户首页</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view>
+      <view v-if="mouseProfile" class="mine-links mouse-rules">
+        <text class="mouse-rules__title">规则与奖励</text>
+        <view class="mrow t-M-profile-index-L21" role="button" hover-class="k-press" @click="go(R.honor)"><k-icon name="award" :size="20" color="ochre"/><view class="mrow__text"><text class="mrow__label">荣誉与奖励</text><text class="mrow__hint">查看已获荣誉和奖励条件</text></view><k-icon name="chevron-right" :size="12" color="muted"/></view>
+        <button class="mrow claim-city t-M-profile-index-L22" role="button" :aria-disabled="!claim.ready" :disabled="!claim.ready" @click="claim.ready && go('/pages/host/growth')"><k-icon name="map-pin" :size="20" :color="claim.ready?'green':'muted'"/><view class="mrow__text"><text class="mrow__label">申领周边城市</text><text class="mrow__hint">{{ claim.ready ? '已解锁 · 查看周边城市地图' : claim.hint }}</text></view><k-icon :name="claim.ready?'chevron-right':'lock'" :size="12" color="muted"/></button>
+      </view>
+      <view v-else class="staff-mediation"><MediationEntry /></view>
+      <text class="desk-section">账号与设置</text>
+      <view class="mine-links staff-account__links"><view v-if="!mouseProfile" class="mrow" hover-class="k-press" @click="go(R.staff)"><k-icon name="store" :size="18" color="ink2"/><text class="mrow__label">{{ merchantStaff ? '发布与进度' : currentStaffStore?.roleCode === 'city_lead' ? '大区工作台' : '门店工作台' }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view><view class="mrow" hover-class="k-press" @click="go(R.feedback)"><k-icon name="message-circle-heart" :size="18" color="ink2"/><text class="mrow__label">意见反馈</text><k-icon name="chevron-right" :size="12" color="muted" /></view><view class="mrow" hover-class="k-press" @click="s = 2"><k-icon name="user-round" :size="18" color="ink2"/><text class="mrow__label">账号资料</text><k-icon name="chevron-right" :size="12" color="muted" /></view><view class="mrow" hover-class="k-press" @click="s = 4"><k-icon name="settings" :size="18" color="ink2"/><text class="mrow__label">设置</text><k-icon name="chevron-right" :size="12" color="muted" /></view><view class="mrow" hover-class="k-press" @click="openStaff"><k-icon name="arrow-left-right" :size="18" color="ink2"/><text class="mrow__label">返回用户首页</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view>
     </view>
     <!-- 1 我的 -->
-    <view v-else-if="s === 1" class="k-body k-pad-tab mine">
+    <view v-else-if="s === 1" class="k-body k-pad-tab mine"
+      @touchstart="pauseInvite" @touchend="resumeInvite" @touchcancel="resumeInvite">
       <!-- 登录中途失效（本机还留着令牌、服务端已不认）：账号被清掉后下面的卡片都按 signedIn 收起，之前整屏只剩顶栏和底栏。
            现在显示「去登录」：登录页压在本页上面，登录完退回这里重新读取。冷启动恢复登录态时不显示（只在登录过又失效时出现） -->
       <view v-if="loginLost && !signedIn" class="card relogin">
@@ -36,9 +49,17 @@
         </view>
         <view class="me__edit" hover-class="k-press" :hover-stop-propagation="true" @click.stop="s = 2"><view class="me__edit-pill"><text>编辑资料</text></view></view>
       </view>
-      <view v-if="signedIn && travelPetEnabled" class="mrow pet-entry" hover-class="k-press" @click="go('/pages/pet/index')">
-        <k-icon name="house" :size="20" color="ochre" />
-        <text class="mrow__label">旅行袋鼠</text><text class="k-meta">去小窝</text><k-icon name="chevron-right" :size="14" color="muted" />
+
+      <!-- 只对有效工作身份显示，点入时再次确认授权。 -->
+      <view v-if="hasStaffAccess" class="card staff" role="button" hover-class="k-press-s" @click="openStaff">
+        <k-icon name="arrow-left-right" :size="18" color="ochre" />
+        <text class="staff__title">{{ mouseProfile ? '返回城市鼠工作台' : onlyMerchant ? '商家工作台' : '返回员工端' }}</text>
+        <text class="staff__state">{{ staffEntering ? '核对中…' : '点击进入' }}</text>
+        <k-icon name="chevron-right" :size="12" color="muted" />
+      </view>
+      <view v-else-if="signedIn && staffCheckFailed" class="card staff" role="button" hover-class="k-press-s" @click="retryStaffCheck">
+        <text class="staff__title">身份信息读取失败</text>
+        <text class="staff__state">{{ staffEntering ? '正在确认…' : '重新获取' }}</text>
       </view>
 
       <!-- 会员等级、可用积分和升级进度使用账号真实数据，0 积分时进度条不填充。 -->
@@ -56,10 +77,16 @@
         </template>
         <view v-else class="member-state"><text>{{ profileLoading ? '正在读取会员信息…' : (profileError || '会员信息暂不可用') }}</text><button v-if="!profileLoading" class="member-link" @click.stop="retryProfile">重新加载</button></view>
       </view>
+      <!-- 12-06 主人：旅行袋鼠入口放到会员卡下面，做成好看的卡片（袋鼠图从服务器读，不进主包） -->
+      <view v-if="signedIn && travelPetEnabled" class="pet-card" hover-class="k-press-s" @click="go('/pages/pet/index')">
+        <view class="pet-card__sun"/>
+        <image class="pet-card__roo" :src="petCardArt" mode="aspectFit" />
+        <view class="pet-card__text"><text class="pet-card__title">旅行袋鼠</text><text class="pet-card__sub">不管外面多累，只求我的主人开心吃饱饭</text></view>
+        <view class="pet-card__go"><text>回家</text><k-icon name="chevron-right" :size="12" color="#fff8ec" /></view>
+      </view>
 
-      <view v-if="teamReportsAllowed || (signedIn && (merchantStaff || insuranceAccountVisible))" class="mine-links">
-      <view v-if="teamReportsAllowed" class="mrow" hover-class="k-press" @click="go('/pages/profile/team-reports')"><k-icon name="file-text" :size="18" color="ink2"/><view class="mrow__text"><text class="mrow__label">团队报表</text><text class="mrow__hint">各城市已提交报表</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
-      <view v-if="signedIn && (merchantStaff || insuranceAccountVisible)" class="mrow" hover-class="k-press" @click="go('/pages/staff/insurance-account?tab=account')"><k-icon name="shield-check" :size="18" color="ink2"/><view class="mrow__text"><text class="mrow__label">保险账户</text><text class="mrow__hint">缴费、退费与余额</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
+      <view class="mine-links mine-feedback">
+        <view class="mrow" role="button" hover-class="k-press" @click="go(R.feedback)"><k-icon name="message-circle-heart" :size="18" color="ink2"/><view class="mrow__text"><text class="mrow__label">意见反馈</text><text class="mrow__hint">提建议、报问题，无需登录</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
       </view>
 
       <!-- 按订单、工作、内容分组，使用已有业务入口。员工授权由服务端校验。 -->
@@ -67,9 +94,12 @@
       <view v-if="signedIn" class="card grid-card grid-card--all">
         <view v-for="groupItem in groups" :key="groupItem.title" class="grid-wrap">
           <view class="grid-group">
-            <text class="grid-card__title">{{ groupItem.title }}</text>
+            <view v-if="groupInviteOpen && groupItem.inviteColumn >= 0" class="camp-anchor" @click.stop="enterCamp">
+              <GroupInvite :art="petCardArt" :column="groupItem.inviteColumn" />
+            </view>
+            <text v-else class="grid-card__title">{{ groupItem.title }}</text>
             <view class="grid" :class="{ 'grid--3': groupItem.items.length === 3, 'grid--2': groupItem.items.length === 2 }">
-              <view v-for="cellItem in groupItem.items" :key="cellItem.label" class="cell" hover-class="k-press" @click="open(cellItem)">
+              <view v-for="cellItem in groupItem.items" :key="cellItem.label" class="cell" :class="{ 'camp-entry': cellItem.invite }" hover-class="k-press" @click="open(cellItem)">
                 <view class="cell__icon">
                   <k-icon :name="CELL_LINE[cellItem.label]" :art="cellItem.art" :size="27" color="red" />
                   <text v-if="cellItem.badge" class="cell__badge">{{ cellItem.badge }}</text>
@@ -81,13 +111,9 @@
         </view>
       </view>
 
-      <!-- 员工工作台（2026-10-18 主人：只有被授权的人才看到）：有生效中的员工授权（kg_staff_grant）的账号才显示，
-           员工身份下这是切回用户身份的唯一入口；没有授权的普通用户「我的」里不出现这张卡。单行白卡，两种状态文字；11-18 第三轮和常用入口同一种行 -->
-      <view v-if="hasStaffAccess" class="card staff" hover-class="k-press-s" @click="openStaff">
-        <k-icon name="briefcase-business" :size="18" color="ink2" />
-        <text class="staff__title">{{ onlyMerchant ? '商家工作台' : '员工工作台' }}</text>
-        <text class="staff__state">{{ staffEntering ? '正在确认权限…' : (staffMode ? '员工身份 · 切换身份' : '已授权 · 点击进入') }}</text>
-        <k-icon name="chevron-right" :size="12" color="muted" />
+      <view v-if="teamReportsAllowed || (signedIn && (merchantStaff || insuranceAccountVisible))" class="mine-links">
+        <view v-if="teamReportsAllowed" class="mrow" hover-class="k-press" @click="go('/pages/profile/team-reports')"><k-icon name="file-text" :size="18" color="ink2"/><view class="mrow__text"><text class="mrow__label">团队报表</text><text class="mrow__hint">各城市已提交报表</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
+        <view v-if="signedIn && (merchantStaff || insuranceAccountVisible)" class="mrow" hover-class="k-press" @click="go('/pages/staff/insurance-account?tab=account')"><k-icon name="shield-check" :size="18" color="ink2"/><view class="mrow__text"><text class="mrow__label">保险账户</text><text class="mrow__hint">缴费、退费与余额</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
       </view>
     </view>
 
@@ -99,7 +125,10 @@
         <view class="acct__head"><text class="acct__title">账号资料</text><text class="wechat-profile-hint">点击头像选择微信头像，点击昵称输入框使用微信昵称；昵称填写后请保存。</text></view>
         <!-- #ifdef MP-WEIXIN -->
         <button class="avatar-box avatar-wechat" open-type="chooseAvatar" :disabled="busy" @chooseavatar="chooseWechatAvatar" @error="onAvatarError"><image class="avatar-box__img" :src="avatarLarge" mode="aspectFill"/><text class="k-small k-muted k-mt6">{{busy ? '保存中…' : '选择微信头像'}}</text></button>
-        <button class="avatar-album" :disabled="busy" @click="changeAvatar">从相册选头像</button>
+        <view class="avatar-actions">
+          <button class="avatar-album" :disabled="busy" @click="changeAvatar">从相册选头像</button>
+          <button class="avatar-album" :disabled="busy" @click="changeAvatar('camera')">拍照选头像</button>
+        </view>
         <!-- #endif -->
         <!-- #ifndef MP-WEIXIN -->
         <view class="avatar-box" hover-class="k-press" @click="changeAvatar"><image class="avatar-box__img" :src="avatarLarge" mode="aspectFill"/><text class="k-small k-muted k-mt6">更换头像</text></view>
@@ -325,13 +354,15 @@
 
 <script setup>
 import { wishEnabled, privateChatEnabled, recruitmentEnabled } from '@/common/features.js'
-import { communityEnabled, travelPetEnabled } from "@/common/features.js"
+import { communityEnabled, travelPetEnabled, groupChatEnabled, refreshFeatures } from "@/common/features.js"
+import { noticePopup } from '@/common/notice.js'
+import { API_BASE } from '@/common/config.js'
 import { selectCity } from '@/common/city-picker.js'
 import { computed, getCurrentInstance, reactive, ref, watch } from 'vue'
-import { onShow, onUnload, onPageScroll } from '@dcloudio/uni-app'
+import { onShow, onHide, onUnload, onPageScroll } from '@dcloudio/uni-app'
 import {
   experience, ensureSession, refreshUnread, logoutFromServer, acceptAuthenticatedAccount,
-  hasStaffAccess, onlineStaff, merchantStaff, threeTabStaff, currentStaffStore, staffStores, switchMode, resolveStaffEntry, refreshAccount as recheckAccount
+  hasStaffAccess, onlineStaff, merchantStaff, threeTabStaff, currentStaffStore, staffStores, staffIdentityLabel, switchMode, resolveStaffEntry, refreshAccount as recheckAccount
 } from '@/common/experience.js'
 import { useScreen, go, relaunch, toast } from '@/common/screen.js'
 import { get, post } from '@/common/request.js'
@@ -341,13 +372,20 @@ import {
   apiMeRealName, apiMeDeactivation, apiMeDeactivate
 } from '@/common/api.js'
 import { apiDmPrivacy, apiSaveDmPrivacy } from '@/common/api.js'
-import { sheet, errText, modal, askMonthDay } from '@/common/ui.js'
+import { sheet, errText, modal, askMonthDay, todayCn } from '@/common/ui.js'
 import { downloadDoc, absUrl } from '@/common/upload.js'
 import { avatarPickerError, pickAvatarImage, uploadAvatar } from '@/common/upload-avatar.js'
 import R from '@/common/routes.js'
+// 旅行袋鼠卡片上的挥手袋鼠：小程序里从服务器读（和小窝里的图同一个地方）
+let petCardBase = ''
+// #ifdef MP-WEIXIN
+petCardBase = API_BASE
+// #endif
+const petCardArt = petCardBase + '/pages/pet/static/h5/toon/wave.webp'
 // 会员等级图标：侧身袋鼠徽章 + 每级的低饱和配色，组件放在本分包里
 import LevelIcon from './components/level-icon.vue'
 import MediationEntry from './components/mediation-entry.vue'
+import GroupInvite from './components/group-invite.vue'
 
 // 之前：从权益详情「查看我的会员信息」打开 ?s=3 后，左上角返回落到「我的」，回不到权益页。
 // 现在：从别的页面直接打开的那一屏返回原页面；页内点进去的屏、或本页就是栈底（登录后重启进来）时回到「我的」
@@ -355,7 +393,11 @@ let landing = 1
 const s = useScreen(4, { onLoad: () => { landing = s.value } })
 // 11-19 微信实拍返修（纯展示）：「我的」首屏往下滑过浅暖头部后，顶栏底色换成页面底色，不再在浅灰页面上顶着一条浅杏色带；只在越过 96 时改一次
 const navSolid = ref(false)
-onPageScroll((e) => { const v = (e && e.scrollTop) > 96; if (v !== navSolid.value) navSolid.value = v })
+onPageScroll((e) => {
+  const v = (e && e.scrollTop) > 96
+  if (v !== navSolid.value) navSolid.value = v
+  if (autoInvitePending && !touchingMine) resumeInvite()
+})
 // 2026-10-17：从会员信息「完善个人资料 · 去完成」进的编辑资料，返回回到会员信息（editBackTo 见 doTask）
 const onBack = () => {
   if (s.value === 2 && editBackTo) { s.value = editBackTo; editBackTo = 0; return }
@@ -400,15 +442,44 @@ const profileLoading = ref(true)
 const profileError = ref('')
 let profileRequest = 0, profileOwner = null
 const staffEntering = ref(false)
+const staffCheckFailed = ref(false)
+async function retryStaffCheck() {
+  if (staffEntering.value) return
+  staffEntering.value = true
+  try {
+    await recheckAccount()
+    staffCheckFailed.value = false
+  } catch {
+    if (pageActive) toast('身份信息读取失败，请稍后再试')
+  } finally {
+    staffEntering.value = false
+  }
+}
 let pageActive = true
-onUnload(() => { pageActive = false })
 // 员工身份下的「我的」：卡片改为身份选择入口，这是员工切回用户身份的唯一路径，不能再直接重进工作台
+const mouseProfile = computed(() => currentStaffStore.value?.roleCode === 'manager')
+const claim = ref({ready:false,hint:'正在核对年度任务'})
+let claimRequest = 0
+async function refreshClaim() {
+  const n = ++claimRequest, owner = experience.account?.id
+  claim.value = {ready:false,hint:'正在核对年度任务'}
+  if (!owner || !mouseProfile.value) return
+  try {
+    const result = await get('/app/staff/host/growth')
+    if (n === claimRequest && experience.account?.id === owner) claim.value = {ready:result.data?.ready === true,hint:'已达标 '+(result.data?.metMonths || 0)+' / 12 个月 · 连续达标后解锁'}
+  } catch (error) {
+    if (n === claimRequest) claim.value = {ready:false,hint:'资格暂未同步，重新进入后刷新'}
+  }
+}
+watch(() => [experience.account?.id, mouseProfile.value, currentStaffStore.value?.storeId], refreshClaim)
+
 const staffMode = computed(() => experience.mode === 'staff' && hasStaffAccess.value)
 // 只有合作商家身份的账号（V63）：「不进员工端」，切身份不经过员工入口页，直接回用户身份；进来时卡片也写商家工作台
 const onlyMerchant = computed(() => staffStores.value.length > 0 && staffStores.value.every(g => g.roleCode === 'merchant'))
 const staffRoleLine = computed(() => {
   const g = currentStaffStore.value || {}
-  return [g.roleName, g.scopeKind === 'service-city' ? g.city : (g.storeName || g.city)].filter(Boolean).join(' · ') || '员工身份 · 内部门店业务'
+  if (g.scopeKind) return staffIdentityLabel(g)
+  return [g.roleName, g.storeName || g.city].filter(Boolean).join(' · ') || '员工身份 · 内部门店业务'
 })
 const openStaff = async () => {
   if (staffEntering.value) return
@@ -458,7 +529,10 @@ const records = ref([])
 const recordTotal = ref(0)
 const recordPage = ref(1)
 const recordsLoading = ref(false)
-const copyMemberNo = () => { if (memberNo.value) uni.setClipboardData({ data: String(memberNo.value) }) }
+const copyMemberNo = () => {
+  const number = staffMode.value && merchantStaff.value ? account.value.id : memberNo.value
+  if (number) uni.setClipboardData({ data: String(number) })
+}
 
 const load = async () => {
   const request = ++profileRequest, id = account.value.id
@@ -487,6 +561,105 @@ const retryProfile = async () => {
 // art 对应确认稿中的业务插画，CELL_LINE 为通用图标名。
 const CELL_LINE = { '我的行程': 'luggage', '我的评价': 'message-square-text', '我的收入': 'wallet', '简历与机会': 'id-card', '进入袋鼠群聊': 'messages-square', '大众评审': 'scale', '创办活动': 'party-popper', '我的发布': 'square-pen', '我的心愿': 'sparkles', '历史心愿订单': 'sparkles', '收藏与关注': 'bookmark', '全国攻略': 'book-open', '邀请有礼': 'gift', 'AI袋鼠': 'bot-message-square', '成为商家': 'store', '设置': 'settings' }
 const aiOpen = ref(false)
+const groupInviteUrl = ref('')
+const groupInviteOpen = computed(() => !!groupInviteUrl.value)
+const canShowGroupInvite = computed(() => signedIn.value && experience.mode === 'user' && groupChatEnabled.value && s.value === 1)
+// 滑动时等手势和惯性滚动结束。离页、换人、其他弹层出现时丢弃本轮异步结果。
+let inviteRound = 0, autoInvitePending = false, inviteReady = false, touchingMine = false, inviteTimer
+let inviteDismiss, inviteObserver
+function clearInviteTimer() {
+  if (inviteTimer != null) clearTimeout(inviteTimer)
+  inviteTimer = undefined
+}
+function cancelAutoInvite() {
+  inviteObserver?.disconnect()
+  inviteObserver = undefined
+  inviteRound++
+  autoInvitePending = inviteReady = touchingMine = false
+  clearInviteTimer()
+}
+function pauseInvite() {
+  if (!autoInvitePending) return
+  touchingMine = true
+  clearInviteTimer()
+}
+function resumeInvite() {
+  if (!autoInvitePending) return
+  touchingMine = false
+  clearInviteTimer()
+  inviteTimer = setTimeout(() => {
+    inviteTimer = undefined
+    maybeShowInvite()
+  }, 450)
+}
+function closeGroupInvite() {
+  cancelAutoInvite()
+  if (inviteDismiss != null) clearTimeout(inviteDismiss)
+  inviteDismiss = undefined
+  groupInviteUrl.value = ''
+}
+onHide(closeGroupInvite)
+onUnload(() => { pageActive = false; closeGroupInvite() })
+watch([s, () => experience.mode, aiOpen, staffEntering, () => noticePopup.show], closeGroupInvite, { flush: 'sync' })
+watch(() => experience.account && String(experience.account.id || 'guest'), (_, previous) => {
+  if (previous != null) closeGroupInvite()
+}, { flush: 'sync' })
+watch(() => groupChatEnabled.value, enabled => { if (!enabled) closeGroupInvite() }, { flush: 'sync' })
+function recordInvite(automatic) {
+  let key = `kangaroo:${experience.account.id || 'guest'}:group-hint-day-v2`
+  const today = todayCn()
+  try {
+    // #ifdef MP-WEIXIN
+    // 体验版单独计次，当天看过旧提示也可以预览新台词。
+    if (uni.getAccountInfoSync?.()?.miniProgram?.envVersion === 'trial') key += ':trial-413'
+    // #endif
+    if (automatic && uni.getStorageSync(key) === today) return false
+    uni.setStorageSync(key, today)
+  } catch { return !automatic }
+  return true
+}
+function showGroupInvite(url, automatic = false) {
+  if (s.value !== 1 || experience.mode !== 'user' || !signedIn.value || aiOpen.value || staffEntering.value || noticePopup.show) return
+  if (groupChatEnabled.value === false) return toast('群聊服务暂未开放')
+  cancelAutoInvite()
+  if (!recordInvite(automatic)) return
+  if (!automatic) { closeGroupInvite(); return go(url) }
+  groupInviteUrl.value = url
+  inviteDismiss = setTimeout(closeGroupInvite, 4000)
+}
+function maybeShowInvite() {
+  if (autoInvitePending && inviteReady && !touchingMine && inviteTimer == null && canShowGroupInvite.value)
+    showGroupInvite('/pages/camp/index', true)
+}
+async function tryAutoInvite(round) {
+  if (round !== inviteRound || !autoInvitePending) return
+  if (landing !== 1 || s.value !== 1 || experience.mode !== 'user' || !signedIn.value ||
+      staffCheckFailed.value || profileError.value || aiOpen.value || noticePopup.show) return cancelAutoInvite()
+  await refreshFeatures()
+  if (round !== inviteRound || !autoInvitePending) return
+  if (!canShowGroupInvite.value) return cancelAutoInvite()
+  // 入口滚进可视区后再开始 4 秒计时。给长提示留出高度，避免群聊图标被底栏挡住。
+  if (uni.createIntersectionObserver && profilePage?.proxy) {
+    try {
+      inviteObserver = uni.createIntersectionObserver(profilePage.proxy, { thresholds: [0, 0.9] })
+        .relativeToViewport({ top: -176, bottom: -166 })
+      inviteObserver.observe('.camp-entry', result => {
+        if (round !== inviteRound || !autoInvitePending) return
+        inviteReady = result.intersectionRatio >= 0.9
+        maybeShowInvite()
+      })
+      return
+    } catch { inviteObserver?.disconnect(); inviteObserver = undefined }
+  }
+  inviteReady = true
+  maybeShowInvite()
+}
+function enterCamp() {
+  if (!groupInviteOpen.value) return
+  const url = groupInviteUrl.value
+  closeGroupInvite()
+  go(url)
+}
 const openAi = () => { aiOpen.value = true }
 const withArt = (list) => list.filter(item => (!item.community || communityEnabled.value) && (recruitmentEnabled.value || ![R.resume,R.merchant].includes(item.url)))
 const groups = computed(() => [
@@ -498,14 +671,15 @@ const groups = computed(() => [
   { title: '工作与成长', items: withArt([
     { art: 'mine-resume', label: '简历与机会', url: R.resume },
     { community: true, art: 'mine-create', label: '创办活动', url: R.activityMine + '?view=create' },
-    { label: '进入袋鼠群聊', art: 'nav-messages', url: '/pages/camp/index' },
+    { label: '进入袋鼠群聊', art: 'nav-messages', url: '/pages/camp/index', invite: true },
     { label: '大众评审', url: '/pages/governance/jury' }
   ]) },
   { title: '内容与关注', items: withArt([
+    ...(recruitmentEnabled.value && experience.account?.hasAssistedJobs ? [{art:'nav-publish',label:'门店代发招募',action:()=>go('/pages/jobs/assisted')}] : []),
     { community: true, art: 'nav-publish', label: '我的发布', action: openMyPosts },
     { art: 'wish-mine', label: wishEnabled.value ? '我的心愿' : '历史心愿订单', url: R.wishMine },
     { art: 'mine-save', label: '收藏与关注', url: R.myFollows + '?mode=fav' },
-    { community: true, art: 'mine-guide', label: '全国攻略', url: R.community + '?tab=guide&all=1' }
+    { community: true, art: 'mine-guide', label: '全国攻略', url: R.cityGuide }
   ]) },
   { title: '更多服务', items: withArt([
     { art: 'mine-invite', label: '邀请有礼', url: R.invite },
@@ -513,8 +687,11 @@ const groups = computed(() => [
     { art: 'mine-merchant', label: '成为商家', url: R.merchant },
     { art: 'mine-settings', label: '设置', action: () => { s.value = 4 } }
   ]) }
-])
-const open = (cellItem) => (cellItem.action ? cellItem.action() : go(cellItem.url))
+].map(group => ({ ...group, inviteColumn: group.items.findIndex(item => item.invite) })))
+const open = (cellItem) => {
+  if (cellItem.invite) return showGroupInvite(cellItem.url)
+  return cellItem.action ? cellItem.action() : go(cellItem.url)
+}
 // 会员卡点开会员信息；还在读取或读取失败时不跳（卡里有「重新加载」）
 const openMember = () => { if (membershipReady.value) s.value = 3 }
 const openMyPosts = () => go(R.myPosts)
@@ -573,7 +750,7 @@ const saveDraft = async (event) => {
   const payload = {}
   if (nick !== nickname.value) payload.nickname = nick
   if (text !== intro.value) payload.intro = text
-  if (!Object.keys(payload).length) return
+  if (!Object.keys(payload).length) return toast('资料没有改动')
   await save(payload)
 }
 
@@ -697,12 +874,12 @@ function onAvatarError(event) {
   if (message) toast(message)
 }
 const chooseWechatAvatar = e => e?.detail?.avatarUrl ? persistAvatar(e.detail.avatarUrl) : onAvatarError(e)
-const changeAvatar = async () => {
+const changeAvatar = async source => {
   if (busy.value) return
   const revision = editSession
   const current = () => canFinishEdit(revision)
   try {
-    const picked = await pickAvatarImage()
+    const picked = await pickAvatarImage(source)
     if (!picked || !current()) return
     const path = await squareCrop(picked)
     if (current()) await persistAvatar(path)
@@ -1038,6 +1215,9 @@ const signOut = async () => {
 }
 
 onShow(async () => {
+  cancelAutoInvite()
+  const round = inviteRound
+  autoInvitePending = landing === 1 && s.value === 1 && !groupInviteOpen.value
   // 冷启动时登录态还在恢复，先等恢复完再拉数据，否则会被当成未登录
   await ensureSession()
   if (!experience.account) {
@@ -1047,7 +1227,8 @@ onShow(async () => {
   // 会话中途店里 / 后台新授予或撤销了员工授权：静默重读一次账号（不改当前身份），「员工工作台」卡片马上跟着变，不用等下次冷启动
   void loadTeamAccess()
   void loadInsuranceAccountAccess()
-  const recheck = recheckAccount().catch(() => {})
+  const recheck = recheckAccount().then(() => { staffCheckFailed.value = false })
+    .catch(() => { staffCheckFailed.value = true })
   try {
     await load()
   } catch (e) {
@@ -1057,6 +1238,8 @@ onShow(async () => {
   // 账号重读会清空消息缓存：等它落地再拉未读数，红点不会被清掉。
   // 这里只要底栏「消息」红点的数字，只拉未读数；之前拉整份消息列表，员工身份要下载约 258KB
   await recheck
+  void tryAutoInvite(round)
+  void refreshClaim()
   try {
     await refreshUnread()
   } catch (e) {
@@ -1135,7 +1318,19 @@ const levelReach = computed(() => {
 </script>
 
 <style scoped lang="scss">
-.pet-entry { background:#fbf2dd; border-radius:14px; margin:0 0 12px; padding:7px 14px; }
+/* 与会员卡同序，按页面顺序排列旅行袋鼠、意见反馈。其他入口仍在宫格下。 */
+.mine > .pet-card, .mine > .mine-links.mine-feedback { order: 2; }
+.pet-card { position:relative; display:flex; align-items:center; gap:10px; margin-top:10px; padding:10px 12px 10px 8px; min-height:78px; border-radius:14px; overflow:hidden;
+  background:linear-gradient(105deg,#FFF7E8 0%,#FCE9CC 58%,#F5D3A6 100%); box-shadow:0 6px 14px rgba(154,107,63,.13), inset 0 0 0 1px #F1DDBE; }
+.pet-card__sun { position:absolute; left:6px; top:50%; width:74px; height:74px; margin-top:-37px; border-radius:50%; background:radial-gradient(circle,#FFFDF6 0%,#FFF1D2 55%,rgba(255,241,210,0) 72%); }
+.pet-card__roo { position:relative; flex:0 0 70px; width:70px; height:70px; margin:-2px 0 -6px; }
+.pet-card__text { position:relative; flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.pet-card__title { font-size:16px; font-weight:700; color:#5E3D1F; line-height:1.3; }
+.pet-card__sub { font-size:12px; color:#8A6845; line-height:1.45; white-space:normal; text-wrap:balance; }
+/* 借用分组标题行，随文案自然撑开，绝不覆盖前后两排按钮。 */
+.camp-anchor { padding:0 4px; }
+@media(max-width:359px) { .camp-anchor { padding:0 10px; } }
+.pet-card__go { position:relative; flex:0 0 auto; display:flex; align-items:center; gap:2px; height:32px; padding:0 10px 0 13px; border-radius:16px; background:linear-gradient(135deg,#C48A52,#94612F); color:#FFF8EC; font-size:13px; font-weight:600; box-shadow:0 3px 8px rgba(148,97,47,.28); }
 .member-actions { display:flex; flex-direction:column; gap:2px; flex-shrink:0; }
 .member-actions .member-cta { min-height:44px; gap:4px; justify-content:flex-end; }
 @import '../../styles/look.scss';
@@ -1228,6 +1423,9 @@ const levelReach = computed(() => {
 /* s2 */
 .avatar-box { display: flex; flex-direction: column; align-items: center; padding: 20px 0 18px; border-bottom: 1px solid var(--k-line); }
 .avatar-box__img { width: 80px; height: 80px; border-radius: 50%; }
+.avatar-actions { display:flex; justify-content:center; gap:8px; }
+.avatar-album { margin: 4px 0; padding: 0 12px; line-height: 40px; font-size: 13px; color: var(--k-red-deep); background: transparent; }
+.avatar-album::after { border: 0; }
 .frow { position: relative; display: flex; align-items: center; gap: 8px; min-height: 49px; }
 .frow::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--k-line); transform: scaleY(.5); transform-origin: 0 100%; }
 .frow:last-child::after { display: none; }
@@ -1440,6 +1638,7 @@ const levelReach = computed(() => {
 @import './membership.scss';
 @import './profile-screens.scss';
 @import './profile-home.scss';
+.claim-city{width:100%;text-align:left;font:inherit;background:transparent;border:0;margin:0}.claim-city::after{border:0}.claim-city[disabled],.claim-city[disabled] .mrow__label{color:#989793;background:#f4f3ef}
 </style>
 
 <style scoped>
@@ -1471,4 +1670,5 @@ const levelReach = computed(() => {
   .cell__badge { left: 29px; }
 }
 @media (max-width: 359px) { .profile.user-surface .mine .member-card { gap: 6px; padding: 7px 8px; } }
+.mouse-rules__title {display:block;padding:13px 12px 0;color:var(--k-ink2);font-size:13px;font-weight:650}
 </style>

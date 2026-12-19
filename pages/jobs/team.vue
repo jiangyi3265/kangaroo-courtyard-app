@@ -11,14 +11,11 @@
     <!-- 寻伴同行：插画、关联岗位卡、四种分享方式。岗位及核验信息来自当前岗位。 -->
     <view v-else-if="s === 1" class="tm k-pad-tab">
       <view class="tm-hero">
-        <view class="tm-sticker tm-sticker--pack"><k-icon name="backpack" :size="22" color="red" /></view>
-        <view class="tm-sticker tm-sticker--beer"><k-icon name="beer" :size="20" color="red" /></view>
         <view class="tm-hero__copy">
           <text class="tm-hero__title" :class="{ 'tm-hero__title--long': (head.line1 + head.line2).length > 15 }">{{ head.line1 }}{{ head.line2 }}</text>
           <text class="tm-hero__sub">{{ TEAM_SUBTITLE }}</text>
         </view>
-        <image class="tm-hero__scene" src="/pages/jobs/static/companion-coast-v2.jpg" mode="aspectFill" />
-        <view class="tm-hero__fade" />
+        <image class="tm-hero__scene" src="/pages/jobs/static/companion-song.jpg" mode="aspectFill" aria-label="湖畔落日下，伙伴们围坐弹唱" />
       </view>
 
       <!-- 岗位卡：封面、标题｜城市、「袋鼠实地探访·含保险」小胶囊（真有才挂）、门店；右上角小分享钮（小程序直接转发卡片，网页版复制链接） -->
@@ -52,13 +49,33 @@
 
       <view class="tm-safe"><k-icon name="shield-check" :size="12" color="green" /><text v-for="(safeText, si) in TEAM_SAFETY" :key="safeText" class="tm-safe__item" :class="{ 'tm-safe__item--sep': si > 0 }">{{ safeText }}</text></view>
 
-      <!-- 不论是否报名，都先进入独立的同行伙伴页；加入与退出由伙伴页处理。 -->
-      <view v-if="teamLoaded" class="tm-cta" role="button" aria-label="查看同行伙伴" hover-class="k-press-s" @click="openCompanions"><view class="tm-cta__icon"><k-icon name="users" :size="18" color="red" /></view><view class="tm-cta__copy"><view class="tm-cta__head"><text class="tm-cta__title">看看一起去的伙伴</text><text class="tm-cta__count">{{ companionCount }} 位</text></view><text class="tm-cta__text">{{ entryNotice }}</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
+      <text v-if="unavailable" class="tm-notice">{{ unavailable }}</text>
+      <view v-if="manualLink" class="tm-manual"><text>自动复制失败，请长按选中下方内容复制</text><text selectable user-select>{{manualLink}}</text><k-button size="sm" type="outline" @click="copyLink">重新复制</k-button></view>
     </view>
 
     <view v-else-if="s === 3" class="poster-body k-pad-tab" :style="posterStyle">
-      <view class="poster-card"><image class="poster-hero" :src="jobImg" mode="aspectFill" /><view class="poster-benefits"><view v-for="item in posterBenefits" :key="item.label"><k-icon :name="item.icon" :size="28" color="red" /><text>{{ item.label }}</text></view></view><view class="poster-tags"><text class="poster-tags__title">岗位标签</text><view><k-chip v-for="item in posterTags" :key="item"><text>{{ item }}</text></k-chip></view></view><view class="poster-foot"><image v-if="false" src="/pages/jobs/static/jobs-poster-qr.png" mode="aspectFit" /><view class="poster-foot__copy"><text>{{ displayWording(job.title, [job.storeName]) }}</text><text>微信搜索「袋鼠全球青年」查看</text></view><view class="poster-foot__brand"><image class="poster-foot__logo" src="/static/user-icons/roo-mark.png" mode="aspectFit" /><text>来自 袋鼠全球青年</text><text>{{ posterId }}</text></view></view></view>
-      <view class="poster-actions"><k-button block type="outline" @click="savePoster">保存图片</k-button><k-button block @click="shareTip">{{ isMp ? '转发给朋友' : '复制岗位链接' }}</k-button></view>
+      <view class="buddy-card">
+        <image class="buddy-art" :src="poster.cover" mode="aspectFill" aria-label="一起背包去旅行" />
+        <view class="buddy-copy">
+          <text class="buddy-invite">{{ poster.invite }}</text>
+          <text class="buddy-title">{{ poster.title }}</text>
+          <text class="buddy-meta">{{ poster.meta }}</text>
+          <text v-if="poster.tags" class="buddy-tags">{{ poster.tags }}</text>
+        </view>
+        <view class="buddy-foot">
+          <text>微信搜索「袋鼠全球青年」</text>
+          <text>{{ poster.id }}</text>
+        </view>
+      </view>
+      <!-- #ifdef MP-WEIXIN -->
+      <canvas type="2d" id="buddyPoster" class="poster-canvas" />
+      <!-- #endif -->
+      <view class="poster-actions">
+        <k-button block :disabled="savingPoster" :label="saveLabel" @click="savePoster" />
+        <text v-if="isMp" class="poster-guide">点右上角「···」转发给朋友</text>
+        <k-button v-else block type="outline" @click="copyLink">复制岗位链接</k-button>
+      </view>
+      <text v-if="manualLink" class="tm-manual" selectable user-select>请长按复制 {{manualLink}}</text>
     </view>
 
     <view v-else class="shop-body k-pad-tab">
@@ -84,24 +101,24 @@ import { displayWording } from '@/common/display-wording.js'
 // ---------------------------------------------------------------------------
 // 寻伴同行（?jobId= 必带；?storeId= 直达门店评价）：
 //   s=1 寻伴同行（2026-10-18 主人按效果图重做，原「同行队伍」+「找人一起去」两屏合成一屏）：
-//       暖色插画区 → 岗位卡 → 选择分享方式 → 安全提示 → 独立同行伙伴页入口。
+//       暖色插画区 → 岗位卡 → 选择分享方式 → 安全提示。
 //       同行伙伴只展示主动加入的人，查看、加入、退出及私信都在 companions 页完成。
 //   s=2 旧链接里的「找人一起去」分享屏：并进 s=1
 //   s=3 分享海报：本机画布生成（没有小程序码：需要 AppSecret 生成，不放假二维码）
 //   s=4 门店评价：真实评价的平均分、分布、筛选与排序；"这家店缺人了提醒我" = 订阅这家店的新岗位
 // ---------------------------------------------------------------------------
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { onShow, onShareAppMessage, onReachBottom } from '@dcloudio/uni-app'
 import { useScreen, go, back, toast } from '@/common/screen.js'
 import { apiJobTeam, apiStoreReviews, apiAddJobSub, apiJobDetail } from '@/common/api.js'
 import { ensureSession } from '@/common/experience.js'
 import { errText, sheet, modal, copy } from '@/common/ui.js'
 import { savePosterImage } from '@/common/poster.js'
+import { drawBuddyPoster } from './buddy-poster.js'
 import { absUrl } from '@/common/upload.js'
 import R from '@/common/routes.js'
-import { teamHeadline, TEAM_SUBTITLE, TEAM_SAFETY, SHARE_WAYS, jobPath, shareCopyText, buddyPublishQuery, teamEntryNotice } from './team-page.js'
+import { teamHeadline, TEAM_SUBTITLE, TEAM_SAFETY, SHARE_WAYS, teamShare, shareCopyText, buddyPublishQuery, teamEntryNotice } from './team-page.js'
 import { interviewMode, heroVariant, scoreText } from './store-page.js'
-import { companionMembers } from './companions-page.js'
 const aiOpen = ref(false)
 
 let isMp = false
@@ -142,7 +159,12 @@ const onBack = () => { if (landing && s.value > landing && s.value <= 3) s.value
 const t = ref({ job: {}, members: [], longAvatars: [] })
 const teamLoaded = ref(false)
 // 点「去报名」、报完回来，同行队伍那一块要出来：回到本页就重读
-onShow(() => { if (teamLoaded.value && jobId.value) loadTeam() })
+onShow(() => {
+  if (teamLoaded.value && jobId.value) {
+    refreshAlbumAccess()
+    loadTeam()
+  }
+})
 async function loadTeam() {
   try {
     const data = (await apiJobTeam(jobId.value)).data
@@ -174,8 +196,11 @@ const badgeText = computed(() => {
 })
 const job = computed(() => t.value.job || {})
 const jobReady = computed(() => !entryError.value && teamLoaded.value && positiveId(job.value.jobId) === jobId.value)
-const companionCount = computed(() => companionMembers(t.value).length)
-const entryNotice = computed(() => t.value.joined ? '你已加入同行，看看伙伴们的出发计划' : t.value.myAppId ? '你已报名，加入同行后让伙伴认识你' : teamEntryNotice(job.value, info.value, t.value.remaining))
+const unavailable = computed(() => {
+  if(!jobReady.value) return ''
+  const reason = teamEntryNotice(job.value, info.value, t.value.remaining)
+  return reason.startsWith('查看主动加入') ? '' : reason.replace('。仍可查看同行伙伴。','')
+})
 const requireJob = () => {
   if (jobReady.value) return true
   toast(entryError.value || '岗位信息加载中，请稍后再试')
@@ -190,47 +215,86 @@ const head = computed(() => teamHeadline(job.value.jobType || (info.value && inf
 const TYPE = { volunteer: '换工旅行', parttime: '兼职旅行', fulltime: '全职旅行', online: '线上任务' }
 const jobMeta = computed(() => [TYPE[job.value.jobType], job.value.storeName].filter(Boolean).join(' · '))
 const openJob = () => { if (requireJob()) go(R.jobDetail + '?jobId=' + jobId.value) }
-const openCompanions = () => { if (requireJob()) go(R.jobCompanions + '?jobId=' + jobId.value) }
 
 // ---------------- 选择分享方式 ----------------
 function tapWay(key) {
   if (!requireJob()) return
-  if (key === 'community') return go(R.publish + '?' + buddyPublishQuery({ jobId: jobId.value, title: job.value.title, city: cityShort.value }))
+  if (key === 'community') return go(R.publish + '?' + buddyPublishQuery({ jobId: jobId.value, title: job.value.title, city: job.value.businessCity || cityShort.value, province: job.value.province, jobType: job.value.jobType }))
   // 小程序里这一行本身就是转发按钮（open-type=share），点了微信自己弹转发面板；网页版没有转发，复制链接
   if (key === 'wechat') return isMp ? undefined : copyLink()
   if (key === 'moments') { s.value = 3; return }
   if (key === 'link') return copyLink()
 }
-function copyLink() {
+const manualLink=ref('')
+async function copyLink() {
   if (!requireJob()) return
   let href = ''
   // #ifdef H5
   href = window.location.href
   // #endif
-  copy(shareCopyText({ title: job.value.title, city: cityShort.value, jobId: jobId.value, href }), '岗位链接已复制')
+  const text = shareCopyText({ title: job.value.title, city: cityShort.value, jobId: jobId.value, href })
+  let copied=false
+  try { copied=await copy(text,'岗位链接已复制') } catch {}
+  manualLink.value=copied?'':text
+  if(!copied) toast('复制失败，请长按下方文字复制')
 }
 
 // ---------------- s=3 海报 ----------------
-const posterBenefits = computed(() => {
-  const b = []
-  if (job.value.boardType === 'all') b.push({ icon: 'bed-double', label: '包吃包住' })
-  else if (job.value.boardType === 'room') b.push({ icon: 'bed-double', label: '提供住宿' })
-  b.push({ icon: 'smile', label: TYPE[job.value.jobType] || '岗位' })
-  if (job.value.city) b.push({ icon: 'notebook-pen', label: cityShort.value })
-  return b
-})
-const posterTags = computed(() => String(job.value.tags || '').split(',').filter(Boolean).slice(0, 4))
-const posterId = computed(() => `岗位编号 ${jobId.value || '—'}`)
+// 分享插画不依赖远程岗位照片。页面和导出公用同一组岗位信息。
+const poster = computed(() => ({
+  cover: '/pages/jobs/static/companion-journey.jpg',
+  invite: head.value.line1 + head.value.line2,
+  title: displayWording(job.value.title, [job.value.storeName]) || '岗位',
+  meta: [cityShort.value, TYPE[job.value.jobType] || '岗位',
+    { all: '包吃包住', room: '提供住宿' }[job.value.boardType]].filter(Boolean).join('  ·  '),
+  tags: String(job.value.tags || '').split(/[,，]/).map(t => t.trim()).filter(Boolean).slice(0, 4).join('   '),
+  id: `岗位编号 ${jobId.value || '—'}`
+}))
+const savingPoster = ref(false)
+const albumDenied = ref(false)
+const saveLabel = computed(() => albumDenied.value
+  ? (savingPoster.value ? '正在打开设置…' : '开启相册权限并保存')
+  : (savingPoster.value ? '正在生成…' : '保存图片'))
+// 只读已有选择。未决时由首次保存触发微信授权，不在进页面时主动索取。
+let albumRead = 0
+function refreshAlbumAccess() {
+  if (!isMp || s.value !== 3 || savingPoster.value) return
+  const read = ++albumRead
+  uni.getSetting?.({
+    success: r => {
+      if (read === albumRead) albumDenied.value = r.authSetting?.['scope.writePhotosAlbum'] === false
+    },
+    fail: () => {} // 查不到时仍可尝试正常保存
+  })
+}
+watch(s, refreshAlbumAccess)
+
 async function savePoster() {
-  if (!requireJob()) return
+  if (!requireJob() || savingPoster.value || s.value !== 3) return
+  ++albumRead // 慢到的查询不能覆盖刚刚作出的选择
+  savingPoster.value = true
   try {
-    await savePosterImage({ cover: jobImg.value, title: displayWording(job.value.title, [job.value.storeName]), summary: [head.value.line1 + head.value.line2, TEAM_SUBTITLE].join(' · '), code: '' })
+    if (albumDenied.value) {
+      // 由按钮直接打开设置，保持本次保存操作。返回后未开启就结束，不再追问。
+      const allowed = await new Promise(resolve => uni.openSetting({
+        success: r => resolve(r.authSetting?.['scope.writePhotosAlbum'] === true),
+        fail: () => { toast('请在小程序设置中允许保存到相册'); resolve(false) }
+      }))
+      if (!allowed || s.value !== 3 || !jobReady.value) return
+      albumDenied.value = false
+    }
+    await savePosterImage({ canvasId: 'buddyPoster', ...poster.value, renderer: drawBuddyPoster })
     toast('海报已保存，可以发朋友圈招募搭子了')
   } catch (e) {
-    toast(errText(e, '海报保存失败'))
-  }
+    if (e?.code === 'ALBUM_CANCELLED') return
+    if (e?.code === 'ALBUM_DENIED') {
+      albumDenied.value = true
+      return
+    }
+    const result = await modal('没有保存海报', e?.message || '请稍后再试', { confirmText: '再试一次', cancelText: '取消' })
+    if (result.confirm) setTimeout(savePoster, 0)
+  } finally { savingPoster.value = false }
 }
-const shareTip = () => (isMp ? toast('点右上角「···」可以转发给朋友') : copyLink())
 
 // ---------------- s=4 门店评价 ----------------
 const shop = ref({ store: {}, rows: [], list: [] })
@@ -315,32 +379,20 @@ async function remindVacancy() {
 // 「联系客服」：AI袋鼠在本页底部弹出（之前跳到城市页的客服屏）
 const contact = () => { aiOpen.value = true }
 
-// 转发卡片（右上角「···」、岗位卡的分享钮、「微信好友 / 微信群」那一行）：打开的是岗位详情，封面用岗位第一张照片
-onShareAppMessage(() => jobReady.value ? ({ title: job.value.title ? '找个搭子一起去：' + displayWording(job.value.title, [job.value.storeName]) : '袋鼠全球青年 · 一起去旅居', path: jobPath(jobId.value), ...(jobImg.value.indexOf('/static/') === 0 ? {} : { imageUrl: jobImg.value }) }) : ({ title: '袋鼠全球青年 · 旅行岗位', path: R.jobsList }))
+onShareAppMessage(() => jobReady.value ? teamShare(job.value,displayWording(job.value.title || '',[job.value.storeName]),jobImg.value) : { title:'袋鼠全球青年 · 旅行岗位',path:R.jobsList })
 </script>
 
 <style scoped lang="scss">
 .team-page { font-family: var(--k-sans); }
-/* ---------------- 1 寻伴同行（2026-10-18；10-19 按参考图一比一还原）：暖杏渐变插画区 + 贴纸 + 超粗两行标题 + 手绘小场景（svg），
-   岗位卡压在插画下沿，分享方式是四张独立圆角卡 ---------------- */
+/* 文字独占一行区域，长地名换行时插画跟着下移。 */
 .tm { padding: 0 0 calc(92px + var(--k-safe-bottom)); }
-.tm-hero { position: relative; height: 318px; overflow: hidden; background: linear-gradient(180deg, #FBEBD6 0%, #F8E0C2 55%, #F3D3AE 100%); }
-/* 插画下面压着岗位卡：场景整体抬高 30px，下面接一截同色的沙地，小人和路牌不被卡片挡住 */
-.tm-hero__ground { position: absolute; left: 0; right: 0; bottom: 0; height: 32px; background: #EBC495; }
-.tm-hero__sun { position: absolute; right: 70px; top: 26px; width: 96px; height: 96px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 249, 236, .95) 0%, rgba(255, 240, 214, .5) 55%, rgba(255, 240, 214, 0) 72%); }
-/* 贴纸：白底圆 + 白色粗描边 + 轻阴影，微微歪一点 */
-.tm-sticker { position: absolute; z-index: 1; width: 42px; height: 42px; border-radius: 50%; background: #FFF8EE; border: 3px solid #FFFFFF; box-shadow: 0 4px 10px rgba(138, 94, 54, .2); display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
-.tm-sticker--pack { left: 16px; top: 14px; transform: rotate(-10deg); }
-.tm-sticker--beer { right: 18px; top: 18px; transform: rotate(12deg); }
-.tm-hero__roo { position: absolute; z-index: 1; right: 18px; top: 92px; width: 70px; height: 70px; border-radius: 50%; background: rgba(255, 255, 255, .7); border: 3px solid #FFFFFF; box-shadow: 0 6px 16px rgba(138, 94, 54, .18); display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
-.tm-hero__roo-img { width: 46px; height: 50px; }
-.tm-hero__copy { position: absolute; z-index: 1; left: 20px; top: 64px; right: 96px; display: flex; flex-direction: column; }
-/* 两行超粗大标题（参考图）：用标题字体 900 */
-.tm-hero__t1, .tm-hero__t2 { font-family: var(--k-display-font); font-size: 27px; font-weight: 900; line-height: 1.3; letter-spacing: 1px; color: #3B2A1E; }
-.tm-hero__sub { margin-top: 8px; font-size: 14px; font-weight: 500; line-height: 1.5; color: #7A5A3E; }
-.tm-hero__scene { position: absolute; left: 0; right: 0; bottom: 30px; width: 100%; height: auto; }
-@media (max-width: 359px) { .tm-hero__t1, .tm-hero__t2 { font-size: 23px; } .tm-hero__copy { right: 84px; } .tm-hero__roo { width: 60px; height: 60px; } }
-/* 岗位卡：叠在插画区下沿 */
+.tm-hero { padding: 12px 0 0; }
+.tm-hero__copy { padding: 0 14px 12px; text-align: center; }
+.tm-hero__title { display: block; color: var(--k-ink); font-size: 20px; line-height: 1.4; font-weight: 700; }
+.tm-hero__sub { display: block; color: var(--k-muted); font-size: 13px; margin-top: 4px; line-height: 1.5; }
+.tm-hero__scene { display: block; width: 100%; height: 43.6vw; }
+@media (max-width: 359px) { .tm-hero__title { font-size: 18px; } }
+.tm-hero__title--long { font-size: 18px; }
 .tm-job { position: relative; z-index: 2; margin: -40px 16px 0; padding: 12px; border-radius: 18px; background: var(--k-paper); box-shadow: 0 8px 24px rgba(120, 84, 48, .14), 0 0 0 1px rgba(160, 120, 80, .08); display: flex; gap: 12px; }
 .tm-job__img { flex: 0 0 auto; width: 76px; height: 76px; border-radius: 14px; background: var(--k-paper2); }
 .tm-job__main { flex: 1; min-width: 0; padding-right: 30px; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
@@ -376,19 +428,24 @@ onShareAppMessage(() => jobReady.value ? ({ title: job.value.title ? '找个搭�
 .tm-safe { margin: 16px 16px 0; min-height: 40px; padding: 8px 12px; border-radius: 14px; background: linear-gradient(90deg, #FDEFDF 0%, #FBE6CF 100%); display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 2px 0; font-size: 12px; font-weight: 600; color: #8A5A30; }
 .tm-safe__item { white-space: nowrap; margin-left: 5px; }
 .tm-safe__item--sep { margin-left: 8px; padding-left: 8px; border-left: 1px solid rgba(138, 90, 48, .3); }
-/* 同行伙伴的独立页面入口 */
-.tm-cta { margin: 14px 16px 0; min-height: 72px; padding: 14px; border-radius: 16px; border: 1px solid var(--k-line); background: var(--k-paper); display: flex; align-items: center; gap: 12px; }
-.tm-cta__icon { flex: 0 0 42px; width: 42px; height: 42px; border-radius: 14px; background: var(--k-paper2); display: flex; align-items: center; justify-content: center; }
-.tm-cta__copy { flex: 1; min-width: 0; }
-.tm-cta__head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
-.tm-cta__title { font-size: 15px; font-weight: 650; }
-.tm-cta__count { font-size: 12px; color: var(--k-red-deep); }
-.tm-cta__text { display: block; margin-top: 5px; font-size: 12px; line-height: 1.6; color: var(--k-muted); }
+.tm-notice,.tm-manual{display:block;color:var(--k-muted);font-size:14px;line-height:1.7;margin:14px 16px;overflow-wrap:anywhere}
+.tm-manual text{display:block;margin-bottom:10px;color:var(--k-ink)}
+.poster-canvas{position:fixed;top:0;left:-9999px;width:375px;height:530px;pointer-events:none}
+.poster-guide{font-size:14px;text-align:center;color:var(--k-muted);align-self:center}
 /* ---------------- 3 海报 / 4 商家评价（样式沿用，卡片换成白卡 + 柔和阴影） ---------------- */
 .poster-body,.shop-body { padding: 10px 14px calc(92px + var(--k-safe-bottom)); }
-.poster-card,.shop-head,.ai-summary,.score-panels,.shop-review { border-radius: 16px; background: var(--k-paper); box-shadow: 0 6px 20px rgba(58, 50, 43, .08); }
+.shop-head,.ai-summary,.score-panels,.shop-review { border-radius: 16px; background: var(--k-paper); box-shadow: 0 6px 20px rgba(58, 50, 43, .08); }
 .block-title { font-size: 16px; font-weight: 700; }
-.poster-body { padding-top: 4px; }.poster-card { overflow: hidden; }.poster-hero { width: 100%; height: 241px; }.poster-benefits { height: 75px; display: flex; align-items: center; justify-content: space-around; }.poster-benefits view { width: 30%; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 13px; }.poster-tags { padding: 12px 18px 15px; }.poster-tags__title { display: block; font-size: 15px; font-weight: 700; margin-bottom: 9px; }.poster-tags>view { display: flex; justify-content: space-between; }.poster-foot { border-top: 1px dashed var(--k-line); padding: 14px 18px; display: flex; align-items: center; }.poster-foot image { width: 70px; height: 70px; }.poster-foot__copy,.poster-foot__brand { display: flex; flex-direction: column; gap: 5px; }.poster-foot__copy { margin-left: 14px; font-size: 13px; }.poster-foot__brand { margin-left: auto; text-align: right; color: var(--k-muted); font-size: 11px; }.poster-actions { margin-top: 18px; display: grid; grid-template-columns: 1fr 1.08fr; gap: 16px; }
+.buddy-card { overflow: hidden; border-radius: 16px; background: #FFFBF3; box-shadow: 0 5px 18px rgba(74,47,21,.08); }
+.buddy-art { display: block; width: 100%; height: calc((100vw - 32px) / 1.5); }
+.buddy-copy { display: flex; flex-direction: column; gap: 7px; padding: 16px 18px 19px; overflow-wrap: anywhere; line-height: 1.45; }
+.buddy-invite { font-size: 14px; color: #99602B; font-weight: 600; }
+.buddy-title { color: #3A322B; font-size: 19px; font-weight: 700; }
+.buddy-meta { font-size: 14px; color: #386657; font-weight: 600; }
+.buddy-tags { color: #766B5B; font-size: 13px; }
+.buddy-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; justify-content: space-between; background: #F4E9D6; padding: 14px 18px; font-size: 12px; line-height: 1.5; color: #76634C; }
+.buddy-foot > text:first-child { font-size: 13px; font-weight: 600; color: #644328; }
+.poster-actions { margin-top: 18px; display: grid; grid-template-columns: 1fr; gap: 12px; }
 .shop-body { padding: 8px 12px calc(164px + var(--k-safe-bottom)); }.shop-head { display: flex; border: 0; background: transparent; }.shop-head>image { width: 126px; height: 102px; border-radius: 10px; }.shop-head__noimg { flex: 0 0 126px; width: 126px; height: 102px; border-radius: 10px; background: #F3E9DD; display: flex; align-items: center; justify-content: center; }.shop-head__main { padding: 6px 0 0 14px; min-width: 0; }.shop-head__title { display: block; font-size: 20px; font-weight: 700; }.shop-head__place { display: block; color: var(--k-muted); font-size: 14px; margin-top: 2px; }.shop-head__chips { display: flex; gap: 8px; margin-top: 8px; }.shop-head__meta { display: block; margin-top: 7px; font-size: 12px; }
 .ai-summary { margin-top: 10px; padding: 12px; display: flex; }.ai-summary__copy { flex: 1; padding-right: 10px; }.ai-summary__copy>view { display: flex; align-items: center; gap: 7px; }.ai-summary__copy>text { display: block; margin-top: 6px; color: var(--k-muted); font-size: 12px; line-height: 1.6; }.ai-mark { flex: 0 0 auto; height: 22px; padding: 0 6px; border-radius: 6px; background: var(--k-indigo); display: flex; align-items: center; justify-content: center; color: white; font-size: 12px; font-weight: 700; white-space: nowrap; }.score { width: 92px; border-left: 1px solid var(--k-line); display: flex; flex-direction: column; align-items: center; justify-content: center; }.score text:first-child { color: var(--k-red); font: 38px/1 var(--k-sans); }.score text:nth-child(2) { color: var(--k-ochre); font-size: 17px; letter-spacing: 1px; }.score text:last-child { color: var(--k-muted); font-size: 12px; }
 .score-panels { margin-top: 8px; display: grid; grid-template-columns: 1.3fr 1fr; }.distribution,.filters { padding: 10px; }.distribution { border-right: 1px solid var(--k-line); }.score-row { display: grid; grid-template-columns: 27px 1fr 31px; gap: 5px; align-items: center; font-size: 11px; margin-top: 5px; }.score-row>view { height: 5px; border-radius: 3px; background: var(--k-line); overflow: hidden; }.score-row>view>view { height: 100%; border-radius: 3px; background: var(--k-red); }.filters>view { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }.filters>view text { height: 30px; border: 1px solid var(--k-line); border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 12px; }.filters>view text.active { border-color: var(--k-red); color: var(--k-red); }

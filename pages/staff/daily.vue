@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page daily">
+  <view class="k-page staff-surface daily">
     <k-topbar title="每日概况" back />
     <view class="k-body k-pad-tab daily-body">
       <!-- 日期切换：‹ 今天 · 10月17日 周六 ›，点中间选别的日子；右边「更新于 HH:mm」，下拉刷新 -->

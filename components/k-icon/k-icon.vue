@@ -21,6 +21,7 @@ const TONES = {
 const emit = defineEmits(['click'])
 
 const props = defineProps({
+  illustrated: Boolean,
   name: { type: String, default: 'circle' },       // lucide 图标名，见 common/icons.js
   art: { type: String, default: '' },               // 这个入口在用户端确认稿中的专用图形
   legacy: Boolean,                                 // 用户页面上的狼人杀入口沿用游戏图标
@@ -45,7 +46,7 @@ const b64 = (s) => {
 
 const px = computed(() => `${Number(props.size)}px`)
 const userTheme = useUserIcons()
-const illustrated = computed(() => userTheme.value && !props.legacy)
+const illustrated = computed(() => (userTheme.value || props.illustrated) && !props.legacy)
 const opacity = computed(() => illustrated.value ? ({ muted: .88, light: .65, line: .5 }[props.color]) : undefined)
 const autoStroke = (n) => (n <= 13 ? 2.2 : n <= 16 ? 2 : n <= 20 ? 1.8 : n <= 24 ? 1.7 : n <= 32 ? 1.5 : 1.3)
 const src = computed(() => {

@@ -25,13 +25,37 @@ function harness() {
     back: () => calls.back++, go: url => calls.gone.push(url), R: { stayPay: '/pages/stays/pay' },
     apiStayDetail: async () => ({ data: { stayId: 7, stayName: '自营小院', houseType: 'direct', operateMode: 'direct' } }),
     apiStayRoomTypes: async () => ({ data: [{ roomTypeId: 31, typeName: '双人间', bookable: true, capacity: 2, priceFromFen: 8800 }, { roomTypeId: 32, typeName: '早鸟房型', promo: true, bookable: true, capacity: 2, priceFromFen: 6000 }] }),
-    apiStayCalendar: async (...args) => { calls.calendars.push(args); return { data: { month: args[1], days: [] } } },
+    apiStayCalendar: async (...args) => {
+      calls.calendars.push(args)
+      const month = args[1]
+      const [year, monthNumber] = month.split('-').map(Number)
+      const count = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
+      const days = Array.from({ length: count }, (_, i) => ({
+        date: addDays(month + '-01', i), day: i + 1, status: 'available', priceFen: 8800
+      }))
+      return { data: { month, days } }
+    },
     apiStayQuote: async params => { calls.quotes.push(params); return { data: { roomFen: 26400, bookable: true } } },
     apiStayRecommend: async () => ({ data: null })
   }
   vm.createContext(sandbox); vm.runInContext(body, sandbox)
   return { sandbox, calls, run: code => vm.runInContext(code, sandbox), open: async q => { onLoad(q); await flush(); await flush() } }
 }
+
+test('空日历即使报价可用也无法下单，重试成功才可继续', async () => {
+  const h = harness()
+  const normalCalendar = h.sandbox.apiStayCalendar
+  h.sandbox.apiStayCalendar = async () => ({ data: { days: [] } })
+  await h.open({ stayId: '7', roomTypeId: '31' })
+  assert.match(h.run('calendarError.value'), /重试/)
+  await h.run('next2()')
+  assert.equal(h.calls.gone.length, 0)
+  h.sandbox.apiStayCalendar = normalCalendar
+  await h.run('loadCalendar(calendarMonth.value)')
+  assert.equal(h.run('calendarError.value'), '')
+  await h.run('next2()')
+  assert.equal(h.calls.gone.length, 1)
+})
 
 test('指定房型直接打开日历，重新报价保留日期人数，返回不再进入房型列表', async () => {
   const h = harness()

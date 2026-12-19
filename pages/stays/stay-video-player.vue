@@ -5,8 +5,10 @@
       <view class="svp__close" hover-class="k-press-s" @click="close"><k-icon name="x" :size="18" color="white" /><text class="svp__close-text">关闭</text></view>
       <text v-if="title" class="svp__title">{{ title }}</text>
     </view>
-    <video :id="vid" class="svp__video" :src="fullSrc" :poster="fullPoster" autoplay controls show-fullscreen-btn show-center-play-btn :enable-progress-gesture="!rotate" object-fit="contain" :direction="fullDir"
-      @loadedmetadata="onMeta" @fullscreenchange="onFull" @error="onError" />
+    <video :id="vid" class="svp__video" :src="fullSrc" :poster="fullPoster" autoplay controls show-fullscreen-btn show-center-play-btn :enable-progress-gesture="!rotate" :object-fit="filled ? 'cover' : 'contain'" :direction="fullDir"
+      @loadedmetadata="onMeta" @fullscreenchange="onFull" @error="onError">
+      <cover-view class="svp__fit" role="button" @click.stop="toggleFit">{{ filled ? '完整画面' : '最大化' }}</cover-view>
+    </video>
   </view>
 </template>
 
@@ -28,6 +30,9 @@ const inst = getCurrentInstance()
 const vid = 'stay-video-' + (inst ? inst.uid : 0)
 const fullSrc = computed(() => absUrl(props.src))
 const fullPoster = computed(() => (props.poster ? absUrl(props.poster) : ''))
+// 只切换原生视频的等比缩放，不重建播放器，不改变进度。
+const filled = ref(false)
+const toggleFit = () => { filled.value = !filled.value }
 
 let top = 20
 // #ifndef H5
@@ -80,6 +85,7 @@ function goFull(direction) {
 }
 
 watch(() => props.src, (v) => {
+  filled.value = false
   wentFull = false
   requested = false
   requestedDirection = null
@@ -130,6 +136,7 @@ function onError() {
 
 function close() {
   closed = true
+  filled.value = false
   playbackToken++
   try { if (ctx) ctx.stop() } catch (e) { /* 已经停了 */ }
   ctx = null
@@ -148,4 +155,5 @@ function close() {
 .svp__close-text { color: var(--k-paper); font-size: 14px; }
 .svp__title { flex: 1; min-width: 0; color: rgba(255, 255, 255, .86); font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .svp__video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; }
+.svp__fit { position: absolute; bottom: 68px; right: 20px; z-index: 3; padding: 0 16px; line-height: 40px; color: white; background: rgba(0, 0, 0, .62); border-radius: 20px; font-size: 14px; }
 </style>

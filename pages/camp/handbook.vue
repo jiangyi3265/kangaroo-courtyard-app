@@ -1,5 +1,20 @@
 <template>
-  <view class="k-page handbook" :class="$userSurface">
+  <view v-if="video" class="guide-player" :style="safeTop">
+    <view class="guide-bar">
+      <button class="guide-close" aria-label="关闭视频" @click="back()">
+        <k-icon name="x" :size="18" color="white" /><text>关闭</text>
+      </button>
+      <text class="guide-title">{{ video.title }}</text>
+    </view>
+    <view v-if="failed" class="guide-error">
+      <text>视频加载失败，请检查网络后重试</text>
+      <button class="guide-retry" @click="retryVideo">重新播放</button>
+    </view>
+    <video v-else id="guide-video" class="guide-video" :src="video.src" :aria-label="video.title"
+      autoplay controls playsinline webkit-playsinline show-center-play-btn show-fullscreen-btn
+      enable-progress-gesture object-fit="contain" :direction="0" @play="onPlay" @error="failed = true" />
+  </view>
+  <view v-else class="k-page handbook" :class="$userSurface">
     <k-topbar title="袋鼠使用手册" back :fab="false" />
     <view class="reader">
       <view class="chapter-tabs" aria-label="手册目录">
@@ -61,14 +76,42 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow, onHide } from '@dcloudio/uni-app'
 import { featureState, refreshFeatures } from '@/common/features.js'
-import { go } from '@/common/screen.js'
+import { go, back } from '@/common/screen.js'
 import R from '@/common/routes.js'
 import { chapters } from './handbook-chapters.js'
+import { videos } from './handbook-videos.js'
 
+const video = ref(null)
+const failed = ref(false)
+let safeTop = ''
+// #ifdef MP-WEIXIN
+try {
+  const info = uni.getWindowInfo ? uni.getWindowInfo() : uni.getSystemInfoSync()
+  safeTop = 'padding-top:' + (info.statusBarHeight || 24) + 'px'
+} catch (e) { safeTop = 'padding-top:24px' }
+// #endif
+let requested = false
+function onPlay() {
+  // #ifdef MP-WEIXIN
+  // 只在首次起播时自动展开，收起全屏后再暂停、继续不会强行展开。
+  if (requested) return
+  requested = true
+  try { uni.createVideoContext('guide-video').requestFullScreen({ direction: 0 }) } catch (e) { /* 保留页面内播放器 */ }
+  // #endif
+}
+function retryVideo() {
+  requested = false
+  failed.value = false
+}
+onHide(() => {
+  if (video.value && !failed.value) uni.createVideoContext('guide-video').pause()
+})
 const active = ref(0)
 onLoad(options => {
+  video.value = videos.find(item => item.id === options?.video) || null
+  if (video.value) return
   const index = chapters.findIndex(item => item.id === options?.chapter)
   if (index >= 0) active.value = index
 })
@@ -84,7 +127,7 @@ const chapterLinks = {
   safety: [{ label: '找客服', path: R.support }]
 }
 const actions = computed(() => chapterLinks[chapter.value.id].filter(item => !item.feature || featureState[item.feature]))
-onShow(() => { refreshFeatures() })
+onShow(() => { if (!video.value) refreshFeatures() })
 
 function turn(index) {
   if (!chapters[index] || index === active.value) return
@@ -98,6 +141,13 @@ function onSwipe(event) {
 </script>
 
 <style scoped>
+.guide-player { position: fixed; inset: 0; display: flex; flex-direction: column; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); background: #000; color: #fff; }
+.guide-bar { display: flex; align-items: center; flex-shrink: 0; height: 44px; padding-right: 100px; }
+.guide-close { display: flex; align-items: center; gap: 4px; flex-shrink: 0; margin: 0; height: 44px; padding: 0 12px; font-size: 14px; color: #fff; background: transparent; }
+.guide-title { flex: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; text-align: center; font-size: 14px; }
+.guide-video { display: block; width: 100%; min-height: 0; flex: 1; }
+.guide-error { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.guide-retry { padding: 0 24px; line-height: 44px; font-size: 15px; border-radius: 24px; color: #432c1e; background: #ffedd0; }
 .handbook { background: #fbf8f1; color: #372f28; }
 .reader { max-width: 620px; margin: 0 auto; padding: 0 18px calc(24px + var(--k-safe-bottom)); }
 .reader button { margin: 0; padding: 0; border-radius: 0; background: transparent; font-family: inherit; line-height: 1.4; color: inherit; }

@@ -31,49 +31,95 @@
     <!-- 2 发起活动 -->
     <template v-else-if="s === 2">
       <k-topbar :title="editId ? '修改活动' : '创办活动'" back custom-back @back="leaveForm" />
-      <view class="form-body k-pad-tab">
-        <view v-if="!editId" class="form-group paste-card">
-          <text class="form-label">粘贴活动文案</text>
-          <textarea v-model="activityText" maxlength="2000" placeholder="例如：海岛徒步，12月6日09:00到12:00，在码头集合，限12人，每人30元" />
-          <button :disabled="!activityText.trim()" @click="fillActivityText">识别并填入</button>
+      <view class="create-sheet k-pad-tab">
+        <ActivityIdeas v-if="!editId && communityEnabled" :auto="autoIdeas" :city="city" @choose="chooseIdea" />
+        <view v-if="canUndoIdea" class="draft-status" aria-live="polite">
+          <k-icon name="check" :size="16" color="red" />
+          <text>已按模板填入成功</text>
+          <view role="button" hover-class="k-press" @click="undoIdea">撤销</view>
         </view>
-        <text v-if="contentOnly" class="edit-note">活动已开始或已有成员签到，可编辑标题、封面、介绍和安全说明。</text>
-        <text v-else-if="hasSignups" class="edit-note">修改时间或地点后，会通知已报名和候补成员；原报名、费用和名额保留。</text>
-        <!-- 11-18 返修：字段合成三张卡（基本信息 / 时间地点 / 人数费用和介绍），卡内字段之间发丝线 -->
-        <view class="form-group">
-        <view class="form-block"><text class="form-label required">活动标题</text><view class="form-input activity-title-input"><textarea v-model="activityTitle" maxlength="30" :auto-height="false" placeholder="输入活动标题（不超过30字）" placeholder-class="placeholder" /><text>{{ activityTitle.length }}/30</text></view></view>
-        <view class="form-block"><text class="form-label required">活动封面</text><view class="cover-row" :class="{ 'cover-row--selected': !!cover }"><view class="cover-upload" @click="pickCover"><k-icon name="camera" :size="24" color="muted" /><text>上传封面图</text><text class="cover-tip">横图、竖图都可以</text></view><view v-if="cover" class="cover-preview"><image :src="coverImg" mode="aspectFit" /><view class="cover-close" @click="removeCover"><k-icon name="x" :size="16" color="white" /></view></view></view></view>
+        <text v-if="contentOnly" class="edit-note">活动已开始或已有成员签到，可编辑标题、封面、内容和安全说明。</text>
+        <text v-else-if="hasSignups" class="edit-note">修改时间或地点后，会通知已报名和候补成员。原报名、费用和名额保留。</text>
+        <view class="create-block">
+          <view class="create-heading">
+            <text class="create-label required">活动标题</text>
+            <view v-if="!editId" class="paste-link" role="button" hover-class="k-press" @click="pasteOpen = !pasteOpen">{{ pasteOpen ? '收起文案' : '粘贴文案识别' }}</view>
+          </view>
+          <view v-if="!editId && pasteOpen" class="paste-card">
+            <textarea v-model="activityText" maxlength="2000" aria-label="粘贴活动文案" placeholder="粘贴文案，识别标题、日期、地点和人数" />
+            <button :disabled="!activityText.trim()" @click="fillActivityText">识别并填入</button>
+          </view>
+          <view class="headline-row">
+            <view class="headline-input">
+              <textarea v-model="activityTitle" maxlength="30" aria-label="活动标题" placeholder="给这次活动起个名字" placeholder-class="placeholder" />
+              <text class="count">{{ activityTitle.length }}/30</text>
+            </view>
+            <view class="poster-button" hover-class="k-press" role="button" aria-label="上传活动封面，横图、竖图都可以" @click="pickCover">
+              <template v-if="cover">
+                <image :src="coverImg" mode="aspectFill" />
+                <view class="remove-poster" role="button" aria-label="移除封面" @click.stop="removeCover"><k-icon name="x" :size="15" color="white" /></view>
+              </template>
+              <template v-else>
+                <k-icon name="camera" :size="22" color="red" />
+                <text>{{ editId ? '上传封面' : '封面选填' }}</text>
+              </template>
+            </view>
+          </view>
+          <view class="create-heading"><text class="create-label">活动内容</text><text class="count">{{ intro.length }}/2000</text></view>
+          <textarea v-model="intro" class="activity-copy" maxlength="2000" aria-label="活动内容" placeholder="一起玩什么？怎么集合、要带什么？" placeholder-class="placeholder" />
         </view>
-        <template v-if="!contentOnly">
-        <view class="form-group">
-        <view class="activity-schedule">
-          <text class="schedule-tip">日期用日历选择，时间直接填写（24小时制，北京时间）。支持今天及跨天活动，新集合时间至少提前1小时。</text>
-          <view v-for="field in scheduleFields" :key="field.date" class="schedule-field">
-            <text class="schedule-label">{{ field.label }}</text>
-            <view class="schedule-inputs"><view class="schedule-date" hover-class="k-press" @click="pickScheduleDate(field)"><text>{{ schedule[field.date] || '开始前' }}</text><k-icon name="calendar" :size="18" color="muted" /></view><input v-model="schedule[field.time]" class="schedule-clock" :aria-label="field.label + '时刻'" type="text" maxlength="5" placeholder="09:30" :cursor-spacing="28" @blur="normalizeTime(field.time)" /></view>
+
+        <view v-if="!contentOnly" class="create-block">
+          <view class="create-heading"><text class="create-label">时间与地点</text><text class="count">北京时间 · 至少提前 1 小时</text></view>
+          <view v-for="field in scheduleFields" :key="field.date" class="arrange-row">
+            <text class="row-name">{{ field.label }}</text>
+            <view class="date-choice" hover-class="k-press" role="button" @click="pickScheduleDate(field)">
+              <text>{{ schedule[field.date] || '开始前' }}</text><k-icon name="calendar" :size="15" color="muted" />
+            </view>
+            <input v-model="schedule[field.time]" class="clock-input" :aria-label="field.label + '时刻'" type="text" maxlength="5" placeholder="09:30" :cursor-spacing="28" @blur="normalizeTime(field.time)" />
           </view>
           <text v-if="scheduleError" class="schedule-error">{{ scheduleError }}</text>
+          <view class="arrange-row city-choice" hover-class="k-press" role="button" @click="pickCity">
+            <text class="row-name">活动城市</text><text class="location">{{ checkingCity ? '正在确认城市…' : city }}</text><k-icon name="chevron-right" :size="16" color="muted" />
+          </view>
+          <view class="arrange-row">
+            <text class="row-name">集合地点</text>
+            <view class="form-input" @click="pickPlace"><text class="location" :class="{ placeholder: !place }">{{ place || '在地图上选地点' }}</text><k-icon name="map-pin" :size="18" :color="meet ? 'red' : 'muted'" /></view>
+          </view>
         </view>
-        <!-- 之前不能选城市，悄悄取首页的定位 / 兴趣城市：在社区看大理、首页定位在杭州时，发起的活动会建成杭州的 -->
-        <view class="form-block"><text class="form-label required">活动城市</text><view class="form-input" @click="pickCity"><text>{{ city }}</text><k-icon name="chevron-right" :size="16" color="muted" /></view></view>
-        <!-- 2026-11-03 主人：集合地点和地图位置合成一行。点了打开微信地图选点，地点名称、地址、地图位置一次填好（报名的人在活动详情点「集合」能导航）；
-             选好后再点可以只改名称文字、重新选点或清掉地图位置。网页版没有地图，直接填文字 -->
-        <view class="form-block"><text class="form-label required">集合地点</text><view class="form-input" @click="pickPlace"><text>{{ place || '点击在地图上选集合地点' }}</text><k-icon name="map-pin" :size="20" :color="meet ? 'red' : 'muted'" /></view><text v-if="meet" class="field-tip">已标地图位置，报名的人可以导航过去</text></view>
+
+        <view class="create-block">
+          <template v-if="!contentOnly">
+            <template v-if="!hasSignups">
+              <view class="arrange-row">
+                <text class="create-label">预计人数</text>
+                <view class="capacity-controls">
+                  <view role="button" aria-label="减少人数" hover-class="k-press" @click="people = Math.max(2, people - 1)"><k-icon name="minus" :size="17" color="ink" /></view>
+                  <text>{{ people }} 人</text>
+                  <view role="button" aria-label="增加人数" hover-class="k-press" @click="people = Math.min(50, people + 1)"><k-icon name="plus" :size="17" color="ink" /></view>
+                </view>
+              </view>
+              <view class="arrange-row">
+                <text class="create-label">人均费用</text>
+                <view class="fee-seg"><view v-for="k in FEE_KINDS" :key="k[0]" class="fee-seg__item" :class="{ on: feeKind === k[0] }" hover-class="k-press" @click="feeKind = k[0]"><text>{{ k[1] }}</text></view></view>
+              </view>
+              <text v-if="feeKind !== 'free'" class="field-tip">{{ feeTip }}</text>
+              <view v-if="feeKind === 'paid'" class="amount"><view class="form-input"><input v-model="fee" type="digit" maxlength="8" placeholder="每人费用（必填），例如 50" placeholder-class="placeholder" /><text>元/人</text></view><text class="field-tip">{{ OFFLINE_NOTE }}</text></view>
+              <view v-if="feeKind === 'aa'" class="amount"><view class="form-input"><input v-model="aaFee" type="digit" maxlength="8" placeholder="预估人均（选填），例如 80" placeholder-class="placeholder" /><text>元/人</text></view></view>
+            </template>
+            <text v-else class="edit-note">名额 {{ people }} 人 · {{ feeText }}（保留原约定）</text>
+          </template>
+          <view class="create-heading" role="button" hover-class="k-press" @click="safetyOpen = !safetyOpen">
+            <text class="create-label">安全说明</text>
+            <text class="count">{{ safetyOpen ? '收起' : safety ? '已填写' : '选填' }}</text>
+            <k-icon :name="safetyOpen ? 'chevron-up' : 'chevron-down'" :size="14" color="muted" />
+          </view>
+          <template v-if="safetyOpen">
+            <textarea v-model="safety" class="activity-copy" maxlength="200" aria-label="安全说明" placeholder="写下风险提示或装备要求" placeholder-class="placeholder" />
+            <text class="count">{{ safety.length }}/200</text>
+          </template>
         </view>
-        </template>
-        <view class="form-group">
-        <template v-if="!contentOnly">
-        <template v-if="!hasSignups"><view class="number-fee"><view class="number-side"><text class="form-label required">预计人数</text><view class="stepper"><view @click="people = Math.max(2, people - 1)"><k-icon name="minus" :size="18" color="ink" /></view><text>{{ people }}</text><view @click="people = Math.min(50, people + 1)"><k-icon name="plus" :size="18" color="ink" /></view></view><text class="field-tip">建议 5-50 人</text></view><view class="fee-side"><text class="form-label">费用（元/人）</text><view class="fee-seg"><view v-for="k in FEE_KINDS" :key="k[0]" class="fee-seg__item" :class="{ on: feeKind === k[0] }" hover-class="k-press" @click="feeKind = k[0]"><text>{{ k[1] }}</text></view></view><text class="field-tip">{{ feeTip }}</text></view></view>
-        <!-- 2026-11-03 主人：「免费，aa，输入价格」。平台不替个人收钱：收费 = 标个价，报名的人到场付给发起人；AA = 现场平摊，可写个预估人均 -->
-        <view v-if="feeKind === 'paid'" class="form-block"><view class="form-input"><input v-model="fee" type="digit" maxlength="8" placeholder="每人费用（必填），例如 50" placeholder-class="placeholder" /><text>元/人</text></view><text class="field-tip">{{ OFFLINE_NOTE }}</text></view>
-        <view v-if="feeKind === 'aa'" class="form-block"><view class="form-input"><input v-model="aaFee" type="digit" maxlength="8" placeholder="预估人均（选填），例如 80" placeholder-class="placeholder" /><text>元/人</text></view></view>
-        </template>
-        <text v-else class="edit-note">名额 {{ people }} 人 · {{ feeText }}（保留原约定）</text>
-        </template>
-        <view class="form-block"><text class="form-label">活动介绍</text><view class="form-input safety"><textarea v-model="intro" maxlength="2000" placeholder="活动安排、路线、需要携带的物品" /></view></view>
-        <view class="form-block"><text class="form-label">安全说明 <text class="optional">（可选）</text></text><view class="form-input safety"><textarea v-model="safety" maxlength="200" placeholder="如有风险提示、装备要求等，请详细说明…" placeholder-class="placeholder" /><text>{{ safety.length }}/200</text></view></view>
-        </view>
-        <view class="form-submit"><k-button size="lg" block @click="toConfirm">{{ editId ? '下一步：确认修改' : '下一步：发布确认' }}</k-button></view>
+        <view class="create-submit"><k-button size="lg" block @click="toConfirm">{{ editId ? '预览修改' : '预览活动' }}</k-button></view>
       </view>
       <k-tabbar active="community" />
     </template>
@@ -82,7 +128,7 @@
     <template v-else-if="s === 3">
       <k-topbar :title="editId ? '确认修改' : '发布确认'" back custom-back @back="s = 2" />
       <view class="confirm-body k-pad-tab">
-        <view class="confirm-card"><text class="confirm-title">活动预览</text><view class="confirm-cover-box" :class="{ 'confirm-cover-box--empty': !cover }"><image class="confirm-cover" :class="{ 'confirm-cover--empty': !cover }" :src="coverImg" mode="aspectFit" /></view><view class="confirm-copy"><text class="confirm-name">{{ activityTitle }}</text><view class="meta big"><k-icon name="clock" :size="16" color="muted" /><text>{{ schedule.date }} {{ schedule.time }} — {{ schedule.endDate }} {{ schedule.endTime }}</text></view><view class="meta big"><k-icon name="map-pin" :size="16" color="muted" /><text>{{ city }} · 集合：{{ place }}</text></view><view class="confirm-info"><k-icon name="users" :size="16" color="muted" /><text>名额 {{ people }} 人</text><text>费用：{{ feeText }}</text></view><text class="confirm-subtitle">活动介绍</text><view class="confirm-desc-row" :class="{ 'confirm-desc-row--todo': !intro }" hover-class="k-press" @click="editIntro"><text class="confirm-desc">{{ intro || '点击填写活动介绍（路线、节奏、需要带什么）' }}</text><k-icon name="chevron-right" :size="14" color="muted" /></view></view></view>
+        <view class="confirm-card"><text class="confirm-title">活动预览</text><view class="confirm-cover-box" :class="{ 'confirm-cover-box--empty': !cover && !!editId }"><image class="confirm-cover" :class="{ 'confirm-cover--empty': !cover && !!editId }" :src="coverImg" mode="aspectFit" /></view><view class="confirm-copy"><text class="confirm-name">{{ activityTitle }}</text><view class="meta big"><k-icon name="clock" :size="16" color="muted" /><text>{{ schedule.date }} {{ schedule.time }} — {{ schedule.endDate }} {{ schedule.endTime }}</text></view><view class="meta big"><k-icon name="map-pin" :size="16" color="muted" /><text>{{ city }} · 集合：{{ place }}</text></view><view class="confirm-info"><k-icon name="users" :size="16" color="muted" /><text>名额 {{ people }} 人</text><text>费用：{{ feeText }}</text></view><text class="confirm-subtitle">活动内容</text><view class="confirm-desc-row" :class="{ 'confirm-desc-row--todo': !intro }" hover-class="k-press" @click="editIntro"><text class="confirm-desc">{{ intro || '点击填写活动内容（路线、节奏、需要带什么）' }}</text><k-icon name="chevron-right" :size="14" color="muted" /></view></view></view>
         <view class="option-card"><text class="card-title">同步来源</text><view v-if="!editId" class="check-row" @click="syncCommunity = !syncCommunity"><view class="checkbox" :class="{ checked: syncCommunity }"><k-icon v-if="syncCommunity" name="check" :size="16" color="white" /></view><text>同步到社区「活动」频道</text></view><view class="check-row" @click="syncWechat = !syncWechat"><view class="checkbox" :class="{ checked: syncWechat }"><k-icon v-if="syncWechat" name="check" :size="16" color="white" /></view><text>分享到微信群（群内通知）</text></view></view>
         <view class="option-card notice-card"><text class="card-title">参与须知</text><text class="notice-text">请打开全文，从顶部读到末尾后确认。</text><view class="check-row" hover-class="k-press" @click="readActivityNotice"><view class="checkbox" :class="{ checked: agreed }"><k-icon v-if="agreed" name="check" :size="16" color="white" /></view><text>{{ agreed ? '已阅读并同意《活动参与须知》' : '阅读完整《活动参与须知》' }}</text></view></view>
         <view class="option-card verify-card"><text class="card-title">手机号校验</text><view class="verify-row" @click="tapVerify"><text>手机号</text><view><text>{{ phoneText }}</text><text class="verified" :class="{ 'verified--todo': !status.phoneVerified }">{{ status.phoneVerified ? '已验证' : '去验证' }}</text><k-icon v-if="!status.phoneVerified" name="chevron-right" :size="16" color="muted" /></view></view><view class="verify-row"><text>发起人</text><view><text>{{ nickname }}</text><text class="verified verified--plain">公开昵称</text><view v-if="!status.phoneVerified" class="verify-gap"></view></view></view></view>
@@ -94,7 +140,7 @@
     <!-- 4 活动管理 -->
     <template v-else>
       <k-topbar title="活动管理" back custom-back @back="leaveManage" />
-      <view class="manage-body k-pad-tab">
+      <view class="manage-body k-pad-tab"><pet-cheer-card v-if="m.petCheer" :id="m.activityId" :state="m.petCheer" />
         <!-- 之前「未通过审核」只显示状态和「修改后重新提交」，服务端给了驳回原因却不展示，用户不知道该改什么 -->
         <view v-if="m.status === 'rejected' && m.auditReason" class="reject-reason"><k-icon name="info" :size="16" color="alert" /><text>未通过原因：{{ m.auditReason }}</text></view>
         <view class="manage-hero" :class="{ 'manage-hero--blank': !m.title }"><view class="manage-status-row"><text>当前状态</text><text class="running" :class="{ 'is-empty': !statusLabel }">{{ statusLabel }}</text></view><image :src="(m.img ? absUrl(m.img) : '') || '/static/media/cover-empty.png'" mode="aspectFill" /><view class="manage-copy"><view class="k-row k-gap6"><text class="manage-title">{{ m.title }}</text><text class="kind-chip">{{ m.kind }}</text></view><text class="manage-when">{{ m.timeText }}</text><text :class="{ 'is-empty': !m.city && !m.place }">{{ m.city ? m.city + ' · ' : '' }}集合：{{ m.place }}</text></view></view>
@@ -117,6 +163,7 @@
 </template>
 
 <script setup>
+import ActivityIdeas from './components/activity-ideas.vue'
 import { parseActivityText, activityTextPreview } from '@/common/activity-text.js'
 import { groupChatEnabled, privateChatEnabled } from '@/common/features.js'
 import { communityEnabled } from "@/common/features.js"
@@ -129,12 +176,14 @@ import { communityEnabled } from "@/common/features.js"
 //       群发通知、签到码签到与签到二维码、暂停 / 结束报名、结束 / 取消活动
 // ---------------------------------------------------------------------------
 import { ref, computed } from 'vue'
+import PetCheerCard from './components/pet-cheer-card.vue'
 import { onShareAppMessage, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { useScreen, go, back, toast } from '@/common/screen.js'
 import {
   apiMyActivities, apiCreateActivity, apiActivitySyncCommunity, apiEditActivity, apiManageActivity, apiManageAction, apiManagePhone, apiChatOpen,
-  apiCommunityConsent, apiCommunityStatus, apiActivityFavorite, apiSignupHide
+  apiCommunityConsent, apiCommunityStatus, apiActivityFavorite, apiSignupHide, apiLocateCity
 } from '@/common/api.js'
+import { confirmedLocation } from '@/common/city-directory.js'
 import { get } from '@/common/request.js'
 import { ensureSession, experience } from '@/common/experience.js'
 import { sheet, prompt, confirm, alert, shiftDate, todayCn } from '@/common/ui.js'
@@ -147,6 +196,7 @@ import { activitySchedule, checkActivitySchedule } from './activity-schedule.js'
 import { feeError, feeBody, feeKindOf, yuanText, OFFLINE_NOTE } from '@/common/activity-form.js'
 
 // 落地屏：从通知 / 详情页直接打开「活动管理」或「发起活动」的，返回离开本页；从「我的活动」列表点进去的，返回回到列表
+const autoIdeas=ref(false)
 let landing = 1
 const s = useScreen(4, {
   onLoad: async (q) => {
@@ -159,7 +209,16 @@ const s = useScreen(4, {
       // 之前打不开（不是发起人 / 已删除）就停在一片空白的第一屏；现在退回「我的活动」列表
       landing = 1; s.value = 1; return loadMine()
     }
-    if (q?.view === 'create') { landing = 2; s.value = 2; return }
+    if (q?.view === 'create') {
+      autoIdeas.value=q.ideas==='1'
+      if(q.city){
+        try{
+          const target=decodeURIComponent(q.city)
+          if(/^[一-龥·]{2,20}$/.test(target) && target!=='全部城市')city.value=target
+        }catch{/* 沿用已选城市 */}
+      }
+      landing = 2; s.value = 2; return
+    }
     // 「我的 → 我的收藏 → 收藏的活动」带 ?tab=fav 进来，直接停在「收藏」页签
     const tabName = Object.keys(TAB).find(k => TAB[k] === q?.tab)
     if (tabName) mineTab.value = tabName
@@ -172,10 +231,11 @@ let mineVisible = true, returned = false
 onShow(() => {
   mineVisible = true
   if (s.value === 3) loadStatus()
+  else if (returned && s.value === 4 && m.value.activityId) openManage(m.value.activityId)
   else if (returned && s.value === 1) loadMine(false)
   returned = false
 })
-const hideMine = () => { mineVisible = false; returned = true; loadSeq++ }
+const hideMine = () => { mineVisible = false; returned = true; loadSeq++; manageSeq++;clearTimeout(cheerTimer) }
 onHide(hideMine)
 onUnload(hideMine)
 const DEFAULT_IMG = '/static/media/cover-empty.png'
@@ -255,7 +315,9 @@ const review = (item) => go(R.activity + '?id=' + item.activityId)
 function startCreate() {
   if (!communityEnabled.value) return toast("社区内容功能暂未开放")
   activityText.value = ''
+  pasteOpen.value = false
   if (editId.value) {
+    lastIdea.value = null; safetyOpen.value = false
     editId.value = null; activityTitle.value = ''; cover.value = ''; schedule.value = activitySchedule({}, shiftDate(todayCn(), 3))
     place.value = ''; people.value = 10; feeKind.value = 'free'; fee.value = ''; aaFee.value = ''; safety.value = ''; intro.value = ''
     meet.value = null; hadMeet = false
@@ -268,6 +330,37 @@ function startCreate() {
 const editId = ref(null)
 const hasSignups = computed(() => !!editId.value && (m.value.hasSignups === true || Number(m.value.count || 0) > 0 || (m.value.waiting || []).length > 0))
 const contentOnly = computed(() => !!editId.value && (m.value.arrangementEditable === false || (hasSignups.value && m.value.arrangementEditable !== true)))
+const pasteOpen = ref(false), safetyOpen = ref(false)
+const lastIdea = ref(null)
+const ideaFields = () => ({ title: activityTitle.value, content: intro.value, dates: { ...schedule.value } })
+// 只撤销模板填入的三个字段。之后手改过其中任意一项，就不能用撤销覆盖用户刚写的内容。
+const canUndoIdea = computed(() => {
+  const previous = lastIdea.value
+  return !!previous && !editId.value && previous.owner === experience.account?.id &&
+    previous.applied === JSON.stringify(ideaFields())
+})
+async function chooseIdea(item) {
+  if (!mineVisible || s.value !== 2 || editId.value || !communityEnabled.value) return
+  if (!item?.title || !item?.intro || !item.startTime) return toast('请换一组灵感')
+  const dates = activitySchedule(item, item.startTime.slice(0, 10))
+  if (checkActivitySchedule(dates).error) return toast('时间已过，请换一组灵感')
+  const original = canUndoIdea.value ? lastIdea.value.original : ideaFields()
+  activityTitle.value = item.title.slice(0, 30)
+  intro.value = item.intro.slice(0, 2000)
+  schedule.value = dates
+  lastIdea.value = { owner: experience.account?.id, original, applied: JSON.stringify(ideaFields()) }
+  agreed.value = false
+  autoIdeas.value = false
+}
+function undoIdea() {
+  if (!mineVisible || s.value !== 2 || !communityEnabled.value || !canUndoIdea.value) return
+  const { title, content, dates } = lastIdea.value.original
+  activityTitle.value = title
+  intro.value = content
+  schedule.value = dates
+  lastIdea.value = null
+  agreed.value = false
+}
 const activityText = ref('')
 async function fillActivityText() {
   if (editId.value || s.value !== 2) return
@@ -288,11 +381,16 @@ async function fillActivityText() {
   if (values.place && values.place !== place.value || values.city && values.city !== city.value) meet.value = null
   for (const [k,v] of Object.entries(values)) refs[k].value = v
   Object.assign(schedule.value, dates)
+  if (values.safety) safetyOpen.value = true
+  pasteOpen.value = false
+  agreed.value = false
+  lastIdea.value = null
   toast('已填入，可以继续修改')
 }
 const activityTitle = ref('')
 const cover = ref('')
-const coverImg = computed(() => (cover.value ? absUrl(cover.value) : DEFAULT_IMG))
+const activityCover = computed(() => cover.value || '/static/media/activity-cover.jpg')
+const coverImg = computed(() => cover.value ? absUrl(cover.value) : (editId.value ? DEFAULT_IMG : activityCover.value))
 async function pickCover() {
   const path = await chooseImage()
   if (!path) return
@@ -319,8 +417,15 @@ const scheduleError = computed(() => contentOnly.value ? '' : checkedSchedule().
 const defaultCity = () => { const c = communityCity(); return c && c !== '全部城市' ? c : currentCity() }
 const city = ref(defaultCity())
 async function pickCity() {
+  const owner = experience.account?.id, editing = editId.value
   const v = await selectCity({ value: city.value })
-  if (v) city.value = v
+  if (!v || s.value !== 2 || owner !== experience.account?.id || editing !== editId.value || contentOnly.value) return
+  if (!editing && v !== city.value && meet.value) {
+    meet.value = null
+    place.value = ''
+    toast('城市已切换，请重新选择集合地点')
+  }
+  city.value = v
 }
 const place = ref('')
 async function editPlaceText() {
@@ -345,6 +450,29 @@ async function pickPlace() {
 // 集合点地图位置（选填，V49 meetLat / meetLng）：小程序里用微信地图选点；没填集合地点时顺手把选中的地名填进去。
 // hadMeet = 修改的这场活动原来标过点：清除后保存要把 null 带上，服务端才会清掉（没带这两个键 = 不改）
 const meet = ref(null)
+const pendingPoint = ref(null)
+const checkingCity = computed(() => !!meet.value && meet.value === pendingPoint.value)
+// 只认本次选择的集合点。手动切城、重新选点或清除位置后，旧响应不得改动新草稿。
+async function confirmPointCity(point, owner) {
+  pendingPoint.value = point
+  let timer, location
+  try {
+    const result = await Promise.race([
+      apiLocateCity(point.latitude, point.longitude, undefined, 'gcj02'),
+      new Promise(resolve => { timer = setTimeout(resolve, 4000) })
+    ])
+    location = result?.data
+  } catch { /* 超时和查询失败都沿用手动选择 */ }
+  finally {
+    clearTimeout(timer)
+    if (pendingPoint.value === point) pendingPoint.value = null
+  }
+  if (!mineVisible || s.value !== 2 || editId.value || meet.value !== point || owner !== experience.account?.id) return
+  if (!confirmedLocation(location)) return toast('请手动核对活动城市')
+  if (city.value === location.name) return toast('已选好集合地点')
+  city.value = location.name
+  toast('已按集合地点切换到' + city.value)
+}
 let hadMeet = false
 const validPoint = (lat, lng) => {
   if (lat == null || lng == null || String(lat).trim() === '' || String(lng).trim() === '') return null
@@ -354,14 +482,18 @@ const validPoint = (lat, lng) => {
 }
 // 地图选点：地点名称 + 地址一起填进「集合地点」，坐标存成集合点；地图打不开、没给位置权限时可以先直接写文字
 async function pickMeetPoint() {
+  const owner = experience.account?.id, editing = editId.value, previous = meet.value, oldCity = city.value
   try {
     const r = await new Promise((resolve, reject) => uni.chooseLocation({ ...(meet.value || {}), success: resolve, fail: reject }))
+    if (s.value !== 2 || owner !== experience.account?.id || editing !== editId.value || contentOnly.value) return
+    if (meet.value !== previous || (!previous && oldCity !== city.value)) return
     const p = validPoint(r.latitude, r.longitude)
     if (!p) return alert('没有选到有效位置', '请重新在地图上搜索、确认集合点。')
     meet.value = p
     const name = String(r.name || '').trim(), addr = String(r.address || '').trim()
     const text = name && addr && !addr.includes(name) ? `${name}（${addr}）` : (name || addr)
     if (text) place.value = text.slice(0, 100)
+    if (!editing) return confirmPointCity(meet.value, owner)
     toast('已选好集合地点')
   } catch (error) {
     const msg = String(error?.errMsg || '')
@@ -390,8 +522,9 @@ const leaveForm = () => {
   s.value = 1
 }
 function toConfirm() {
+  if (checkingCity.value) return toast('正在确认活动城市，请稍候')
   if (!activityTitle.value.trim()) return toast('请填写活动标题')
-  if (!cover.value) return toast('请上传活动封面')
+  if (editId.value && !cover.value) return toast('请上传活动封面')
   if (contentOnly.value) { s.value = 3; loadStatus(); return }
   if (!place.value) return toast('请填写集合地点')
   const feeErr = feeError(feeKind.value, fee.value, aaFee.value)
@@ -419,7 +552,7 @@ const phoneText = computed(() => {
 })
 const nickname = computed(() => experience.account?.nickname || '我')
 async function editIntro() {
-  const v = await prompt('活动介绍', { value: intro.value, placeholder: '路线、节奏、需要带什么（2000 字内）' })
+  const v = await prompt('活动内容', { value: intro.value, placeholder: '路线、节奏、需要带什么（2000 字内）' })
   if (v !== null) intro.value = v.slice(0, 2000)
 }
 const goVerify = () => go(R.publish + '?need=phone')
@@ -436,7 +569,7 @@ async function publish() {
   }
   if (!contentOnly.value) { const checked = checkedSchedule(); if (checked.error) { s.value = 2; return toast(checked.error) } }
   let payload = {
-    title: activityTitle.value.trim(), cover: cover.value, ...checkedSchedule(), place: place.value,
+    title: activityTitle.value.trim(), cover: activityCover.value, ...checkedSchedule(), place: place.value,
     capacity: people.value, intro: intro.value, safetyNote: safety.value, category: editId.value ? (m.value.category || '其他') : '其他', city: city.value,
     ...feeBody(feeKind.value, fee.value, aaFee.value, '')
   }
@@ -460,12 +593,14 @@ async function publish() {
       return openManage(editId.value)
     }
     const res = (await gated(() => apiCreateActivity(payload))).data
-    toast(res.status === 'open' ? '已发布，开始报名' : '已提交审核，通过后开始报名')
+    const resultTip = res.status === 'open' ? '已发布，开始报名' : '已提交审核，通过后开始报名'
+    let syncTip = ''
     // 之前「同步到社区」勾不勾都一样；现在勾上时，活动建好后再发一条关联它的找搭子动态（同意社区规则的弹窗由 gated 处理）
     if (syncCommunity.value) {
-      try { const r = await gated(() => apiActivitySyncCommunity(res.activityId)); toast(r.msg || '已同步到社区') }
+      try { const r = await gated(() => apiActivitySyncCommunity(res.activityId)); syncTip = r.msg || '已同步到社区' }
       catch (e) { if (!e?.silent) await alert('活动已发起', '同步到社区没有完成：' + (e?.message || '请稍后在社区发布页手动发一条')) }
     }
+    toast(syncTip ? resultTip + '，' + syncTip : resultTip)
     if (syncWechat.value) setTimeout(shareTip, 800)
     await openManage(res.activityId)
   } catch (e) {
@@ -477,10 +612,18 @@ async function publish() {
 
 // ---------------- s=4 活动管理 ----------------
 const m = ref({ confirmed: [], waiting: [], refunds: [], trend: [] })
+let cheerTimer, manageSeq=0
 async function openManage(id) {
+  clearTimeout(cheerTimer)
+  const sequence=++manageSeq
   try {
-    m.value = (await apiManageActivity(id)).data
+    const result=(await apiManageActivity(id)).data
+    if(sequence!==manageSeq || !mineVisible)return false
+    m.value = result
     s.value = 4
+    if(result.status==='open' && result.petCheerDueMs>0 && !result.petCheer){
+      cheerTimer=setTimeout(()=>{if(mineVisible && s.value===4 && m.value.activityId===result.activityId)openManage(id)}, Math.max(1500,result.petCheerDueMs))
+    }
     return true
   } catch (e) {
     fail(e, '活动不存在或你不是发起人')
@@ -488,6 +631,7 @@ async function openManage(id) {
   }
 }
 const leaveManage = () => {
+  clearTimeout(cheerTimer);manageSeq++
   if (landing === 4) return back()
   s.value = 1
   loadMine()
@@ -554,6 +698,8 @@ function editActivity() {
   aaFee.value = yuanText(a.aaFen)
   intro.value = a.intro || ''
   safety.value = a.safetyNote || ''
+  safetyOpen.value = !!safety.value
+  lastIdea.value = null
   // 封面、时长、报名截止也要回填：保存时 payload 总会带上这三项，不回填就会把封面清空、时长和截止重置成默认值
   cover.value = a.cover || a.img || ''
   s.value = 2
@@ -667,6 +813,55 @@ onShareAppMessage(() => (m.value.activityId ? { title: m.value.title, path: R.ac
 .fee-seg{display:flex;gap:4px;min-height:48px}.fee-seg__item{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--k-line2);border-radius:12px;background:var(--k-paper);font-size:15px;color:var(--k-ink)}
 .fee-seg__item.on{border-color:var(--k-red-deep);background:var(--k-red-deep);color:var(--k-paper);font-weight:600}
 .paste-card{padding:14px}.paste-card textarea{width:100%;height:70px;margin:8px 0;padding:10px;box-sizing:border-box;border-radius:8px;background:var(--k-fill);font-size:14px}.paste-card button{margin:0 0 0 auto;width:max-content;padding:0 14px;background:var(--k-red-soft);color:var(--k-red-deep);font-size:13px;line-height:32px}.paste-card button::after{border:0}
+/* 创办活动用三组连续的表单行，保留日期、费用、地图和发布确认原有逻辑。 */
+.create-sheet {
+  padding: 8px 12px 102px;
+  color: var(--k-ink);
+  .create-block { padding: 5px 14px 8px; margin-bottom: 10px; border-radius: 16px; background: var(--k-paper); }
+  .create-heading, .arrange-row, .draft-status { display: flex; align-items: center; gap: 8px; min-height: 42px; }
+  .create-label { margin-right: auto; font-size: 15px; font-weight: 600; }
+  .count, .poster-button { color: var(--k-muted); font-size: 12px; }
+  .count { font-variant-numeric: tabular-nums; }
+  .draft-status { margin: -4px 4px 4px; color: var(--k-red-deep); font-size: 14px; }
+  .draft-status view, .paste-link { padding: 0 4px; margin-left: auto; color: var(--k-red-deep); font-weight: 500; font-size: 13px; line-height: 42px; }
+  .paste-card { padding: 0 0 12px; }
+  .headline-row { display: flex; gap: 10px; }
+  .headline-input, .activity-copy, .poster-button { box-sizing: border-box; background: var(--k-fill); border-radius: 10px; }
+  .headline-input { flex: 1; min-width: 0; padding: 7px 10px 5px; text-align: right; }
+  .headline-input textarea, .activity-copy { width: 100%; height: 46px; line-height: 23px; font-size: 15px; text-align: left; }
+  .poster-button { position: relative; width: 82px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 6px; background: var(--k-red-soft); color: var(--k-red-deep); }
+  .poster-button image { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 10px; }
+  .remove-poster { position: absolute; right: -3px; top: -3px; width: 30px; height: 30px; border-radius: 50%; background: rgba(54,36,26,.74); display: flex; align-items: center; justify-content: center; }
+  .activity-copy { height: 86px; padding: 8px 10px; margin-bottom: 5px; }
+  .arrange-row { min-height: 46px; }
+  .row-name { flex: 0 0 64px; font-size: 14px; color: var(--k-ink2); }
+  .date-choice, .clock-input, .capacity-controls, .fee-seg { box-sizing: border-box; height: 40px; background: var(--k-fill); border-radius: 9px; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .date-choice, .form-input { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; }
+  .date-choice { padding: 0 10px; }
+  .clock-input { width: 76px; text-align: center; }
+  .schedule-error { margin: 5px 0; }
+  .city-choice { border-bottom: 1px solid var(--k-line); margin-top: 2px; }
+  .form-input { height: auto; min-height: 44px; padding: 0; gap: 8px; background: transparent; border: none; font-size: 14px; color: var(--k-ink); }
+  .location { flex: 1; min-width: 0; padding: 6px 0; text-align: right; font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
+  .amount .form-input { padding: 0 10px; margin: 6px 0; background: var(--k-fill); }
+  .field-tip { font-size: 12px; margin: 5px 0; line-height: 18px; }
+  .capacity-controls, .capacity-controls view { display: flex; align-items: center; justify-content: center; }
+  .capacity-controls view { width: 42px; height: 42px; }
+  .capacity-controls text { min-width: 50px; text-align: center; }
+  .fee-seg { min-height: 0; padding: 3px; width: 62%; max-width: 220px; }
+  .fee-seg__item { border: 0; border-radius: 7px; color: var(--k-ink2); background: transparent; font-size: 14px; }
+  .fee-seg__item.on { color: var(--k-red-deep); background: var(--k-paper); box-shadow: 0 1px 4px rgba(105,67,32,.12); }
+  .edit-note { margin: 8px; }
+  .create-submit { margin: 14px 0 4px; }
+  .create-submit :deep(.k-button) { min-height: 48px; border-radius: 24px; font-size: 16px; }
+  @media (max-width: 359px) {
+    .create-block { padding-left: 10px; padding-right: 10px; }
+    .arrange-row { gap: 5px; }
+    .clock-input { width: 60px; }
+    .date-choice { font-size: 14px; padding: 0 7px; }
+    .fee-seg { width: 68%; }
+  }
+}
 </style>
 
 <style scoped>
@@ -902,7 +1097,7 @@ onShareAppMessage(() => (m.value.activityId ? { title: m.value.title, path: R.ac
 </style>
 <style scoped lang="scss">
 /* 11-18 夜 第四轮精修（补）：发布确认没封面时，16:9 浅棕块里只放一个约 28 宽的小图标（不再是 66 的大图标像破图）；
-   「点击填写活动介绍…」整行可点：暖棕字 + 右侧箭头 + 按压态 */
+   「点击填写活动内容…」整行可点：暖棕字 + 右侧箭头 + 按压态 */
 .k-page.mine-page {
   .confirm-cover-box--empty { display: flex; align-items: center; justify-content: center; width: 100%; height: calc((100vw - 48px) * 9 / 16); border-radius: 8px; background: var(--k-red-soft); }
   .confirm-body .confirm-cover-box--empty .confirm-cover--empty { width: 100px; height: 75px; border-radius: 0; background: transparent; }
@@ -927,7 +1122,7 @@ onShareAppMessage(() => (m.value.activityId ? { title: m.value.title, path: R.ac
 </style>
 <style scoped lang="scss">
 /* 11-19 微信实拍返修：我的活动页签条和顶栏一体（页签条透明、下沿发丝线）；空状态不套白卡（全组统一）；
-   创办活动——时间卡说明 12/18、下距 16，封面上传格去掉虚线框改浅底；发布确认——「活动介绍」待填字退成 ink2，只留箭头；
+   创办活动——时间卡说明 12/18、下距 16，封面上传格去掉虚线框改浅底；发布确认——「活动内容」待填字退成 ink2，只留箭头；
    活动管理——四格数字定高，带单位和不带单位的格子底线对齐 */
 .k-page.mine-page {
   .mine-tabs { background: transparent; box-shadow: inset 0 -.5px 0 var(--k-line); }

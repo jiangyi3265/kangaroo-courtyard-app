@@ -155,7 +155,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { onLoad, onHide, onUnload, onShareAppMessage } from '@dcloudio/uni-app'
-import { go } from '@/common/screen.js'
+import { go, backToLobby } from '@/common/screen.js'
 import { copy } from '@/common/ui.js'
 import { getToken } from '@/common/request.js'
 import { useGameRoom } from '@/common/use-game-room.js'
@@ -186,7 +186,7 @@ onLoad(query => {
   code.value = api.roomCode(query.code || scene.replace(/^u_/, ''))
 })
 onShareAppMessage(() => ({ title: '一起玩谁是卧底，听出朋友话里的不同', path: api.roomPath(code.value) }))
-const lobby = () => uni.redirectTo({ url: '/pages/undercover/index' })
+const lobby = () => backToLobby('/pages/undercover/index')
 const isHost = computed(() => !!room.value?.me && room.value.hostId === room.value.me.userId)
 const hostName = computed(() => room.value?.players.find(p => p.userId === room.value.hostId)?.name || '朋友')
 const spyCount = computed(() => room.value?.players.length >= 7 ? 2 : 1)
@@ -225,7 +225,11 @@ function toggleWord() {
   revealed.value = next
   if (next) wordTimer = setTimeout(hideWord, 8000)
 }
-watch(() => room.value?.phaseToken, () => {
+// 回到前台时房间数据会先清空再重新拉，空值不算换阶段：同一阶段里写了一半的描述、选好的人留着
+let shownPhase = ''
+watch(() => room.value?.phaseToken, (token) => {
+  if (!token || token === shownPhase) return
+  shownPhase = token
   hideWord()
   target.value = 0
   description.value = ''

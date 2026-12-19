@@ -2,6 +2,53 @@ import {fixture,ready} from './insurance-scope-base.mjs'
 import './insurance-financial-cases.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+async function roster(t,role,canExport) {
+ const h=fixture('insurance',{role});t.after(h.dispose)
+ const loading=h.loadToBuy()
+ h.respond('apiStaffInsuranceToBuy',{data:{rows:[{appId:1},{appId:2},{appId:3,renew:true}],covered:[{appId:4}]}})
+ h.respond('permissions',{insurance:['yes','yes','no','no',canExport?'yes':'no']})
+ await loading
+ return h
+}
+test('保险导出按栏带当前门店，不带个人资料，不触发投保支付，不导出全部混合名单',async t=>{
+ const h=await roster(t,'manager',true)
+ assert.equal(h.canExport.value,true)
+ assert.equal(h.roster.value.length,2)
+ const first=h.exportRoster()
+ await h.exportRoster()
+ assert.equal(h.calls.filter(c=>c.kind==='downloadDoc').length,1)
+ h.respond('downloadDoc',{});await first
+ h.changeInsuranceTab('renew')
+ assert.equal(h.roster.value.length,1)
+ const second=h.exportRoster()
+ h.respond('downloadDoc',{});await second
+ h.changeInsuranceTab('all')
+ assert.equal(h.canExport.value,false)
+ await h.exportRoster()
+ assert.deepEqual(h.calls.filter(c=>c.kind==='downloadDoc').map(c=>c.args),[
+  ['/app/staff/insurance/export.xlsx?storeId=101&tab=new','xlsx','待申请保险名单.xlsx'],
+  ['/app/staff/insurance/export.xlsx?storeId=101&tab=renew','xlsx','待过期保险名单.xlsx']
+ ])
+ assert.equal(h.calls.filter(c=>c.kind==='go'||c.kind==='post'||c.kind==='apiStaffInsuranceApplyBatch').length,0)
+})
+test('合作商家可点人员单独办理，不能导出身份证',async t=>{
+ const h=await roster(t,'merchant',false)
+ assert.equal(h.canExport.value,false)
+ await h.exportRoster()
+ h.openCandidate(h.roster.value[0])
+ assert.equal(h.calls.filter(c=>c.kind==='downloadDoc').length,0)
+ assert.equal(h.calls.find(c=>c.kind==='go').args[0],'/pages/staff/insurance-account?storeId=101&appId=1')
+})
+test('变更身份或人员为空均不启动保险下载',async t=>{
+ const h=await roster(t,'city_lead',true)
+ h.tb.value={rows:[]}
+ await h.exportRoster()
+ h.tb.value={rows:[{appId:1}]}
+ h.revoke()
+ await h.exportRoster()
+ assert.equal(h.canExport.value,false)
+ assert.equal(h.calls.filter(c=>c.kind==='downloadDoc').length,0)
+})
 test('merchant policy page replaces a prior keeper-store filter with the selected merchant store',async t=>{
  const h=fixture('insurance',{screen:2,role:'merchant'});t.after(h.dispose)
  h.experience.account.staffGrants[1].roleCode='keeper'

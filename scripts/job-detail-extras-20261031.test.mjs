@@ -12,15 +12,12 @@ const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const src = (rel) => fs.readFileSync(path.join(APP, rel), 'utf8')
 const sfc = (rel) => parse(src(rel)).descriptor
 
-test('餐补进福利，紧跟住宿；服务端没给（包吃、老服务端）就不写，老内容一条不变', () => {
-  const base = { jobType: 'volunteer', roomTypeLabel: '双人间', settleDesc: '月结' }
-  assert.deepEqual(welfareCard(base, { board: '包住宿' }).items, ['住宿：双人间', '结算：月结'])
-  assert.deepEqual(welfareCard({ ...base, mealAllowanceText: '' }, { board: '包住宿' }).items, ['住宿：双人间', '结算：月结'])
-  assert.deepEqual(welfareCard({ ...base, mealAllowanceText: '15 元/天' }, { board: '包住宿' }).items, ['住宿：双人间', '餐补：15 元/天', '结算：月结'])
-  // 换宿两栏：餐补归福利那一栏，不进结算
-  const columns = volunteerWelfareColumns(welfareCard({ ...base, mealAllowanceText: '15 元/天' }, { board: '包住宿' }))
-  assert.deepEqual(columns[0].items, ['住宿：双人间', '餐补：15 元/天'])
-  assert.deepEqual(columns[1].items, ['结算：月结'])
+test('换工不展示餐补或结算，兼职和全职保留', () => {
+  const base = { jobType: 'volunteer', roomTypeLabel: '双人间', settleDesc: '月结', mealAllowanceText:'15 元/天' }
+  const columns = volunteerWelfareColumns(welfareCard(base, {board:'包住宿'}))
+  assert.equal(columns.length,1)
+  assert.deepEqual(columns[0].items,['包住宿','住宿：双人间'])
+  assert.deepEqual(welfareCard({...base,jobType:'parttime'}, { board:'包住宿' }).items,['住宿：双人间','餐补：15 元/天','结算：月结'])
   // 兼职全职：同一个 welfareCard，不是押金之类，走主列表
   assert.deepEqual(welfareCard({ jobType: 'fulltime', mealAllowanceText: '300 元/月' }, { board: '不包食宿' }).items, ['餐补：300 元/月'])
 })

@@ -197,23 +197,24 @@ export function workTime(d) {
 }
 
 /**
- * 福利卡：换宿旅行勾了「做满一个月有红包」叫「做满一个月福利」，没勾叫「福利待遇」；兼职 / 全职叫「工作待遇」（2026-10-18 主人：兼职、全职详情「岗位要求」「工作待遇」）。
+ * 日常福利和有条件的奖励分别展示，不能把满月条件套在食宿上。
  * highlights（上面两个浅底格子）：食宿说明、薪资待遇；items（下面的小点）：住宿条件、满月红包、奖金、提成、结算、全职的试用期 / 培训、保险（只有含保险才写）。
  * 只写门店填了的；一项都没有返回 null。
  */
 export function welfareCard(d, { board = '', redpacket = false, insured = false } = {}) {
   const x = d || {}
-  const highlights = [...new Set([board, str(x.compensationText) || str(x.salaryText)].filter(Boolean))]
+  const exchange = x.jobType === 'volunteer'
+  const highlights = [...new Set([board, exchange ? '' : str(x.compensationText) || str(x.salaryText)].filter(Boolean))]
   const items = []
   const room = str(x.roomTypeLabel)
   const boardText = highlights.join(' ').replace(/\s/g, '')
   if (room && !boardText.includes(room.replace(/\s/g, ''))) items.push('住宿：' + room)
   // 餐补（V66，只有不包吃的岗位才有）：服务端读的时候已按食宿收口，老服务端没有这个字段时不写
-  if (str(x.mealAllowanceText)) items.push('餐补：' + str(x.mealAllowanceText))
-  if (redpacket) items.push('做满一个月发放满月红包')
-  if (str(x.bonusDesc)) items.push('奖金：' + str(x.bonusDesc))
-  if (str(x.commissionDesc)) items.push('提成：' + str(x.commissionDesc))
-  if (str(x.settleDesc)) items.push('结算：' + str(x.settleDesc))
+  if (!exchange && str(x.mealAllowanceText)) items.push('餐补：' + str(x.mealAllowanceText))
+  if (redpacket) items.push(exchange ? '做满一个月可能有红包' : '做满一个月发放满月红包')
+  if (str(x.bonusDesc) && !(exchange && /红包|提成|薪资|奖金|现金|[￥¥]|\d\s*元/.test(x.bonusDesc))) items.push((exchange ? '额外福利：' : '奖金：') + str(x.bonusDesc))
+  if (!exchange && str(x.commissionDesc)) items.push('提成：' + str(x.commissionDesc))
+  if (!exchange && str(x.settleDesc)) items.push('结算：' + str(x.settleDesc))
   // 全职：试用期、培训（2026-10-18 商家端发布表开始填 kg_job.probation / train_desc，填了才写）
   if (x.jobType === 'fulltime' && str(x.probation)) items.push('试用期：' + str(x.probation))
   if (x.jobType === 'fulltime' && str(x.trainDesc)) items.push('培训：' + str(x.trainDesc))
@@ -225,7 +226,7 @@ export function welfareCard(d, { board = '', redpacket = false, insured = false 
     if (text && !highlights.includes(text) && !items.includes(text)) items.push(text)
   }
   if (!highlights.length && !items.length) return null
-  const title = x.jobType === 'volunteer' ? (redpacket ? '做满一个月福利' : '福利待遇') : (x.jobType === 'parttime' || x.jobType === 'fulltime' ? '工作待遇' : '福利待遇')
+  const title = (x.jobType === 'parttime' || x.jobType === 'fulltime' ? '工作待遇' : '福利待遇')
   return { title, highlights, items }
 }
 
@@ -265,24 +266,23 @@ export function mediaCells({ images, video = '', cover = '' }, max = 6) {
   return cells
 }
 
-/** 换宿福利两栏：食宿/奖励与结算/保障分开，避免 CSS 分栏把同一条说明截在两边。 */
-export function volunteerWelfareColumns(card, boardType = '') {
+/** 所有分组只显示实际填写的内容，包括非标准的食宿说明、日常小福利和单独的奖励条件。 */
+export function volunteerWelfareColumns(card) {
   if (!card) return []
-  const benefits = [], service = []
+  const daily = [...card.highlights], reward = [], service = []
   for (const item of card.items) {
-    // 保留门店填写的奖励条件，避免把同一份满月红包在小卡里重复展示。
     if (item === '做满一个月发放满月红包' && card.items.some(text => /^奖金：/.test(text) && text.includes('满月红包'))) continue
     if (/^结算：|^平台统一购买意外险$/.test(item)) service.push(item)
-    else benefits.push(item)
+    else if (/^(额外福利：|奖金：|提成：|做满一个月发放满月红包|做满一个月可能有红包)/.test(item)) reward.push(item)
+    else daily.push(item)
   }
   const hasSettlement = service.some(item => item.startsWith('结算：'))
   const hasInsurance = service.includes('平台统一购买意外险')
-  const boardTitle = boardType === 'all' || (!boardType && ['包吃包住', '包吃住'].includes(card.highlights[0]))
-    ? '包吃住' : card.highlights[0] || '岗位福利'
   return [
-    { title: boardTitle, items: [...card.highlights.slice(1), ...benefits] },
+    { title: '日常福利', items: daily },
+    { title: '额外奖励', items: reward },
     { title: hasSettlement && hasInsurance ? '结算与保障' : hasInsurance ? '保险保障' : '结算说明', items: service }
-  ].filter((column, index) => column.items.length || (index === 0 && card.highlights.length))
+  ].filter(column => column.items.length)
 }
 
 /** 店长卡：名字 / 头像 / 年限 / 擅长 / 店长说 一样都没有返回 null；评分没有时不写（不编） */
@@ -350,11 +350,13 @@ export function dailyPhotos(sp, jobImages) {
 }
 
 /** 袋鼠安心保障：保险保障（含保险才有）、门店资质（传了营业执照才有，点了看执照）、平台协助（一直有） */
-export function assuranceRows({ insured, licenseImage }) {
+export function assuranceRows({ insured, licenseImage, mediation }) {
   const rows = []
   if (insured) rows.push({ key: 'insurance', k: '保险保障', v: '本岗位由袋鼠平台统一购买意外险' })
   if (licenseImage) rows.push({ key: 'license', k: '门店资质', v: '门店已提供营业执照', link: '查看营业执照' })
-  rows.push({ key: 'help', k: '平台协助', v: '服务期间遇到问题，可联系袋鼠平台协调处理' })
+  const help = { key: 'help', k: '平台协助', v: '服务期间遇到问题，可联系袋鼠平台协调处理' }
+  if (mediation) help.link = '评价与调解'
+  rows.push(help)
   return rows
 }
 

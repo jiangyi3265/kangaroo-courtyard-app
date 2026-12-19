@@ -56,7 +56,7 @@
       </scroll-view>
       <view v-if="!query" class="cp-index" aria-label="城市首字母索引"><button v-for="g in letterGroups" :key="g.letter" @click="jumpLetter(g.letter)">{{ g.letter }}</button></view>
       <view class="cp__foot" @touchmove.stop.prevent>
-        <view class="cp__reset" hover-class="k-press" @click="picked = []"><text>重置</text></view>
+        <button class="cp__reset" :disabled="!picked.length" hover-class="k-press" @click="picked = []"><text>重置</text></button>
         <view class="cp__ok" hover-class="k-press-s" @click="confirm"><text>{{ picked.length ? '确认城市（' + picked.length + '）' : '查看全国岗位' }}</text></view>
       </view>
     </view>

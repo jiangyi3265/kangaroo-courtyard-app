@@ -42,7 +42,7 @@ function makePage({ source = 'pages/profile/index', query = { s: '4', mode: 'bin
     getCurrentPages: () => pages, back: goBack,
     partyLoginReturn: () => '', loginActivityReturn: () => '',
     R: { profile: '/pages/profile/index', legal: '/pages/auth/legal', home: '/pages/home/index' },
-    hasStaffAccess: ref(false), ensureSession: async () => {}, toast() {},
+    hasStaffAccess: ref(false), recruitmentEnabled: ref(true), ensureSession: async () => {}, toast() {},
     logout() { calls.push('logout'); experience.account = null },
     relaunch(url) { nav.push(url) },
     useScreen(max, hooks) { onLoad = hooks.onLoad; return ref(Number(query.s)) },
@@ -107,6 +107,22 @@ test('missing native authorization does not submit consent, exchange a code, or 
   assert.ok(page.run('loginError.value'))
 })
 
+test('fresh authorization after a button error preserves the original account and consent', async () => {
+  const h = makePage()
+  await h.readAndAgree()
+  await h.run("onPhoneAuth({ type: 'error', detail: { errCode: 108 } })")
+  assert.match(h.run('loginError.value'), /网络/)
+  assert.equal(h.run('agreed2.value'), true)
+  assert.equal(h.experience.account.id, 'sample')
+  assert.deepEqual(h.calls, [])
+  assert.equal((page.match(/@getphonenumber="onPhoneAuth" @error="onPhoneAuth"/g) || []).length, 2)
+  await h.run('onPhoneAuth(codeEvent)')
+  assert.deepEqual(h.calls, ['consent', 'verify'])
+  assert.equal(h.experience.account.id, 'sample')
+  assert.equal(h.run('loginError.value'), '')
+  assert.equal(h.nav.length, 1)
+})
+
 test('an updated agreement is reloaded once and requires a new explicit confirmation', async () => {
   const page = makePage({ consentError: consentConflict() })
   await page.readAndAgree()
@@ -161,4 +177,24 @@ test('skipping a merchant application returns to the existing application page',
   page.run('skip()')
   assert.equal(page.experience.account?.id, 'sample')
   assert.deepEqual(page.nav, ['back'])
+})
+
+test('closed recruitment never returns phone binding to a merchant page, including a direct link', async () => {
+  for (const source of ['pages/profile/merchant','pages/profile/index']) {
+    const page = makePage({ source, query: { s: '4', mode: 'bind-phone', returnTo: 'merchant' } })
+    page.run('recruitmentEnabled.value=false')
+    await page.readAndAgree()
+    await page.run('onPhoneAuth(codeEvent)')
+    assert.equal(page.experience.account.phoneBound, true)
+    assert.deepEqual(page.nav, ['/pages/profile/index'])
+  }
+})
+
+test('a login checkbox cannot authorize a phone callback', async () => {
+  const page = makePage()
+  await page.run('loadLegal()')
+  page.run("openLegal('terms'); openLegal('privacy'); loginAgreed.value=true")
+  await page.run('onPhoneAuth(codeEvent)')
+  assert.deepEqual(page.calls, ['load'])
+  assert.deepEqual(page.nav, [])
 })

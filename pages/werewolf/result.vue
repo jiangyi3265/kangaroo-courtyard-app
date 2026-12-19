@@ -51,6 +51,7 @@
 						等待房主再来一局，准备后会自动进入房间
 					</text>
 					<k-button block :type="gameId ? 'primary' : 'outline'" round @click="lobby">返回大厅</k-button>
+					<button v-if="!gameId && room?.me" class="ww-link leave-room" :disabled="busy" @click="leave">退出房间</button>
 				</view>
 				<ww-chat :active="pageActive" :recorded-voice="room.playMode !== 'face_to_face'" :key="room.me?.userId"
 					v-if="!gameId && room?.me"
@@ -87,6 +88,7 @@ import { getToken } from '@/common/request.js'
 import { ensureSession, experience } from '@/common/experience.js'
 import { roleOf, roomCode, routeFor, resultLabel, gameResult } from './api.js'
 import { useRoom } from './use-room.js'
+import { backToLobby } from '@/common/screen.js'
 import WwHero from './components/ww-hero.vue'
 import WwSprite from './components/ww-sprite.vue'
 import WwRoleArt from './components/ww-role-art.vue'
@@ -149,7 +151,18 @@ onShow(async () => {
 function lobby() {
 	moving = true
 	stop()
-	uni.redirectTo({ url: '/pages/werewolf/index' })
+	backToLobby('/pages/werewolf/index')
+}
+// 结算阶段也能退出（后端允许）：房主退出会把房主交给下一位，别人不用一直等；退出后再来一局不会把你拉进去
+function leave() {
+	const host = room.value?.hostId === room.value?.me?.userId
+	uni.showModal({
+		title: '退出房间',
+		content: host ? '退出后，房主将交给下一位朋友。' : '退出后，再来一局不会再把你拉进房间。',
+		success: async (r) => {
+			if (r.confirm && (await act('leave'))) lobby()
+		}
+	})
 }
 </script>
 <style lang="scss">
@@ -334,5 +347,12 @@ function lobby() {
 	min-width: 0;
 	margin: 0;
 	text-align: left;
+}
+/* 贴底操作条最左边一个小文字按钮 */
+.leave-room {
+	flex: 0 0 auto;
+	color: var(--k-muted);
+	font-size: 13px;
+	min-height: 40px;
 }
 </style>

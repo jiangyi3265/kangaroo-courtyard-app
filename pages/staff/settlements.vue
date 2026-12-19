@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page settlement-page">
+  <view class="k-page staff-surface settlement-page">
     <k-topbar title="账单与结算" back :fab="false" />
     <view class="content">
       <text class="store-name">{{ currentStaffStore?.storeName }}</text>

@@ -4,7 +4,7 @@
   <!-- page-meta 必须是页面第一个节点。日历开着时锁住页面滚动（弹框里的 scroll-view 不能用 catchtouchmove 拦，拦了它自己也滑不动）。
        只在小程序里加：H5 的 page-meta 关弹窗时清不掉这条样式。2026-11-03 设施改成直接摊开点选，不再有设施弹层 -->
   <!-- #endif -->
-  <view class="k-page rooms">
+  <view class="k-page staff-surface rooms">
     <k-topbar :title="titles[s - 1]" back custom-back :fab="s === 1 || s === 5" @back="onBack" />
 
     <!-- 1 房源列表 -->
@@ -516,10 +516,13 @@ async function confirmOffline() {
 async function updateGroupQr(stayId) {
   const path = await chooseImage()
   if (!path) return
+  // 仅在确认有效期后上传图片；取消时不动旧群码、群名和有效期。
+  const today = todayCn(), max = shiftDate(today, 7)
+  const exp = await pickDate({ title: '群码有效期至', value: max, min: today, max })
+  if (!exp) return
   const up = await uploadTo('/app/upload/image', path)
-  // 微信群码 7 天有效
-  const exp = await pickDate({ title: '群码有效期至', value: shiftDate(todayCn(), 7), min: todayCn(), max: shiftDate(todayCn(), 7) })
-  await apiStaffStayGroup(stayId, { qr: up.data.url, expire: exp || '', name: '' })
+  if (!up?.data?.url) throw new Error('群码上传失败，请重新选择')
+  await apiStaffStayGroup(stayId, { qr: up.data.url, expire: exp })
   toast('住客群码已更新')
 }
 

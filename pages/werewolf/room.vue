@@ -149,7 +149,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
-import { go } from '@/common/screen.js'
+import { go, backToLobby } from '@/common/screen.js'
 import { copy } from '@/common/ui.js'
 import WwTable from './components/ww-table.vue'
 import WwChat from './components/ww-chat.vue'
@@ -186,7 +186,7 @@ const isHost = computed(() => room.value?.hostId === room.value?.me?.userId)
 const seated = computed(() => room.value?.players.filter((p) => p.seat > 0).length || 0)
 const unseated = computed(() => room.value?.players.filter((p) => !p.seat) || [])
 const canStart = computed(() => seated.value >= 6 && seated.value <= 12 && room.value.players.every((p) => p.seat > 0 && p.ready))
-function goLobby() { moving = true; stop(); uni.redirectTo({ url: '/pages/werewolf/index' }) }
+function goLobby() { moving = true; stop(); backToLobby('/pages/werewolf/index') }
 async function chooseSeat(seat) {
 	if (!room.value.me) {
 		await act('join')

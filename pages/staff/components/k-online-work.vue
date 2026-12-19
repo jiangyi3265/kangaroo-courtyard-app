@@ -1,8 +1,8 @@
 <template>
-  <view class="k-page online-work">
+  <view class="k-page staff-surface online-work">
     <k-topbar title="线上任务工作台" />
     <view class="k-body k-pad-tab">
-      <button class="store" @click="switchStore"><view><text class="k-meta">线上任务专员</text><text class="store-name">{{ identity.name }}</text><text v-if="identity.scope" class="k-meta">{{ identity.scope }}</text></view><k-icon v-if="staffIdentities.length > 1" name="chevron-down" :size="18" color="muted" /></button>
+      <button class="store staff-pass" @click="switchStore"><view><text class="k-meta">线上任务专员</text><text class="store-name">{{ identity.name }}</text><text v-if="identity.scope" class="k-meta">{{ identity.scope }}</text></view><image class="staff-pass__mark" src="/static/user-icons/roo-mark.png" mode="aspectFit" aria-hidden="true"/><k-icon v-if="staffIdentities.length > 1" name="chevron-down" :size="18" color="muted" /></button>
       <!-- 主人 2026-11-03：任务能发给全体员工、按岗位发，这个岗位也会收到管理员任务 -->
       <k-task-entry />
       <view class="actions">
@@ -18,6 +18,7 @@
       <view v-else-if="!visibleTasks.length" class="state">{{ waitingOnly ? '当前没有待验收的成果' : '当前门店暂无线上任务' }}</view>
       <button v-for="task in visibleTasks" :key="task.jobId" class="task" @click="openTask(task)"><view><text class="task-title">{{ task.title }}</text><text class="k-meta">{{ task.statusLabel }} · {{ task.applied || 0 }} 人报名</text></view><view class="task-side"><text :class="Number(task.waiting) ? 'k-alert' : 'k-meta'">{{ Number(task.waiting) ? task.waiting + ' 份待验收' : '查看任务' }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view></button>
       <text v-if="recruitmentEnabled" class="note">发布的任务经平台审核后上线；验收通过后按结算流程处理。</text>
+      <k-subscribe workbench label="订阅工作提醒" />
     </view>
     <k-tabbar mode="staff" active="work" />
   </view>
@@ -31,7 +32,7 @@ import { experience, currentStaffStore, staffIdentities, staffIdentityLabel, sel
 import { apiOnlineTasks, apiStaffApplications } from '@/common/api.js'
 import { toast } from '@/common/screen.js'
 import { goFromWorkbench as go } from '@/common/visit-subscriptions.js'
-import { pickPaged } from '@/common/ui.js'
+import { pickWorkIdentity } from '@/common/ui.js'
 import R from '@/common/routes.js'
 import KTaskEntry from './k-task-entry.vue'
 import { workIdentity } from '../work-identity.js'
@@ -57,7 +58,7 @@ async function load() {
 async function switchStore() {
   if (staffIdentities.value.length < 2) return toast('当前只有一个工作身份')
   const choices = staffIdentities.value.slice()
-  const i = await pickPaged(choices.map(staffIdentityLabel), '选择工作身份')
+  const i = await pickWorkIdentity(choices.map(staffIdentityLabel), choices.indexOf(currentStaffStore.value))
   if (i < 0) return
   await selectStaffStore(choices[i])
   uni.reLaunch({url: R.staff})

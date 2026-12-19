@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page insurance-account">
+  <view class="k-page staff-surface insurance-account">
     <k-topbar :title="refundQueue ? '保险退费' : '保险缴费与退费'" back :fab="false" />
     <k-subscribe scenes="insurance,finance" label="订阅保险与账户提醒" />
     <view class="body">
@@ -7,14 +7,14 @@
       <text v-if="!authorized" class="hint">请登录后查看本人保险账户，切换合作商家身份可办理新的投保缴费。</text>
       <text v-if="state.loading" class="hint">正在核对投保、付款及余额记录…</text>
       <view v-if="state.error" class="feedback error"><text>{{ state.error }}</text><button :disabled="state.busy" @click="reload">重新读取</button></view>
-      <button v-if="alternativeGrant" class="secondary" :disabled="state.busy || state.loading" @click="switchApplicationGrant">用{{ {manager:'换工主理人',city_lead:'城市负责人',merchant:'合作商家'}[alternativeGrant.roleCode] }}身份查看这条报名</button>
+      <button v-if="alternativeGrant" class="secondary" :disabled="state.busy || state.loading" @click="switchApplicationGrant">用{{ {manager:'城市鼠',city_lead:'大区经理',merchant:'合作商家'}[alternativeGrant.roleCode] }}身份查看这条报名</button>
       <text v-if="state.notice" class="feedback" role="status">{{ state.notice }}</text>
       <template v-if="authorized && !state.loading">
         <view v-if="!refundQueue && visibleTabs.length > 1" class="tabs"><button v-for="tab in visibleTabs" :key="tab.key" :class="{on:section===tab.key}" :disabled="state.busy" hover-class="k-press" @click="openTab(tab.key)">{{ tab.label }}</button></view>
         <template v-if="section==='create'">
-          <view v-if="!state.context.canApply" class="hint">由合作店家提交申请并缴费。换工主理人可在投保记录中登记真实保单。</view>
+          <view v-if="!state.context.canApply" class="hint">由合作店家提交申请并缴费。城市鼠可在投保记录中登记真实保单。</view>
           <view v-else class="form">
-            <text class="hint">缴费后由换工主理人登记保单。</text>
+            <text class="hint">缴费后由城市鼠登记保单。</text>
             <view class="field"><text>投保人员</text><text v-if="applicationId">{{ candidateLabels[candidateIndex] }}</text><picker v-else :disabled="state.busy" :range="candidateLabels" :value="candidateIndex" @change="pickCandidate"><view class="pick">{{ candidateLabels[candidateIndex] || '选择人员' }}<k-icon name="chevron-down" :size="18" color="muted" /></view></picker></view>
             <text v-if="!state.context.candidates?.length" class="hint">当前没有可投保人员。已有申请请在「投保记录」中继续办理；未录用人员需先完成面试和录用确认。</text>
             <view class="field"><text>保险方案</text><picker :disabled="state.busy" :range="planLabels" :value="planIndex" @change="pickPlan"><view class="pick">{{ planLabels[planIndex] || '选择方案' }}<k-icon name="chevron-down" :size="18" color="muted" /></view></picker></view>
@@ -67,7 +67,7 @@
               <button class="primary" :disabled="state.busy" @click="controller.departure(selected.canAddDeparture ? 'add' : 'verify')">{{ selected.canAddDeparture ? '提交离店日期' : selected.canVerifyAndPayDeparture ? '保存核实结果' : '确认核实结果' }}</button>
             </view>
             <button v-if="selected.canVerifyAndPayDeparture && !payingSaved" class="primary" :disabled="state.busy" @click="controller.departure('verifyPay')">{{ quoteFen === 0 ? '确认零元结案' : '核实并退款 ' + quoteText }}</button>
-            <button v-else-if="canSwitchToVerify" class="primary" :disabled="state.busy" @click="openRefundRow(selected, 'manager')">切换到本店换工主理人核实</button>
+            <button v-else-if="canSwitchToVerify" class="primary" :disabled="state.busy" @click="openRefundRow(selected, 'manager')">切换到本店城市鼠核实</button>
             <button v-if="selected.canPayDeparture && (!selected.canVerifyAndPayDeparture || payingSaved)" class="primary" :disabled="state.busy" @click="controller.departure('pay')">{{ Number(selected.refund.amountFen) === 0 ? '确认零元结案' : '按已核实日期退款' }} ¥{{ money(selected.refund.amountFen) }}</button>
             <view v-if="selected.canRegister" class="form subsection">
               <text class="title">登记真实保单</text><text class="hint">请按保险公司出具的保单填写，申请日期不能代替实际生效日期。</text>

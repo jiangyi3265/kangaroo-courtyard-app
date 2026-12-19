@@ -18,9 +18,8 @@
         <text class="region-group__expire">有效期至 {{ group.expire }}，到期后请重新打开获取</text>
       </template>
       <template v-else>
-        <text class="region-group__hint">{{ imageError ? '群码图片加载失败，请重新获取' : group.state === 'expired' ? '地区群二维码已过期，正在等待更新' : '该地区的入群二维码暂未配置' }}</text>
+        <text class="region-group__hint">{{ imageError ? '群码图片加载失败' : group.state === 'expired' ? '地区群二维码已过期' : '该地区的入群二维码暂未配置' }}，可在下方咨询入群方式。</text>
         <k-button size="md" type="outline" block label="获取最新群码" @click="load" />
-        <k-button size="md" type="outline" block label="联系平台客服获取入群方式" @click="go(R.support)" />
       </template>
     </view>
   </view>
@@ -33,9 +32,7 @@ import { onShow, onHide } from '@dcloudio/uni-app'
 import { get, getToken } from '@/common/request.js'
 import { experience, getSessionRevision } from '@/common/experience.js'
 import { absUrl } from '@/common/upload.js'
-import { go } from '@/common/screen.js'
 import { errText } from '@/common/ui.js'
-import R from '@/common/routes.js'
 
 defineOptions({ options: { virtualHost: true, styleIsolation: 'apply-shared' } })
 const props = defineProps({ appId: { type: Number, required: true } })

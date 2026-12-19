@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 const server = await createServer({ configFile: false, server: { middlewareMode: true } })
 const {
-  experience, acceptAuthenticatedAccount, logout, hasStaffAccess,
+  experience, acceptAuthenticatedAccount, logout, hasStaffAccess, staffIdentities, staffIdentityLabel,
   switchMode, savePreferences, saveAllCities, visibleMessages, unreadCount, markMessageRead, loginWithWeixin,
   loadApplicationDraft, saveApplicationDraft
 } = await server.ssrLoadModule('/common/experience.js')
@@ -12,6 +12,22 @@ await server.close()
 
 const storage = new Map()
 globalThis.uni = { getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, value) }
+
+test('身份选择按门店列出真实授权，旧主理人名称显示为城市鼠', () => {
+  const grants = [
+    { storeId: 1, storeName: '平潭袋鼠小院', roleCode: 'city_lead', roleName: '城市负责人', active: true },
+    { storeId: 2, storeName: '丽江袋鼠小院', roleCode: 'merchant', roleName: '合作商家', active: true },
+    { storeId: 3, storeName: '测试门店', roleCode: 'manager', roleName: '换工主理人', active: true },
+    { storeId: 4, storeName: '已撤权门店', roleCode: 'manager', roleName: '换工主理人', active: false }
+  ]
+  acceptAuthenticatedAccount({ id: 'identity-label-test', staffGrants: grants })
+  assert.deepEqual(staffIdentities.value.map(staffIdentityLabel), [
+    '平潭袋鼠小院 · 大区经理', '丽江袋鼠小院 · 合作商家', '测试门店 · 城市鼠'
+  ])
+  assert.deepEqual(experience.account.staffGrants.map(g => [g.storeId, g.roleCode, g.active]),
+    grants.map(g => [g.storeId, g.roleCode, g.active]))
+  logout()
+})
 
 test('new users go straight home without preferences, resume, or staff grants', () => {
   logout()

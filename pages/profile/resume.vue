@@ -1,7 +1,7 @@
 <template>
   <k-feature-gate feature="recruitment">
   <view class="k-page resume" :class="$userSurface">
-    <k-topbar :title="titles[s - 1]" back custom-back :fab="!editing" @back="onBack">
+    <k-topbar :title="s === 4 && tab >= 0 ? expKinds[tab].title : titles[s - 1]" back custom-back :fab="!editing" @back="onBack">
       <!-- 基本信息、技能这两屏是填写屏：标题和输入框从屏幕边开始，浮动客服钮滑到哪儿都压字。这两屏不出浮动钮，客服放顶栏返回箭头旁边，一样一直看得到、一样在左边 -->
       <template #left>
         <!-- #ifdef MP-WEIXIN -->
@@ -11,9 +11,6 @@
         <view v-if="navKefu" class="nav-kefu" hover-class="k-press" aria-label="联系人工客服" @click="go('/pages/notice/support')"><k-icon name="headset" :size="14" color="ink2" /><text>客服</text></view>
         <!-- #endif -->
       </template>
-      <view v-if="s === 4" class="tabs">
-        <view v-for="(t, i) in expTabs" :key="t" class="tabs__item" :class="{ active: tab === i }" @click="tab = i"><text>{{ t }}</text></view>
-      </view>
     </k-topbar>
 
     <!-- 概览只保留摘要，编辑和完整匹配列表按需展开。 -->
@@ -21,21 +18,24 @@
       <text>{{ resumeState === 'error' ? '简历读取失败，请重新加载后编辑' : '正在读取简历…' }}</text>
       <k-button v-if="resumeState === 'error'" type="secondary" label="重新加载" @click="load" />
     </view>
+    <view v-else-if="resumeState === 'guest'" class="k-body k-pad-tab resume-home">
+      <text>登录后可导入、填写和保存你的个人简历。</text>
+      <k-button block label="去登录" @click="go(R.login)" />
+    </view>
     <view v-else-if="s === 1" class="k-body k-pad-tab resume-home">
       <!-- 11-18 第三轮：名片卡 = 头像 + 称呼 + 年龄城市，完整度收进名片卡底部一行；隐私说明挪到页尾当脚注 -->
-      <!-- 11-18 第四轮：名片区去掉卡，做成「个人主页头」（头像 64 + 小眉题「基本信息」+ 名字 22 + 信息 13，右边「编辑简历」文字链）；完整度、技能、三栏经历合进下面一张白卡 -->
+      <!-- 名片展示摘要，统一在完整度右边编辑。 -->
       <view class="resume-person-card">
-      <view class="resume-person" hover-class="k-press" @click="s = 2">
-        <image class="resume-person__avatar" :src="form.lifePhotoUrl ? absUrl(form.lifePhotoUrl) : '/static/media/profile-avatar.jpg'" mode="aspectFill" />
+      <view class="resume-person">
+        <image class="resume-person__avatar" :src="resumeAvatar" mode="aspectFill" />
         <view class="resume-person__info"><view class="summary-heading resume-person-heading"><text>基本信息</text></view><text class="resume-person__name">{{ form.name || '填写基本信息' }}</text><text class="resume-person__meta">{{ [form.gender, form.age ? form.age + '岁' : '', form.city].filter(Boolean).join(' · ') || '称呼、年龄、联系方式与所在城市' }}</text></view>
-        <text class="resume-edit">编辑简历</text><k-icon name="chevron-right" :size="14" color="red" />
       </view>
       </view>
       <view class="resume-skills-card">
       <view class="resume-summary" hover-class="k-press" @click="goMissing">
         <view class="summary-badge" :style="{ background: 'conic-gradient(var(--k-red) ' + score + '%, var(--k-line) 0)' }"><view class="summary-badge__inner"><text class="summary-percent">{{ pct }}</text></view></view>
         <view class="summary-copy"><text class="summary-eyebrow">完整度</text><view class="summary-heading"><text>完善简历，发现机会</text></view><view class="k-bar"><view class="k-bar__fill" :style="pctStyle" /></view><text class="summary-hint">{{ missing.length ? '基本信息 · 技能特长 · 真实经历' : '已完善，报名时确认投递即可' }}</text></view>
-        <k-icon v-if="missing.length" name="chevron-right" :size="14" color="muted" />
+        <view class="resume-action" role="button" hover-class="k-press" @click.stop="s = 2"><text>编辑简历</text><k-icon name="chevron-right" :size="12" color="red" /></view>
       </view>
       <view class="resume-skills" hover-class="k-press" @click="s = 3">
         <view class="summary-heading"><text>技能与特长</text><text class="resume-edit">编辑</text></view>
@@ -44,63 +44,97 @@
       <view class="resume-experiences">
         <view v-for="(e, ei) in expStats" :key="e.title" hover-class="k-press" @click="openExps(ei)"><view class="resume-experiences__label"><k-icon :name="['house','briefcase','building-2'][ei]" :size="14" color="muted" /><text>{{ ['换工经历','兼职经历','全职经历'][ei] }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view><view class="resume-experiences__more"><text class="resume-experiences__count">{{ e.num || 0 }} 段 </text></view></view>
       </view>
+      <view class="training-entry" role="button" hover-class="k-press" @click="openExps(3)"><k-icon name="graduation-cap" :size="15" color="muted" /><text class="k-flex1">培训经历</text><text>{{ trainingCount }} 段</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
       </view>
       <view class="resume-opportunities">
-        <view class="summary-heading"><text>技能匹配机会</text><k-icon name="sparkles" :size="16" color="red" /></view>
-        <view class="resume-opportunities__layout"><view class="resume-opportunities__emblem"><k-icon name="badge-check" :size="22" color="red" /></view><view class="resume-opportunities__main"><text class="resume-opportunities__desc">{{ oppLoaded ? (oppJobs.length ? '已找到 ' + (opp.jobs || []).length + ' 个相关机会，看看哪份适合你' : oppEmptyText) : (oppError || '正在匹配适合你的机会…') }}</text><k-button block type="secondary" size="sm" :label="oppError ? '重新匹配' : '查看匹配机会'" @click="oppError ? loadOpp() : go(R.opportunities + '?s=2')" /></view></view>
+        <view class="summary-heading"><text>依据你的技能特长，AI 帮你匹配</text></view>
+        <view class="resume-opportunities__layout">
+          <view class="resume-opportunities__emblem"><k-icon name="sparkles" :size="22" color="red" /></view>
+          <view class="resume-opportunities__main">
+            <text class="resume-opportunities__desc">{{ oppSummary }}</text>
+            <k-button block type="secondary" size="sm" :disabled="!oppLoaded && !oppError" :label="oppAction" @click="openOpportunities" />
+          </view>
+        </view>
       </view>
       <view class="privacy-note"><k-icon name="shield-check" :size="14" color="muted" /><text>简历仅在报名时脱敏展示，保护你的隐私</text></view>
     </view>
 
     <!-- 2 基本信息编辑 -->
     <view v-else-if="s === 2" class="k-body k-pad-tab resume-editor">
-      <view class="resume-import" hover-class="k-press" @click="importResume"><view><text>已有简历？直接导入</text><text>支持 PDF / DOCX / TXT，5MB 以内</text></view><text>{{ importing ? '识别中…' : '导入简历' }}</text></view>
-      <text class="k-title k-mt16 b">基本信息</text>
+      <view class="resume-import" role="button" :aria-disabled="importing || saving" hover-class="k-press" @click="importResume">
+        <view class="resume-import__art"><k-icon name="file-text" :size="25" color="red" /></view>
+        <view>
+          <!-- #ifdef MP-WEIXIN -->
+          <text>从微信聊天导入</text>
+          <!-- #endif -->
+          <!-- #ifndef MP-WEIXIN -->
+          <text>已有简历？直接导入</text>
+          <!-- #endif -->
+          <text>Word（DOCX）、PDF 或 TXT，限 5MB</text>
+        </view>
+        <text>{{ importing ? '识别中…' : '导入简历' }}</text>
+      </view>
+      <view class="resume-section-head"><k-icon name="id-card" :size="21" color="red" /><text class="resume-section-title">基本信息</text><text class="resume-required">必填</text></view>
 
       <view class="form k-mt10">
         <view class="form__row">
-          <view class="form__label"><text>称呼</text><text class="req">*</text></view>
-          <view class="k-input form__input"><input v-model="form.name" @focus="onDraftFocus" maxlength="32" placeholder="怎么称呼你，不必填写真实姓名" placeholder-class="k-placeholder" /></view>
+          <view class="form__label"><text>称呼</text></view>
+          <view class="k-input form__input"><input v-model="form.name" @focus="onDraftFocus" maxlength="32" placeholder="可填写昵称" placeholder-class="k-placeholder" /></view>
         </view>
         <view class="form__row">
-          <view class="form__label"><text>性别</text><text class="req">*</text></view>
+          <view class="form__label"><text>性别</text><text v-if="!form.gender" class="k-meta"> 请选择</text></view>
           <view class="k-row k-gap10">
-            <view v-for="g in ['女', '男', '其他']" :key="g" class="gender" :class="{ on: form.gender === g }" @click="form.gender = g"><text>{{ g }}</text></view>
+            <view v-for="g in ['女', '男', '其他']" :key="g" class="gender" :class="{ on: form.gender === g }" role="radio" :aria-checked="form.gender === g" hover-class="k-press-s" @click="form.gender = g"><text>{{ g }}</text></view>
           </view>
         </view>
         <view class="form__row">
-          <view class="form__label"><text>年龄</text><text class="req">*</text></view>
+          <view class="form__label"><text>年龄</text></view>
           <view class="k-input form__input"><input v-model="form.age" @focus="onDraftFocus" type="number" maxlength="3" placeholder="请输入年龄" placeholder-class="k-placeholder" /></view>
         </view>
         <view class="form__row">
-          <view class="form__label"><text>联系电话</text><text class="req">*</text></view>
+          <view class="form__label"><text>联系电话</text></view>
           <view class="k-input form__input"><input v-model="form.phone" @focus="onDraftFocus" type="number" maxlength="11" placeholder="请输入 11 位手机号" placeholder-class="k-placeholder" /></view>
         </view>
         <view class="form__row">
-          <view class="form__label"><text>所在城市</text><text class="req">*</text></view>
-          <view class="k-input form__input" @click="pickCity"><text class="k-flex1">{{ form.city || '请选择' }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
+          <view class="form__label"><text>所在城市</text></view>
+          <view class="k-input form__input" role="button" hover-class="k-press-s" @click="pickCity"><text class="k-flex1" :class="{ 'city-empty': !form.city }">{{ form.city || '请选择城市' }}</text><k-icon name="chevron-right" :size="14" color="red" /></view>
         </view>
       </view>
 
-      <view class="resume-section-head"><text>认识你</text><text>以下内容选填</text></view>
+      <view class="resume-section-head"><k-icon name="heart" :size="21" color="red" /><text class="resume-section-title">认识你</text><text>选填</text></view>
       <view class="editor-card editor-card--lines">
       <view class="editor-field editor-field--line"><text>兴趣爱好</text><view class="k-input"><input v-model="form.hobbies" @focus="onDraftFocus" maxlength="120" placeholder="例如：摄影、徒步、桌游" placeholder-class="k-placeholder" /></view></view>
       <view class="editor-field editor-field--line"><text>性格特点</text><view class="k-input"><input v-model="form.personality" @focus="onDraftFocus" maxlength="120" placeholder="例如：开朗、耐心、有责任心" placeholder-class="k-placeholder" /></view></view>
-      <view class="editor-field"><text>自我介绍</text><textarea v-model="form.intro" @focus="onDraftFocus" maxlength="200" placeholder="简单介绍自己，让店家更了解你" placeholder-class="k-placeholder" /></view>
+      <view class="editor-field">
+        <view class="editor-caption"><text>自我介绍</text><text class="editor-count">{{ form.intro.length }} / 200</text></view>
+        <textarea v-model="form.intro" @focus="onDraftFocus" maxlength="200" placeholder="简单介绍自己，让店家更了解你" placeholder-class="k-placeholder" />
       </view>
-      <view class="resume-section-head"><text>相关经历与作品</text><text>选填</text></view>
+      </view>
+      <view class="resume-section-head"><k-icon name="briefcase" :size="21" color="red" /><text class="resume-section-title">相关经历与作品</text><text>选填</text></view>
       <view class="editor-card">
-      <view class="editor-field"><text>相关专业或过往经历</text><textarea v-model="form.background" @focus="onDraftFocus" maxlength="1000" placeholder="学过什么、做过什么，或想尝试什么" placeholder-class="k-placeholder" /></view>
+      <view class="editor-field">
+        <view class="editor-caption"><text>相关专业或过往经历</text><text class="editor-count">{{ form.background.length }} / 1000</text></view>
+        <textarea v-model="form.background" @focus="onDraftFocus" maxlength="1000" placeholder="学过什么、做过什么，或想尝试什么" placeholder-class="k-placeholder" />
+      </view>
+      <view class="editor-caption editor-caption--media"><text>作品展示</text><text class="editor-count">{{ form.media.length }} / 6</text></view>
       <view class="resume-media">
         <view class="resume-media__add" hover-class="k-press" @click="addResumeMedia('image')"><k-icon name="image-plus" :size="22" color="red" /><text>上传图片</text></view>
         <view class="resume-media__add" hover-class="k-press" @click="addResumeMedia('video')"><k-icon name="video" :size="22" color="red" /><text>上传视频</text></view>
       </view>
-      <text class="k-meta">照片每张不超过20MB，视频每个不超过200MB；上传完成后请保存简历。</text>
-      <view v-for="(item, i) in form.media" :key="item.key" class="resume-uploaded"><k-icon :name="item.kind === 'video' ? 'video' : 'image'" :size="20" color="muted" /><text>{{ item.name }}</text><view hover-class="k-press" @click="form.media.splice(i,1)"><k-icon name="x" :size="18" color="muted" /></view></view>
+      <text class="k-meta">JPG、PNG 图片限 20MB，MP4 视频限 200MB。上传后请保存简历。</text>
+      <view v-for="(item, i) in form.media" :key="item.key" class="resume-uploaded">
+        <image v-if="item.kind === 'image' && item.url" class="resume-thumb" :src="absUrl(item.url)" mode="aspectFill" />
+        <view v-else class="resume-thumb"><k-icon :name="item.kind === 'video' ? 'video' : 'image'" :size="20" color="red" /></view>
+        <text>{{ mediaLabel(item, i) }}</text>
+        <view role="button" :aria-label="'移除' + mediaLabel(item, i)" hover-class="k-press" @click="form.media.splice(i,1)"><k-icon name="x" :size="18" color="muted" /></view>
       </view>
-      <view class="resume-section-head"><text>本人特长</text><text>选填</text></view>
+      </view>
+      <view class="resume-section-head"><k-icon name="sparkles" :size="21" color="red" /><text class="resume-section-title">本人特长</text><text>选填</text></view>
       <view class="editor-card">
-      <view class="editor-field"><textarea v-model="skill" @focus="onDraftFocus" maxlength="1000" placeholder="别小看自己的能力：做饭、摄影、剪辑、接待，都值得写下来" placeholder-class="k-placeholder" /></view>
+      <view class="editor-field">
+        <view class="editor-caption"><text>擅长的事</text><text class="editor-count">{{ skill.length }} / 1000</text></view>
+        <textarea v-model="skill" @focus="onDraftFocus" maxlength="1000" placeholder="例如：会做手冲咖啡，能独立拍摄和剪辑短视频" placeholder-class="k-placeholder" />
+      </view>
       </view>
       <view class="resume-photo" hover-class="k-press" @click="addResumeMedia('portrait')"><image v-if="form.lifePhotoUrl" :src="absUrl(form.lifePhotoUrl)" mode="aspectFill" /><k-icon v-else name="camera" :size="24" color="red" /><view><text>本人生活照</text><text>{{ form.lifePhoto ? '已上传，点击更换' : '选填，上传一张清晰的生活照' }}</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
       <text v-if="uploading" class="upload-hint">正在上传，请稍候…</text>
@@ -142,9 +176,14 @@
     </view>
 
     <!-- 4 经历列表 -->
+    <view v-else-if="tab < 0" class="k-body k-pad-tab resume-history">
+      <view v-for="(item,i) in expKinds" :key="item.kind" class="card training-entry" hover-class="k-press" @click="openExps(i)">
+        <text class="k-flex1">{{ item.title }}</text><k-icon name="chevron-right" :size="14" color="muted" />
+      </view>
+    </view>
     <view v-else class="k-body k-pad-tab resume-history">
       <!-- 2026-11-03 主人：简化 —— 自己填的经历：点卡片在下面的小表单里改，右边「×」删除；平台记录的（已入职 / 已完成岗位自动生成）不能改、没有「×」 -->
-      <view v-for="(e, i) in volunteer" v-if="tab === 0" :key="e.expId" class="card exp" :class="{ 'k-mt12': i > 0, 'exp--own': e.source !== 'platform' }" hover-class="k-press-s" @click="editExp(e)">
+      <view v-for="(e, i) in volunteer" v-if="tab === 0" :key="e.expId" class="card exp" :class="{ 'k-mt12': i > 0, 'exp--own': e.source !== 'platform' }" :hover-class="e.source !== 'platform' ? 'k-press-s' : 'none'" :aria-disabled="e.source === 'platform'" @click="editExp(e)">
         <view class="exp__ph"><k-icon name="house" :size="22" color="red" /></view>
         <view class="k-flex1 k-col">
           <text class="exp__title">{{ e.title }}</text>
@@ -162,8 +201,7 @@
         <view v-if="e.source !== 'platform'" class="exp__x" hover-class="k-press" @click.stop="removeExp(e)"><k-icon name="x" :size="16" color="muted" /></view>
       </view>
 
-      <view v-if="tab === 1 && !parttime.length" class="exp-empty"><view class="exp-empty__ic"><k-icon name="briefcase" :size="32" color="red" /></view><text class="k-title k-mt16 b">还没有兼职经历</text></view>
-      <view v-for="e in parttime" v-if="tab === 1" :key="e.expId" class="card exp k-mt8" :class="{ 'exp--own': e.source !== 'platform' }" hover-class="k-press-s" @click="editExp(e)">
+      <view v-for="e in parttime" v-if="tab === 1" :key="e.expId" class="card exp k-mt8" :class="{ 'exp--own': e.source !== 'platform' }" :hover-class="e.source !== 'platform' ? 'k-press-s' : 'none'" :aria-disabled="e.source === 'platform'" @click="editExp(e)">
         <view class="exp__ph"><k-icon name="briefcase" :size="22" color="red" /></view>
         <view class="k-flex1 k-col">
           <text class="exp__title">{{ e.title }}</text>
@@ -173,14 +211,14 @@
         <view v-if="e.source !== 'platform'" class="exp__x" hover-class="k-press" @click.stop="removeExp(e)"><k-icon name="x" :size="16" color="muted" /></view>
       </view>
 
-      <view v-if="tab === 2" class="exp-cert" hover-class="k-press" @click="openCert"><k-icon name="award" :size="16" color="red" /><text class="k-title k-mt16 b">全职/培训经历 · 查看认证</text><k-icon name="chevron-right" :size="14" color="muted" /></view>
-      <view v-for="e in training" v-if="tab === 2" :key="e.expId" class="card exp k-mt8" :class="{ 'exp--own': e.source !== 'platform' }" hover-class="k-press-s" @click="editExp(e)">
+      <view v-if="tab === 2 || tab === 3" class="exp-cert" hover-class="k-press" @click="openCert"><k-icon name="award" :size="16" color="red" /><text class="k-title k-mt16 b">查看成长认证</text><k-icon name="chevron-right" :size="14" color="muted" /></view>
+      <view v-for="e in career" v-if="tab === 2 || tab === 3" :key="e.expId" class="card exp k-mt8" :class="{ 'exp--own': e.source !== 'platform' }" :hover-class="e.source !== 'platform' ? 'k-press-s' : 'none'" :aria-disabled="e.source === 'platform'" @click="editExp(e)">
         <view class="exp__ph"><k-icon :name="e.kind === 'training' ? 'graduation-cap' : 'building-2'" :size="22" color="red" /></view>
         <view class="k-flex1 k-col">
           <text class="exp__title">{{ e.title }}</text>
           <text class="k-small k-muted k-mt2">{{ e.place }}</text>
           <text class="k-text k-muted k-mt6">{{ e.range }}</text>
-          <view class="k-row k-gap16 k-mt4"><text class="k-small">考核等级：{{ e.level || '—' }}</text><text class="k-small">{{ e.kind === 'training' ? '培训' : '全职' }}</text></view>
+          <view v-if="e.kind === 'training'" class="k-row k-gap16 k-mt4"><text class="k-small">考核等级：{{ e.level || '—' }}</text></view>
         </view>
         <view v-if="e.source !== 'platform'" class="exp__x" hover-class="k-press" @click.stop="removeExp(e)"><k-icon name="x" :size="16" color="muted" /></view>
       </view>
@@ -189,9 +227,8 @@
       <view v-if="expForm.open" class="card exp-form k-mt16">
         <text v-if="expSaving" class="exp-form__title">正在保存经历…</text>
         <template v-else>
-        <text class="exp-form__title">{{ expForm.expId ? '修改经历' : '添加经历' }}</text>
-        <view class="exp-form__row exp-form__row--top"><text class="exp-form__label">类型</text><view class="exp-form__pills"><view v-for="k in KIND" :key="k[0]" class="exp-form__pill" :class="{ on: expForm.kind === k[0] }" hover-class="k-press-s" @click="expForm.kind = k[0]"><text>{{ k[1] }}</text></view></view></view>
-        <view class="exp-form__row"><text class="exp-form__label">名称<text class="req">*</text></text><view class="k-input exp-form__input"><input v-model="expForm.title" maxlength="60" placeholder="岗位 / 课程名，如：咖啡店周末店员" placeholder-class="k-placeholder" /></view></view>
+        <text class="exp-form__title">{{ expForm.expId ? '修改' : '添加' }}{{ expKinds[tab].title }}</text>
+        <view class="exp-form__row"><text class="exp-form__label">{{ tab === 3 ? '课程名' : '岗位名' }}<text class="req">*</text></text><view class="k-input exp-form__input"><input v-model="expForm.title" maxlength="60" :placeholder="expKinds[tab].hint" placeholder-class="k-placeholder" /></view></view>
         <view class="exp-form__row"><text class="exp-form__label">门店 · 城市</text><view class="k-input exp-form__input"><input v-model="expForm.place" maxlength="60" placeholder="如：喜洲手作小店 · 大理" placeholder-class="k-placeholder" /></view></view>
         <view class="exp-form__row"><text class="exp-form__label">开始日期</text><picker class="exp-form__input" mode="date" :value="expForm.startDate || today" :end="today" @change="expForm.startDate = $event.detail.value"><view class="k-input exp-form__pick"><text :class="{ 'k-placeholder': !expForm.startDate }">{{ expForm.startDate || '选填，点这里选' }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view></picker><view v-if="expForm.startDate" class="exp-form__clear" hover-class="k-press" @click="expForm.startDate = ''"><k-icon name="x" :size="16" color="muted" /></view></view>
         <view class="exp-form__row"><text class="exp-form__label">结束日期</text><picker class="exp-form__input" mode="date" :value="expForm.endDate || today" :start="expForm.startDate || ''" :end="today" @change="expForm.endDate = $event.detail.value"><view class="k-input exp-form__pick"><text :class="{ 'k-placeholder': !expForm.endDate }">{{ expForm.endDate || '至今（不填）' }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view></picker><view v-if="expForm.endDate" class="exp-form__clear" hover-class="k-press" @click="expForm.endDate = ''"><k-icon name="x" :size="16" color="muted" /></view></view>
@@ -225,7 +262,8 @@ import { ensureSession, experience, session, currentStaffStore, getSessionRevisi
 import { fabVisible, fabSessionFrom } from '@/common/support-fab.js'
 import { prompt, confirm, errText, isYmd, todayCn } from '@/common/ui.js'
 import { chooseResumeDocument } from './resume-import.js'
-import { absUrl, chooseImage, uploadTo } from '@/common/upload.js'
+import { absUrl, uploadTo } from '@/common/upload.js'
+import { pickPersonalMedia } from '@/common/upload-avatar.js'
 import R from '@/common/routes.js'
 
 let landing = 1
@@ -242,13 +280,24 @@ const kefuFrom = computed(() => fabSessionFrom(experience.account && experience.
 const titles = ['简历与机会', '基本信息编辑', '自由技能编辑', '经历列表']
 // 之前：从一键报名「去补充」、个人资料「编辑资料」（?s=2）、找机会「查看全部 / 编辑」（?s=3 / ?s=4）、任务页（?s=4）直接打开某一屏时，
 // 返回落到简历概览，要多按一次才回到原页面继续操作。现在直接打开的那一屏返回原页面；页内点进去的屏仍回概览
-const onBack = () => { if (s.value > 1 && s.value !== landing) s.value = 1; else back() }
+const onBack = () => {
+  if (landing === 4 && s.value === 4 && tab.value >= 0) { tab.value = -1; expForm.open = false; return }
+  if (s.value > 1 && s.value !== landing) s.value = 1
+  else back()
+}
 // 到过概览之后，各屏的返回都回概览
 watch(s, (v) => { if (v === 1) landing = 1 })
-const tab = ref(0)
-const expTabs = ['换工经历', '兼职经历', '全职/培训经历']
+const tab = ref(-1)
+const expKinds = [
+  { kind: 'volunteer', title: '换工经历', hint: '例如，青旅前台换宿' },
+  { kind: 'parttime', title: '兼职经历', hint: '例如，咖啡店周末店员' },
+  { kind: 'fulltime', title: '全职经历', hint: '例如，民宿店长' },
+  { kind: 'training', title: '培训经历', hint: '例如，民宿管家培训' }
+]
 const data = ref({ resume: {}, exps: [], stats: [], completeness: 0 })
-const form = reactive({ name: '', gender: '女', age: '', phone: '', city: '', intro: '', hobbies: '', personality: '', background: '', lifePhoto: '', lifePhotoUrl: '', media: [] })
+const form = reactive({ name: '', gender: '', age: '', phone: '', city: '', intro: '', hobbies: '', personality: '', background: '', lifePhoto: '', lifePhotoUrl: '', media: [] })
+// 账号头像只用于概览，简历里的生活照仍由本人单独选择和提交。
+const resumeAvatar = computed(() => absUrl(experience.account?.avatar || form.lifePhotoUrl) || '/static/media/profile-avatar.jpg')
 const skill = ref('')
 const extra = ref('')
 const links = ref([])
@@ -277,7 +326,7 @@ async function load() {
   }
 }
 // ---------------- s=1 下半部分：技能匹配机会 ----------------
-// 读不到不提示（简历是这页的主体），这一块就不显示；改完技能保存回到概览时重读一次
+// 简历独立展示，匹配出错只重试这一块。
 const opp = ref({ jobs: [] })
 const oppLoaded = ref(false)
 const oppError = ref('')
@@ -285,6 +334,7 @@ async function loadOpp() {
   const scope = accountScope, request = ++oppRevision
   if (!scope.id || !isCurrent(scope)) return
   oppError.value = ''
+  oppLoaded.value = false
   try {
     const response = await apiOpportunities()
     if (!isCurrent(scope) || request !== oppRevision) return
@@ -293,10 +343,26 @@ async function loadOpp() {
   } catch (e) { if (isCurrent(scope) && request === oppRevision) oppError.value = '匹配暂时没有加载出来，点击重试' }
 }
 const skillTags = computed(() => (data.value.tags || []).slice(0, 8))
-// 匹配是按技能标签算的（服务端 opportunities 回的 skills）：一个标签都没有时分数里的技能那一项是默认值，百分比没有依据，这时不列机会
+// 模型仅补充相近技能，展示本次实际匹配来源。
 const oppSkillBased = computed(() => (opp.value.skills || []).length > 0)
-const oppEmptyText = computed(() => (oppSkillBased.value ? '暂时没有和你技能匹配的机会，去岗位列表看看全部机会'
-  : skill.value ? '你写的技能暂时没有对应的岗位标签，多写几项（如咖啡、摄影、前台接待）就能为你匹配机会'
+const oppSummary = computed(() => {
+  if (!oppLoaded.value) return oppError.value || '正在匹配适合你的机会…'
+  if (!oppJobs.value.length) return oppEmptyText.value
+  const list = opp.value.jobs
+  const nearby = list.filter(job => job.matchKind === 'related').length
+  return nearby ? `共找到 ${list.length} 个在招岗位，含 AI 补充的 ${nearby} 个相近岗位` : `按技能标签找到 ${list.length} 个在招岗位`
+})
+const oppAction = computed(() => oppError.value ? '重新匹配' : !oppLoaded.value ? '匹配中…' : oppSkillBased.value ? '查看匹配机会' : '补充技能特长')
+let viewingOpportunities = false
+function openOpportunities() {
+  if (oppError.value) return loadOpp()
+  if (!oppLoaded.value) return
+  if (!oppSkillBased.value) { s.value = 3; return }
+  viewingOpportunities = true
+  go(R.opportunities + '?s=2')
+}
+const oppEmptyText = computed(() => (oppSkillBased.value ? '暂时没有匹配的在招岗位，可以去看看其他机会'
+  : skill.value ? '你写的技能暂时没有对应的岗位标签，多写几项具体的，比如做饭、拍照、前台接待'
     : '写一段技能描述，就能按技能为你匹配机会'))
 const oppJobs = computed(() => (oppSkillBased.value ? opp.value.jobs || [] : []).slice(0, 3).map(j => ({
   jobId: j.jobId, title: j.title, match: (j.score || 0) + '%', reason: j.reason || '',
@@ -307,7 +373,7 @@ function apply(d, section = 0) {
   resumeState.value = 'ready'
   data.value = d
   const r = d.resume || {}
-  if (section !== 3) Object.assign(form, { name: r.name || '', gender: r.gender || '女', age: r.age == null ? '' : String(r.age), phone: r.phone || '', city: r.city || '', intro: r.intro || '', hobbies: r.hobbies || '', personality: r.personality || '', background: r.background || '', lifePhoto: r.lifePhoto || '', lifePhotoUrl: r.lifePhotoUrl || '', media: [...(r.media || [])] })
+  if (section !== 3) Object.assign(form, { name: r.name || '', gender: r.gender || '', age: r.age == null ? '' : String(r.age), phone: r.phone || '', city: r.city || '', intro: r.intro || '', hobbies: r.hobbies || '', personality: r.personality || '', background: r.background || '', lifePhoto: r.lifePhoto || '', lifePhotoUrl: r.lifePhotoUrl || '', media: [...(r.media || [])] })
   skill.value = r.skillText || ''
   if (section !== 2) {
     extra.value = r.extraText || ''
@@ -328,7 +394,11 @@ const missing = computed(() => {
   if (!(data.value.exps || []).length) out.push({ text: '补充一段经历', add: 15, s: 4 })
   return out
 })
-const goMissing = () => { if (missing.value.length) s.value = missing.value[0].s }
+const goMissing = () => {
+  const target = missing.value[0]?.s || 2
+  if (target === 4) tab.value = -1
+  s.value = target
+}
 const score = computed(() => Math.max(0, 100 - missing.value.reduce((n, m) => n + m.add, 0)))
 const pct = computed(() => score.value + '%')
 const pctStyle = computed(() => `width: ${score.value}%`)
@@ -340,13 +410,15 @@ const basics = computed(() => [
   { label: '自我介绍', value: form.intro || '未填写' }
 ])
 const skillText = computed(() => skill.value || '还没写技能描述，点「编辑」补充，找机会时会按技能为你匹配。')
-const STAT_STYLE = [
-  { icon: 'heart', color: '#D9A08A', bg: '#F5E6E1' },
-  { icon: 'briefcase', color: '#B8823C', bg: '#F4E8D2' },
-  { icon: 'graduation-cap', color: '#40576B', bg: '#E7EDF1' }
-]
-const expStats = computed(() => (data.value.stats || []).map((x, i) => ({ ...x, ...STAT_STYLE[i] })))
-const openExps = (i) => { tab.value = i; s.value = 4 }
+const expCount = kind => (data.value.exps || []).filter(e => e.kind === kind).length
+const expStats = computed(() => expKinds.slice(0, 3).map(item => ({ title: item.title, num: expCount(item.kind) })))
+const trainingCount = computed(() => expCount('training'))
+const openExps = i => {
+  tab.value = i
+  s.value = 4
+  if (!expCount(expKinds[i].kind)) addExp()
+  uni.pageScrollTo?.({ scrollTop: 0, duration: 0 })
+}
 
 // ---------------- s=2 ----------------
 const savedHint = ref('填写后点「保存」生效')
@@ -421,11 +493,15 @@ async function addLink() {
 // 上传内容保存到本人私有简历空间；识别结果只填入草稿，确认保存后才投递。
 const importing = ref(false)
 const uploading = ref(false)
-const RESUME_VIDEO_MAX_MB = 200
+function mediaLabel(item, index) {
+  const name = String(item.name || '').trim()
+  if (name && !/^tmp[_-]/i.test(name)) return name
+  return (item.kind === 'video' ? '视频作品 ' : '图片作品 ') + (index + 1)
+}
 async function importResume() {
   const scope = actionScope()
   if (!scope) return
-  if (importing.value || saving.value) return
+  if (importing.value || saving.value || uploading.value) return toast('请等待当前操作完成')
   importing.value = true
   const before = savePayload(2)
   try {
@@ -444,23 +520,18 @@ async function importResume() {
 async function addResumeMedia(kind) {
   const scope = actionScope()
   if (!scope) return
-  if (uploading.value || saving.value) return
+  if (uploading.value || saving.value || importing.value) return toast('请等待当前操作完成')
   if (kind !== 'portrait' && form.media.length >= 6) return toast('最多上传6个作品')
   uploading.value = true
   try {
-    let path
-    if (kind === 'video') {
-      const video = await new Promise(resolve => uni.chooseVideo({ sourceType:['album','camera'], maxDuration:60, success:r=>resolve(r), fail:()=>resolve(null) }))
-      // 与私有简历上传服务一致；文件先存私有目录，仍需签名和授权才能查看。
-      if (!video || !isCurrent(scope)) return
-      if (Number(video.size) > RESUME_VIDEO_MAX_MB * 1024 * 1024) return toast(`视频不能超过 ${RESUME_VIDEO_MAX_MB}MB，可以剪短一点或用手机压缩后再传`)
-      path = video.tempFilePath
-    } else path = await chooseImage()
+    const path = await pickPersonalMedia(kind)
     if (!path || !isCurrent(scope)) return
     const media = (await uploadTo('/app/resume/media', path, {kind})).data
     if (!isCurrent(scope)) return
+    if (!media?.key || !media?.url) throw new Error('上传未完成，请重新选择文件')
     if (kind === 'portrait') { form.lifePhoto = media.key; form.lifePhotoUrl = media.url }
     else form.media.push(media)
+    toast('已上传，请保存简历')
   } catch(e) { if (isCurrent(scope)) toast(errText(e, '上传失败，请重试')) }
   finally { if (isCurrent(scope)) uploading.value = false }
 }
@@ -470,31 +541,27 @@ const IMGS = '/static/media/cover-empty.png'
 const byKind = (kinds) => (data.value.exps || []).filter(e => kinds.includes(e.kind)).map((e, i) => ({ ...e, img: IMGS, stars: e.stars || 0, comment: e.comment || (e.source === 'platform' ? '平台记录' : '自己填写') }))
 const volunteer = computed(() => byKind(['volunteer']))
 const parttime = computed(() => byKind(['parttime']))
-const training = computed(() => byKind(['fulltime', 'training']))
-const KIND = [['volunteer', '换工经历'], ['parttime', '兼职经历'], ['fulltime', '全职经历'], ['training', '培训经历']]
-// 2026-11-03 主人：简化 —— 原来：新增 = 弹类型菜单 + 连弹「名称 / 门店 / 开始日期 / 结束日期（/ 考核等级）」4–5 个弹窗；
-// 点卡片 = 先弹「修改 / 删除」菜单，修改再连弹一遍，删除再弹一次确认（最多 7 个弹窗）。
-// 现在：底部一块小表单一次填完（类型按钮组、名称、门店 · 城市、起止日期用日期滚轮、培训才有考核等级），修改用同一块表单带入旧值，
-// 删除是卡片右边的「×」+ 一次确认。日期不填就是「不填 / 至今」，和之前一样
+const career = computed(() => byKind([expKinds[tab.value]?.kind]))
 const today = todayCn()
 const expForm = reactive({ open: false, expId: 0, kind: 'volunteer', title: '', place: '', startDate: '', endDate: '', level: '' })
 const expSaving = ref(false)
 let expEditorVisit = 0
 function openExpForm(e) {
+  const kind = expKinds[tab.value]?.kind
+  if (!kind || e.source === 'platform' || (e.kind && e.kind !== kind)) return
   expEditorVisit++
   Object.assign(expForm, {
-    open: true, expId: e.expId || 0, kind: KIND.some(k => k[0] === e.kind) ? e.kind : 'volunteer',
+    open: true, expId: e.expId || 0, kind,
     title: e.title || '', place: e.place || '', startDate: e.startDate || '', endDate: e.endDate || '', level: e.level || ''
   })
 }
-// 「新增经历」：类型先按当前页签预选（换工 / 兼职 / 全职），表单里还能换
-const addExp = () => openExpForm({ kind: ['volunteer', 'parttime', 'fulltime'][tab.value] || 'volunteer' })
+const addExp = () => openExpForm({})
 // 平台自动记录的经历（已入职 / 已完成的岗位）不能改：卡片上写着「平台记录」，点了不动，也没有「×」
 function editExp(e) { if (e.source !== 'platform') openExpForm(e) }
 async function saveExp() {
   const scope = actionScope()
   if (!scope) return
-  if (expSaving.value || saving.value) return
+  if (!expForm.open || expForm.kind !== expKinds[tab.value]?.kind || expSaving.value || saving.value) return
   const title = String(expForm.title || '').trim()
   if (!title) return toast('请填写岗位 / 课程名称')
   if ((expForm.startDate && !isYmd(expForm.startDate)) || (expForm.endDate && !isYmd(expForm.endDate))) return toast('日期格式应为 yyyy-MM-dd')
@@ -536,8 +603,7 @@ async function removeExp(e) {
     if (isCurrent(scope)) expSaving.value = false
   }
 }
-// 切页签时收起表单（表单里的类型是按页签预选的）
-watch(tab, () => { expForm.open = false })
+watch(tab, () => { expForm.open = false }, { flush: 'sync' })
 const openCert = () => go(R.opportunities + '?s=4')
 // 简历和上传文件属于本人；换账号立即清空草稿，旧回调不能写入新账号页面。
 function syncAccountScope() {
@@ -555,7 +621,11 @@ function syncAccountScope() {
   return true
 }
 watch(() => [experience.account?.id, getSessionRevision()], syncAccountScope, { flush: 'sync' })
-onShow(syncAccountScope)
+onShow(() => {
+  const returning = viewingOpportunities
+  viewingOpportunities = false
+  if (!syncAccountScope() && returning && ready && s.value === 1) load()
+})
 onUnmounted(() => { disposed = true; readRevision++; oppRevision++ })
 </script>
 
@@ -683,4 +753,8 @@ onUnmounted(() => { disposed = true; readRevision++; oppRevision++ })
 .oppc__match { background: $look-green-soft; color: $look-green; font-weight: 700; }
 .opp__empty { border-radius: 20px; border: $look-hairline; box-shadow: $look-shadow; }
 @import './resume-refined.scss';
+.resume-action { display:flex; align-items:center; gap:2px; flex:none; min-height:44px; color:var(--k-red-deep); font-size:13px; font-weight:500; }
+.training-entry { display:flex; align-items:center; gap:8px; min-height:46px; font-size:14px; color:var(--k-ink2); }
+.resume-home .training-entry { border-top:1px solid var(--k-line); }
+.resume-history .training-entry { margin-bottom:8px; padding:0 14px; }
 </style>

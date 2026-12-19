@@ -788,10 +788,14 @@ const whyFor = (seg, i, anyWrite, deepCut) => {
 // 存本机的那几条还要求 setStorageSync 失败时如实提示失败（staff/rooms 的 Vlog 草稿原来吞掉失败照样说"已保存"，已改）。
 // 登记项在代码里消失时下面有一条断言会报出来，免得清单变成永远不收缩的豁免池。
 const LOCAL_ONLY = {
+  // 一键多投改条件仅移除本页尚未投递的勾选。只识别这条提示，其他成功文案仍须检查。
+  'pages/jobs/components/multi-apply.vue#setLimit(editingField.key, option.code)': { text: '已取消不符合当前要求的勾选' },
+  'pages/jobs/components/multi-apply.vue#resetLimits': { text: '已取消不符合当前要求的勾选' },
   'pages/profile/merchant.vue#saveDraft(true)': '入驻表单的本机草稿，存储失败时显示错误。',
   'pages/community/publish.vue#saveDraft': '草稿存本机（setStorageSync），文案写明「仅本机」，失败时提示「草稿保存失败」',
   'pages/wish/publish.vue#saveDraft': '心愿草稿存本机，写入完成后提示「草稿已保存到本机」，失败时明确提示保存失败；下方运行时测试覆盖成功和失败',
   'pages/staff/activities.vue#saveDraft': '同上：活动草稿存本机，文案写明「仅本机」',
+  'pages/staff/jobs.vue#savePublishDraft': '未提交的换工草稿按用户、门店和角色保存在本机，写后回读一致才提示成功。staff-publish-20261018 覆盖失败和未落盘。',
   'pages/staff/rooms.vue#saveVlogDraft': '同上：Vlog 草稿存本机，文案写明「仅本机」',
   'pages/profile/review.vue#saveOffline': '把到店路线存到本机供离线查看，文案写明「已保存到本机」',
   'pages/home/index.vue#clearPrefs': '清空的是 AI 助手本页的输入框（想法、日期、人数），没有要保存到服务端的东西',
@@ -821,12 +825,14 @@ const fakeSuccessClicks = (relPath) => {
   let m
   while ((m = re.exec(template))) {
     const expr = m[1]
-    if (LOCAL_ONLY[relPath + '#' + expr.trim()]) continue
+    const local = LOCAL_ONLY[relPath + '#' + expr.trim()]
+    if (typeof local === 'string') continue
     const segments = collectSegments(expr, script, aliases)
     const anyWrite = segments.some(seg => seg.hasWrite)
     const deepCut = segments.some(seg => seg.deepCut)
     for (const seg of segments) {
       for (const claim of toastClaims(seg.code)) {
+        if (!anyWrite && local?.text === claim.text) continue
         if (!claimsSuccess(claim.text)) continue
         if (!seg.live(claim.index)) continue    // 不可达的代码骗不到用户
         if (seg.settledAt(claim.index)) continue
@@ -1023,6 +1029,8 @@ const enumLiteralsAt = (script, key) => {
   const settledArrays = new Set([...script.matchAll(/(?:const|let)\s+(\w+)\s*=\s*await Promise\.allSettled\(/g)].map(x => x[1]))
   while ((m = direct.exec(script))) {
     const value = m[1].slice(1, -1)
+    // 三元表达式的 .status : 'invalid' 是回退值，和 { status: 'invalid' } 这种请求参数分开。
+    if (script[m.index - 1] === '.' && /^\w+\s*:/.test(m[0])) continue
     const owner = /([\w$]+)\.$/.exec(script.slice(0, m.index))?.[1]
     const indexedOwner = /([\w$]+)\[\d+\]\.$/.exec(script.slice(0, m.index))?.[1]
     if (key === 'status' && (settled.has(owner) || settledArrays.has(indexedOwner)) && ['fulfilled', 'rejected'].includes(value)) continue
@@ -1037,6 +1045,7 @@ test('状态枚举扫描区分 Promise 结果与业务状态，不能放过业�
   assert.deepEqual(enumLiteralsAt("const [rows, cities] = await Promise.allSettled([]); rows.status === 'fulfilled'; cities.status === 'rejected'; job.status === 'aproved'", 'status'), ['aproved'])
   assert.deepEqual(enumLiteralsAt("const r = await Promise.allSettled([]); r[0].status === 'fulfilled'; job.status === 'bad'", 'status'), ['bad'])
   assert.deepEqual(enumLiteralsAt("job.status === 'fulfilled'; const payload = {status: 'rejected'}", 'status'), ['fulfilled', 'rejected'])
+  assert.deepEqual(enumLiteralsAt("const state = ok ? info.value.status : 'invalid'; send({status:'bad'}); item.status === 'typo'", 'status'), ['bad', 'typo'])
 })
 
 // 核心报名 / 岗位流程页面：status 只能是 ApplicationStatus / JobStatus 里的取值
@@ -1058,22 +1067,26 @@ const migrationStatusTokens = () => {
   }
   // 不落库、由接口现算的状态（例如房态日历每天的 past / beyond / closed / full / available）：
   // 取后端扩展模块里 status = "x" / put("status", "x") 的字面量；支付流程 common/pay-flow.js 返回的 { status: 'x' } 同理。
-  const walk = (dir) => {
+  const walk = (dir, sql = false) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, e.name)
-      if (e.isDirectory()) walk(p)
+      if (e.isDirectory()) walk(p, sql)
       else if (e.name.endsWith('.java')) {
         const src = readFileSync(p, 'utf8')
         for (const m of src.matchAll(/\bstatus\s*=\s*"([a-z][a-z0-9_]*)"|put\("status",\s*"([a-z][a-z0-9_]*)"\)/g)) out.add(m[1] || m[2])
+        // 换工主理人成长体系（12-05 第三四批，com.ruoyi.kangaroo.host）的表没写列注释，状态在 SQL 里直接写：status='void'
+        if (sql) for (const m of src.matchAll(/\bstatus\s*=\s*'([a-z][a-z0-9_]*)'/g)) out.add(m[1])
       }
     }
   }
   if (existsSync(EXT_JAVA_DIR)) walk(EXT_JAVA_DIR)
+  if (existsSync(HOST_JAVA_DIR)) walk(HOST_JAVA_DIR, true)
   const payFlow = join(ROOT, 'common', 'pay-flow.js')
   if (existsSync(payFlow)) for (const m of readFileSync(payFlow, 'utf8').matchAll(/status:\s*'([a-z][a-z0-9_]*)'/g)) out.add(m[1])
   return out
 }
 const EXT_JAVA_DIR = join(ROOT, '..', 'RuoYi-Vue', 'ruoyi-kangaroo', 'src', 'main', 'java', 'com', 'ruoyi', 'kangaroo', 'ext')
+const HOST_JAVA_DIR = join(ROOT, '..', 'RuoYi-Vue', 'ruoyi-kangaroo', 'src', 'main', 'java', 'com', 'ruoyi', 'kangaroo', 'host')
 
 const wishCategories = () => {
   const source = readFileSync(join(EXT_JAVA_DIR, 'wish', 'WishService.java'), 'utf8')
@@ -1157,6 +1170,9 @@ test('已接线页面用的后端状态与分类取值都在后端枚举里', ()
   const extSource = name => readFileSync(join(BACKEND_ENUM_DIR, '..', 'ext', name), 'utf8')
   const completedStates = [...extSource('staff/KgWorkEndService.java').matchAll(/"(\w+)"\.equals\(app\.get\("status"\)\)/g)].map(match => match[1])
   const progressStates = [...extSource('operations/OpsDaily.java').matchAll(/"(\w+)"\.equals\(target\.get\("status"\)\)/g)].map(match => match[1])
+  // 违规申诉期在服务端根据状态和截止时间计算，状态值取自该模块的实际判断条件。
+  const sanctionStates = [...extSource('governance/KgMerchantSanctions.java').matchAll(/"(\w+)"\.equals\(c\.get\("status"\)\)/g)].map(match => match[1])
+  assert.ok(sanctionStates.includes('notified'), '须核对商家申诉期后端状态')
   const wishCategoryVocab = new Set([...wishCategories(), ''])
   const bad = []
   for (const rel of WIRED_PAGES) {
@@ -1166,6 +1182,7 @@ test('已接线页面用的后端状态与分类取值都在后端枚举里', ()
       if (key === 'status' && !CORE_STATUS_PAGES.includes(rel)) allowed = extVocab
       if (key === 'status' && rel === 'pages/jobs/interview.vue') allowed = new Set([...allowed, ...completedStates])
       if (key === 'status' && rel === 'pages/staff/operations.vue') allowed = new Set([...allowed, ...progressStates])
+      if (key === 'status' && rel === 'pages/governance/merchant-cases.vue') allowed = new Set([...allowed, ...sanctionStates])
       if (key === 'category' && rel.startsWith('pages/wish/')) allowed = wishCategoryVocab
       for (const value of enumLiteralsAt(script, key)) {
         // 中文字面量是给人看的文案，不是机器取值；只校验 ASCII 小写取值。

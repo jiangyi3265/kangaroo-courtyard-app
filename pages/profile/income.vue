@@ -22,7 +22,7 @@
       <view v-else-if="!rows.length" class="state">
         <view class="state__ico"><k-icon name="wallet-cards" :size="32" color="red" /></view>
         <text class="state__title">{{ emptyParts[0] }}</text><text class="k-meta state__desc">{{ emptyParts[1] }}</text>
-        <k-button v-if="status === 'all'" type="secondary" size="sm" label="看看线上任务" @click="go(R.jobsList + '?type=online')" />
+        <k-button v-if="recruitmentEnabled && status === 'all'" type="secondary" size="sm" label="看看线上任务" @click="go(R.jobsList + '?type=online')" />
       </view>
       <view v-for="incomeRow in rows" :key="incomeRow.settleNo || incomeRow.appId" class="income-row" hover-class="k-press-s" @click="openTask(incomeRow)">
         <view class="income-row__head">
@@ -52,6 +52,7 @@ import { onLoad, onShow, onReachBottom, onPullDownRefresh } from '@dcloudio/uni-
 import { go, toast } from '@/common/screen.js'
 import { apiMyIncome } from '@/common/api.js'
 import { ensureSession } from '@/common/experience.js'
+import { recruitmentEnabled } from '@/common/features.js'
 import { errText } from '@/common/ui.js'
 import R from '@/common/routes.js'
 

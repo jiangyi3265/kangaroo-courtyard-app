@@ -18,7 +18,7 @@ function progressPage(api = {}) {
   const script = parse(progress).descriptor.scriptSetup.content
   const nodes = babelParse(script, {sourceType:'module'}).program.body
   const hooks = {}, routes = [], writes = [], toasts = []
-  const ctx = { ...vue,
+  const ctx = { ...vue, recruitmentEnabled:vue.ref(true),
     useScreen:(_,options)=>{hooks.load=options.onLoad;return vue.ref(1)},
     onShow:f=>{hooks.show=f}, onHide:f=>{hooks.hide=f}, onUnload:f=>{hooks.unload=f}, onShareAppMessage(){},
     getMessageScopeKey:()=> 'test-user', R:{jobInterview:'/interview'}, replace:url=>routes.push(url), toast:t=>toasts.push(t),
@@ -41,6 +41,82 @@ test('从联系门店页返回，报名已约面试则直接显示当前进度',
   page.hooks.hide?.()
   state='interview_booked';page.hooks.show();await settlePage()
   assert.deepEqual(page.routes,['/interview?appId=7'])
+})
+test('确认信息时可主动选择一键多投，复用本次到岗信息，审核完成后清空已选',async()=>{
+  const record={appId:7,jobId:910,jobType:'volunteer',status:'submitted',arrivalDate:'2027-03-08',stayDays:21}
+  let requests=0
+  const page=progressPage({apiApplicationDetail:async()=>({data:{...record}}),apiResume:async()=>{requests++;return {data:{gender:'女'}}}})
+  page.hooks.load({appId:7});page.hooks.show();await settlePage()
+  assert.equal(page.run('canMulti.value'),true)
+  assert.equal(requests,0)
+  page.run("trip.value={city:'大理'}")
+  await page.run('toggleMulti()')
+  assert.equal(page.run('multiPlan.value.city'),'大理')
+  assert.equal(page.run('multiPlan.value.gender'),'女')
+  assert.equal(page.run('multiTick.value'),0)
+  assert.match(progress,/<multi-apply [^>]*:job-id="detail.jobId" :arrival="detail.arrivalDate" :days="Number\(detail.stayDays\)"/)
+  page.run('multiCount.value=2')
+  page.hooks.hide(); record.status='review_passed'; page.hooks.show();await settlePage()
+  assert.equal(page.run('canMulti.value'),false)
+  assert.equal(page.run('multiPlan.value'),null)
+  assert.equal(page.run('multiCount.value'),0)
+  assert.equal(requests,1)
+})
+test('招聘关闭不引导新报名，但已有报名仍能撤回、签约、查看行程或联系门店',async()=>{
+  const enabled=vue.ref(true), links=[], modals=[]
+  const page=progressPage({
+    recruitmentEnabled:enabled, R:{orders:'/orders',jobContract:'/contract',chat:'/chat'},
+    go:url=>links.push(url), uni:{showModal:m=>modals.push(m)},
+    apiApplicationDetail:async()=>({data:{appId:7,jobId:910,jobType:'volunteer',status:'submitted',arrivalDate:'2027-03-08',stayDays:21}}),
+    apiResume:async()=>({data:{gender:'女'}})
+  })
+  page.hooks.load({appId:7});page.hooks.show();await settlePage()
+  await page.run('toggleMulti()')
+  page.run('multiCount.value=2')
+  assert.equal(page.run('canMulti.value'),true)
+  enabled.value=false
+  assert.equal(page.run('canMulti.value'),false)
+  assert.equal(page.run('multiPlan.value'),null)
+  assert.equal(page.run('multiCount.value'),0)
+  assert.equal(page.run('canWithdraw.value'),true)
+  page.run('withdraw()')
+  assert.doesNotMatch(modals[0].content,/重新/)
+  for(const status of ['submitted','review_rejected','withdrawn','terminated']) {
+    page.run("detail.value.status='"+status+"'")
+    assert.equal(page.run('leftActionText.value'),'查看我的行程')
+    page.run('onLeftAction()')
+    assert.equal(links.pop(),'/orders?cat=volunteer')
+    assert.doesNotMatch(page.run('heroDesc.value'),/重新报名|其他岗位/)
+  }
+  page.run("detail.value.status='review_rejected'")
+  assert.doesNotMatch(page.run('flowTip.value'),/其他岗位/)
+  assert.equal(page.run('actions.value.map(a=>a.text).join()'),'查看我的行程,联系门店')
+  page.run('actions.value[1].fn()')
+  assert.equal(links.pop(),'/chat?appId=7')
+  page.run("detail.value.status='store_confirmed';onLeftAction()")
+  assert.equal(links.pop(),'/contract?appId=7')
+  enabled.value=true
+  page.run("detail.value.status='withdrawn'")
+  assert.equal(page.run('leftActionText.value'),'重新报名')
+})
+
+test('线上任务、已撤回、拒绝、终止和没有到岗时间的报名不会误开多投',async()=>{
+  for(const change of [{jobType:'online'},{status:'withdrawn'},{status:'review_rejected'},{status:'terminated'},{arrivalDate:null}]) {
+    const record={appId:7,jobId:910,jobType:'volunteer',status:'submitted',arrivalDate:'2027-03-08',stayDays:21,...change}
+    const page=progressPage({apiApplicationDetail:async()=>({data:record}),apiMyOnline:async()=>({data:null})})
+    page.hooks.load({appId:7});page.hooks.show();await settlePage()
+    assert.equal(page.run('canMulti.value'),false)
+  }
+})
+test('离开进度页后到达的简历不能打开多投',async()=>{
+  let done
+  const page=progressPage({apiApplicationDetail:async()=>({data:{appId:7,jobId:3,jobType:'parttime',status:'submitted',arrivalDate:'2027-03-08',stayDays:21}}),
+    apiResume:()=>new Promise(resolve=>{done=resolve})})
+  page.hooks.load({appId:7});page.hooks.show();await settlePage()
+  const opening=page.run('toggleMulti()')
+  page.hooks.hide();done({data:{gender:'女'}});await opening
+  assert.equal(page.run('multiPlan.value'),null)
+  assert.equal(page.run('multiLoading.value'),false)
 })
 test('离开报名进度后，迟到的详情不会把用户带回面试页',async()=>{
   let finish

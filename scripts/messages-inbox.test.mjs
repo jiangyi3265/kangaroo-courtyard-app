@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
+import { installMessageSelection } from './message-selection-fixture.mjs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
@@ -72,6 +73,18 @@ test('消息页和子页的分组口径一致，且与服务端 bucketOf 相同'
     assert.equal(main(m, true), staff, `员工身份 ${category}/${bizType}`)
     assert.equal(inbox(m, false), user, `子页 用户身份 ${category}/${bizType}`)
     assert.equal(inbox(m, true), staff, `子页 员工身份 ${category}/${bizType}`)
+  }
+})
+
+test('商家活动提交和审核结果归员工平台通知，活动报名与用户消息仍在原处', () => {
+  for (const page of [MAIN, INBOX]) {
+    const { bucketOf } = pick(page, ['bucketOf'])
+    for (const title of ['有商家活动待审核', '商家活动已提交审核', '活动已通过审核，开始报名', '活动未通过审核']) {
+      const m = { category: 'system', bizType: 'activity', title }
+      assert.equal(bucketOf(m, true), 'system')
+      assert.equal(bucketOf(m, false), 'main')
+    }
+    assert.equal(bucketOf({ category: 'system', bizType: 'activity', title: '活动有新报名' }, true), 'apply')
   }
 })
 
@@ -248,16 +261,16 @@ test('入口角标：有 buckets 用服务端分组数；老接口（没有 buck
 })
 
 // 执行完整子页脚本，观察实际的读写请求和刷新后的行状态。
-function inboxPage({ paged = true, mark = async () => {} } = {}) {
-  const calls = { pages: [], reads: [], groups: [], previews: [] }
-  const records = Array.from({length: 23}, (_, i) => ({
+function inboxPage({ paged = true, mark = async () => {}, mode = 'user', messages } = {}) {
+  const calls = { pages: [], reads: [], groups: [], previews: [], routes: [] }
+  const records = messages || Array.from({length: 23}, (_, i) => ({
     id:i+1, read:i===2, category:'system', title:'通知 '+(i+1), content:'通知正文'
   }))
   const src = sfc.parse(read(INBOX)).descriptor.scriptSetup.content
   const nodes = sfc.babelParse(src, {sourceType:'module'}).program.body
-  const sandbox = { ...require('vue'), R, experience:{account:{id:7},mode:'user'}, getMessageScopeKey:()=> 'user-7',
+  const sandbox = { ...require('vue'), R, experience:{account:{id:7},mode}, getMessageScopeKey:()=> mode+'-7',
     ensureSession:async()=>{}, onLoad(){}, onShow(){}, onHide(){}, onUnload(){}, onReachBottom(){},
-    toast(){}, refreshUnread(){}, showMessagePreview:m=>calls.previews.push(m), messageWording:m=>m, absUrl:x=>x,
+    toast(){}, refreshUnread(){}, showMessagePreview:m=>{calls.previews.push(m);return m}, go:route=>calls.routes.push(route), messageWording:m=>m, absUrl:x=>x,
     apiMessageSummary:async()=>({buckets:{system:{unread:records.filter(m=>!m.read).length}}}),
     apiMessages:async (_mode,_category,{page,size})=>{
       calls.pages.push(page)
@@ -268,11 +281,28 @@ function inboxPage({ paged = true, mark = async () => {} } = {}) {
     apiMarkRead:async id=>{calls.reads.push(id);await mark(id);records.find(m=>m.id===id).read=true;return {data:{updated:1}}}
   }
   const context=vm.createContext(sandbox)
+  installMessageSelection(sandbox)
   const script=nodes.filter(n=>n.type!=='ImportDeclaration').map(n=>src.slice(n.start,n.end)).join('\n')
-  const subject=vm.runInContext(script+"\n;({load,open,rows})",context)
+  const subject=vm.runInContext(script+"\n;({load,open,rows,openPreviewDetail})",context)
   return {...subject,calls,unread:()=>Array.from(subject.rows.value.filter(m=>m.fresh),m=>m.id)}
 }
 const settleInbox = ()=>new Promise(resolve=>setImmediate(resolve))
+
+test('城市鼠点平台通知查看商家活动，保留活动和门店编号，不进入审核页', async () => {
+  const route = '/pages/staff/activities?s=4&id=68&storeId=150'
+  const h = inboxPage({ mode: 'staff', paged: false, messages: [
+    { id: 4, category: 'system', bizType: 'activity', read: false, title: '商家活动已提交审核', content: '公园徒步等待平台审核', route }
+  ] })
+  await h.load(false)
+  assert.equal(h.rows.value.length, 1)
+  h.open(h.rows.value[0])
+  await settleInbox()
+  assert.deepEqual(h.calls.reads, [4])
+  assert.equal(h.calls.previews[0].title, '商家活动已提交审核')
+  assert.deepEqual(h.calls.routes, [])
+  h.openPreviewDetail()
+  assert.deepEqual(h.calls.routes, [route])
+})
 
 test('打开子页和翻页都保留未读状态，点开一条只标记这一条',async()=>{
   const h=inboxPage()
@@ -318,11 +348,14 @@ test('单条标记失败后仍未读，再次点开才重试该条',async()=>{
   assert.ok(h.unread().includes(1) && h.unread().includes(21))
 })
 
-test('pages.json：三个子页在 pages/notice 分包里，进消息页预下载这个分包，状态样例页移出主包', () => {
+test('消息页可达统一微信提醒、普通咨询和客服工作台，继续预下载通知分包', () => {
   const pages = JSON.parse(read('pages.json'))
   assert.ok(!pages.pages.some((p) => p.path === 'pages/system/states'), '状态样例页还在主包')
   const notice = pages.subPackages.find((p) => p.root === 'pages/notice')
-  assert.deepEqual(notice.pages.map((p) => p.path), ['index', 'inbox', 'support', 'states'])
+  assert.deepEqual(notice.pages.map((p) => p.path), ['care-chat', 'feedback', 'care-desk', 'index', 'inbox', 'support', 'states'])
+  assert.equal(R.feedback, '/pages/notice/feedback')
+  assert.ok(pages.subPackages.find(p => p.root === 'pages/profile').pages.some(p => p.path === 'subscriptions'))
+  assert.ok(read(MAIN).includes("go('/pages/profile/subscriptions')"))
   assert.deepEqual(pages.preloadRule['pages/messages/index'], { network: 'all', packages: ['pages/notice'] })
   for (const key of ['inbox', 'support', 'states', 'notice']) {
     const route = R[key].replace(/^\//, '')

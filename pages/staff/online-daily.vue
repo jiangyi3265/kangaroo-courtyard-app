@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page online-daily">
+  <view class="k-page staff-surface online-daily">
     <k-topbar title="线上任务概况" back />
     <view class="k-body k-pad-tab od-body">
       <view class="od-heading"><view><text class="od-city">{{ data.city || '当地' }} · 线上任务招募</text><text class="od-meta">{{ data.date || '' }} · 本城市合作门店</text></view><view class="od-refresh" hover-class="k-press" @click="load">{{ loading ? '更新中…' : '刷新' }}</view></view>

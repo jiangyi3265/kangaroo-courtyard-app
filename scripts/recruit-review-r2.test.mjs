@@ -15,6 +15,9 @@ import assert from 'node:assert/strict'
 import { remainingHeadcount } from '../pages/jobs/store-page.js'
 import * as applyFlow from '../pages/jobs/apply-flow.js'
 import * as multiApply from '../pages/jobs/multi-apply.js'
+import * as cityModel from '../common/city-picker-model.js'
+import { coordinatorCity } from '../pages/jobs/city-coordinator.js'
+import { parseTencentMeeting } from '../common/meeting.js'
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const JAVA = path.resolve(APP, '../RuoYi-Vue/ruoyi-kangaroo/src/main/java/com/ruoyi/kangaroo')
@@ -64,6 +67,55 @@ test('义工改期后，先前发起的会议刷新不能把旧会议号显示�
   assert.equal(h.run('meetingRefreshing.value'),false)
 })
 
+test('候场返回核对失败时旧号不可进入或复制，重试成功只打开新号', async t => {
+  const joins = [], pending = []
+  let hide, show
+  const h = runSetup('pages/jobs/interview.vue', {
+    useScreen: () => vue.ref(1), experience: {account:{id:18}}, toast() {},
+    onShow: fn => { show = fn }, onHide: fn => { hide = fn },
+    parseTencentMeeting, openTencentMeeting: m => joins.push(m.code),
+    apiApplicationDetail: () => new Promise((resolve, reject) => pending.push({resolve, reject}))
+  })
+  t.after(h.stop)
+  h.run("appId.value=5; loadState.value='ready'; detail.value={status:'interview_booked',interview:{meetingInfo:'腾讯会议号：900000001'}}")
+  hide()
+  const returned = show()
+  h.run('joinMeeting(); copyCode()')
+  pending[0].reject(new Error('断网'))
+  await returned
+  h.run('joinMeeting(); copyCode()')
+  assert.equal(h.run('meetingInfo.value'), '')
+  assert.deepEqual(joins, [])
+  assert.match(h.run('lobbyHint.value'), /刷新失败/)
+  const retry = h.run('refreshMeetingInfo(true)')
+  pending[1].resolve({data:{status:'interview_booked',interview:{meetingInfo:'腾讯会议号：900000002'}}})
+  await retry
+  h.run('joinMeeting()')
+  assert.deepEqual(joins, ['900000002'])
+})
+
+test('首次候场取数被切后台打断，回来遇到断网后结束加载，忽略先前响应', async t => {
+  const pending = []
+  let hide, show
+  const h = runSetup('pages/jobs/interview.vue', {
+    useScreen: () => vue.ref(1), experience: {account:{id:18}}, toast() {},
+    onShow: fn => { show = fn }, onHide: fn => { hide = fn },
+    apiApplicationDetail: () => new Promise((resolve, reject) => pending.push({resolve, reject}))
+  })
+  t.after(h.stop)
+  const first = h.run('appId.value=5; loadDetail()')
+  hide()
+  const returned = show()
+  pending[1].reject(new Error('断网'))
+  await returned
+  pending[0].resolve({data:{status:'interview_booked', interview:{meetingInfo:'腾讯会议号：900000001'}}})
+  await first
+  assert.equal(h.run('meetingRefreshing.value'), false)
+  assert.equal(h.run('loadState.value'), 'failed')
+  assert.match(h.run('lobbyHint.value'), /刷新失败/)
+  assert.equal(h.run('detail.value'), null)
+})
+
 function interviewNotificationFixture() {
   let pageLoad, unload
   const currentStore = 11, requests = [], detailRequests = []
@@ -94,8 +146,7 @@ test('报名人从续期提醒打开自己的报名；在岗优先显示续期�
   })
   t.after(page.stop)
   const preview = vm.runInNewContext(src('common/message-preview.js')
-    .replace(/^import .*$/gm, '').replace('export function', 'function') + '\nshowMessagePreview', {
-    uni: { showModal: opts => opts.success({ confirm: true }) },
+    .replace(/^import .*$/gm, '').replace('export function', 'function') + '\n({showMessagePreview, go})', {
     go: route => {
       const url = new URL(route, 'https://example.invalid')
       assert.equal(url.pathname, '/pages/jobs/interview')
@@ -103,10 +154,10 @@ test('报名人从续期提醒打开自己的报名；在岗优先显示续期�
     }
   })
   const inbox = runSetup('pages/notice/inbox.vue', {
-    experience: { mode: 'user', account: { id: 18 } }, showMessagePreview: preview
+    experience: { mode: 'user', account: { id: 18 } }, ...preview
   })
   t.after(inbox.stop)
-  const openNotification = () => inbox.run("open({id:93,read:true,title:'请确认换工续期',route:'/pages/jobs/interview?appId=41&focus=renewal'})")
+  const openNotification = () => inbox.run("open({id:93,read:true,title:'请确认换工续期',route:'/pages/jobs/interview?appId=41&focus=renewal'}); openPreviewDetail()")
   openNotification()
   await flushPage()
   assert.deepEqual(requests, ['41'])
@@ -127,18 +178,17 @@ test('报名人从续期提醒打开自己的报名；在岗优先显示续期�
 
 test('从面试通知打开报名门店，日程故障时仍能打开指定面试；退出后重进只显示新消息', async (t) => {
   const preview = vm.runInNewContext(src('common/message-preview.js')
-    .replace(/^import .*$/gm, '').replace('export function', 'function') + '\nshowMessagePreview', {
-    uni: {showModal: options => options.success({confirm: true})},
+    .replace(/^import .*$/gm, '').replace('export function', 'function') + '\n({showMessagePreview, go})', {
     go: route => openInterview(Object.fromEntries(new URL(route, 'https://example.invalid').searchParams))
   })
   const inbox = runSetup('pages/notice/inbox.vue', {
-    experience: {mode:'staff', account:{id:7}}, showMessagePreview: preview
+    experience: {mode:'staff', account:{id:7}}, ...preview
   })
   t.after(inbox.stop)
   const first = interviewNotificationFixture()
   let openInterview = first.open
   t.after(first.stop)
-  inbox.run("open({id:1,read:true,title:'面试安排',route:'/pages/staff/interviews?id=93&storeId=22'})")
+  inbox.run("open({id:1,read:true,title:'面试安排',route:'/pages/staff/interviews?id=93&storeId=22'}); openPreviewDetail()")
   await flushPage()
   assert.deepEqual(first.requests,[22])
   assert.deepEqual(first.detailRequests.map(r => r.id),[93])
@@ -146,7 +196,7 @@ test('从面试通知打开报名门店，日程故障时仍能打开指定面�
   const next = interviewNotificationFixture()
   t.after(next.stop)
   openInterview = next.open
-  inbox.run("open({id:2,read:true,title:'面试安排',route:'/pages/staff/interviews?id=94&storeId=22'})")
+  inbox.run("open({id:2,read:true,title:'面试安排',route:'/pages/staff/interviews?id=94&storeId=22'}); openPreviewDetail()")
   await flushPage()
   next.detailRequests[0].resolve({data:{interviewId:94,storeId:22}})
   first.detailRequests[0].resolve({data:{interviewId:93,storeId:22}})
@@ -206,6 +256,83 @@ test('切换账号后迟到的简历不会覆盖新账号；线上投递回包�
   assert.equal(h.run('saved.value'), false)
   assert.equal(h.run('appId.value'), null)
   assert.deepEqual(writes, [])
+})
+
+test('一键多投切换地区、切换类型、加载下一页时均保留原岗条件，投递前确认', async t => {
+  const requests = [], sent = []
+  const job = { jobType: 'volunteer', city: '平潭县', roomType: 'double', restMode: '4-1' }
+  const h = runSetup('pages/jobs/components/multi-apply.vue', {
+    ...multiApply, coordinatorCity, experience: {}, defineOptions() {}, defineEmits: () => () => {},
+    defineProps: () => ({ job, jobId: 4, gender: '女', days: 30, arrival: '2027-01-02', submitTick: 0 }),
+    apiMyApplications: async () => ({ data: [{ jobId: 2 }] }),
+    apiJobList: async query => {
+      requests.push(query)
+      const rows = Array.from({ length: 12 }, (_, i) => ({ ...job, status: 'published', jobId: 12 * (query.pageNum - 1) + i + 1 }))
+      rows[0].restMode = '5-2'
+      rows[2].roomType = 'triple'
+      rows[4].roomType = ''
+      rows[5].roomType = 'single'
+      return { rows, hasMore: query.pageNum === 1 }
+    },
+    absUrl: x => x, todayCn: () => '2026-12-13', toast() {}, bindShareAfterApply() {},
+    apiSubmitApplication: async body => { sent.push(body); return { data: {appId: 10} } }
+  })
+  t.after(h.stop)
+  await flushPage()
+  assert.deepEqual([...h.run('cards.value.map(row => row.jobId)')], [6,7,8,9,10])
+  assert.equal(h.run('cards.value[0].conditions'), '单人间 · 做四休一')
+  h.run("toggle(cards.value[0]); cityOpen.value = true; pickCity('厦门')")
+  await flushPage()
+  assert.equal(h.run('cityOpen.value'), false)
+  h.run("pickType('parttime')")
+  await flushPage()
+  await h.run('more()')
+  h.run("pickCity('')")
+  await flushPage()
+  assert.deepEqual(requests.map(q => [q.cities, q.type, q.pageNum]), [
+    ['平潭', 'volunteer', 1], ['厦门', 'volunteer', 1], ['厦门', 'parttime', 1], ['厦门', 'parttime', 2], [undefined, 'parttime', 1]
+  ])
+  assert.ok(requests.every(q => q.roomTypes === 'single,double' && q.restModes === '1-2,1-1,2-1,3-1,4-1' && q.gender === 'F'))
+  h.run('submit()')
+  assert.equal(sent.length, 0)
+  await h.run('send()')
+  assert.deepEqual(sent.map(row => row.jobId), [6])
+})
+
+test('一键多投进度入口缺条件时先取详情，失败不展示未筛选岗位', async t => {
+  const requests = []
+  let failed = true
+  const h = runSetup('pages/jobs/components/multi-apply.vue', {
+    ...multiApply, coordinatorCity, experience: {}, defineOptions() {}, defineEmits: () => () => {},
+    defineProps: () => ({ job: { jobType: 'fulltime' }, jobId: 4 }), apiMyApplications: async () => ({ data: [] }),
+    apiJobDetail: async () => failed ? {} : {data: { roomType: 'quad', restMode: '1-2' }},
+    apiJobList: async query => { requests.push(query); return { rows: [] } }
+  })
+  t.after(h.stop)
+  await flushPage()
+  assert.equal(h.run('listState.value'), 'failed')
+  assert.equal(requests.length, 0)
+  failed = false
+  await h.run('load()')
+  assert.equal(requests[0].roomTypes, 'single,double,triple,quad')
+  assert.equal(requests[0].restModes, '1-2')
+})
+
+test('一键多投城市弹层保留业务城市，支持拼音搜索与重试', async t => {
+  let failed = true
+  const h = runSetup('pages/jobs/components/multi-apply-city.vue', {
+    ...cityModel, defineOptions() {}, defineEmits: () => () => {}, defineProps: () => ({ type: 'volunteer' }),
+    loadJobCities: async () => { if (failed) throw Error('offline'); return [{name: '厦门'}, {name: '平潭'}] },
+    loadJobCityDirectory: async () => ({all: [{name:'厦门', pinyin:'xiamen'}, {name:'平潭', pinyin:'pingtan'}, {name:'厦门镇'}]})
+  })
+  t.after(h.stop)
+  await flushPage()
+  assert.equal(h.run('state.value'), 'failed')
+  failed = false
+  await h.run('load()')
+  assert.equal(h.run('options.value.length'), 2)
+  h.run("keyword.value = 'xiamen'")
+  assert.deepEqual([...h.run('options.value.map(item => item.name)')], ['厦门'])
 })
 
 test('多店投递中切换账号，已发的一笔结束后停止后续投递，旧报名也不会绑定到新账号', async (t) => {
@@ -328,4 +455,141 @@ test('招聘区原本是 CRLF 的后端文件仍是 CRLF', () => {
     for (let i = 0; i < b.length; i++) if (b[i] === 10) { lf++; if (i > 0 && b[i - 1] === 13) crlf++ }
     assert.ok(lf > 0 && crlf === lf, `${rel}: ${crlf}/${lf} 行是 CRLF`)
   }
+})
+
+test('一键多投在空列表主动降低住宿和排班，恢复时移除不合条件的勾选，保留城市和性别', async t => {
+  const notices=[], submitted=[], requests=[], job={jobType:'volunteer',city:'平潭',roomType:'single',restMode:'1-2'}
+  const h=runSetup('pages/jobs/components/multi-apply.vue',{
+    ...multiApply,coordinatorCity,experience:{},defineOptions(){},defineEmits:()=>()=>{},absUrl:x=>x,
+    toast:msg=>notices.push([msg,h.run('picks.value.length')]),
+    apiSubmitApplication:args=>submitted.push(args),
+    defineProps:()=>({job,jobId:9,gender:'女',submitTick:0}),
+    apiMyApplications:async()=>({data:[{jobId:3}]}),
+    apiJobList:async params=>{
+      requests.push(params)
+      return {rows:[1,2,3,9].map(jobId=>({...job,jobId,roomType:jobId===2?'triple':'double',restMode:'2-1',status:'published'}))}
+    }
+  })
+  t.after(h.stop)
+  await flushPage()
+  assert.equal(h.run('cards.value.length'),0)
+  assert.equal(h.run('adjustable.value'),true)
+  await h.run("setLimit('roomType','double')")
+  assert.equal(h.run('cards.value.length'),0)
+  await h.run("setLimit('restMode','2-1')")
+  assert.equal(requests.at(-1).roomTypes,'single,double')
+  assert.equal(requests.at(-1).restModes,'1-2,1-1,2-1')
+  assert.deepEqual([...h.run('cards.value.map(item=>item.jobId)')],[1])
+  h.run('toggle(cards.value[0])')
+  await h.run("setLimit('roomType','')")
+  assert.equal(requests.at(-1).roomTypes,undefined)
+  assert.equal(h.run('cards.value.length'),2)
+  assert.equal(h.run('picks.value.length'),1)
+  // 放宽条件时保留勾选且不发提示，收紧条件只去掉不再符合的三人间。
+  assert.deepEqual(notices,[])
+  h.run('toggle(cards.value.find(item=>item.jobId===2))')
+  assert.equal(h.run('picks.value.length'),2)
+  await h.run("setLimit('roomType','double')")
+  assert.deepEqual([...h.run('picks.value.map(row=>row.jobId)')],[1])
+  assert.deepEqual(notices,[['已取消不符合当前要求的勾选',1]])
+  await h.run('resetLimits()')
+  assert.deepEqual(notices,[['已取消不符合当前要求的勾选',1],['已取消不符合当前要求的勾选',0]])
+  assert.deepEqual(submitted,[])
+  assert.equal(h.run('picks.value.length'),0)
+  assert.equal(h.run('relaxed.value'),false)
+  assert.equal(requests.at(-1).restModes,'1-2')
+  assert.equal(requests.at(-1).roomTypes,'single')
+  assert.ok(requests.every(q=>q.cities==='平潭' && q.gender==='F' && q.pageNum===1))
+  assert.equal(job.roomType,'single')
+  assert.equal(job.restMode,'1-2')
+})
+
+test('一键多投未填条件时也能展开两项，切换选项不提交、不改变原岗位', async t => {
+  const job = { jobType: 'volunteer', city: '平潭', roomType: null, restMode: '' }
+  const requests = []
+  const h = runSetup('pages/jobs/components/multi-apply.vue', {
+    ...multiApply, coordinatorCity, experience: {}, defineOptions() {}, defineEmits: () => () => {},
+    defineProps: () => ({ job, jobId: 9, gender: '女', submitTick: 0 }),
+    apiMyApplications: async () => ({data: []}),
+    apiSubmitApplication: () => assert.fail('尚未确认，不可投递'),
+    apiJobList: async q => { requests.push(q); return { rows: [] } }
+  })
+  t.after(h.stop)
+  await flushPage()
+  assert.deepEqual([...h.run('limitFields.value.map(field => field.label)')], ['不限','不限'])
+  h.run("toggleLimit('roomType')")
+  assert.deepEqual([...h.run('editingField.value.options.map(opt => opt.code)')], ['single','double','triple','quad',''])
+  await h.run("setLimit('roomType','double')")
+  assert.equal(h.run('editingField.value'), undefined)
+  h.run("toggleLimit('restMode')")
+  assert.equal(h.run('editingField.value.options.length'), 8)
+  await h.run("setLimit('restMode','4-1')")
+  assert.equal(requests.at(-1).roomTypes, 'single,double')
+  assert.equal(requests.at(-1).restModes, '1-2,1-1,2-1,3-1,4-1')
+  await h.run('resetLimits()')
+  assert.equal(requests.at(-1).roomTypes, undefined)
+  assert.equal(requests.at(-1).restModes, undefined)
+  assert.equal(job.roomType, null)
+  assert.equal(job.restMode, '')
+})
+
+test('审核进度重新打开一键多投，原条件读取失败重试前不降为不限', async t => {
+  const job = { jobType:'volunteer', city:'长沙' }
+  let reads = 0
+  const requests = []
+  const h = runSetup('pages/jobs/components/multi-apply.vue', {
+    ...multiApply, coordinatorCity, experience: {}, defineOptions() {}, defineEmits: () => () => {},
+    defineProps: () => ({job, jobId: 9, submitTick: 0}),
+    apiMyApplications: async () => ({data: []}),
+    apiJobDetail: async () => ({data: ++reads === 1 ? {} : {roomType: 'multi', restMode: '2-1'}}),
+    apiJobList: async q => { requests.push(q); return {rows: []} }
+  })
+  t.after(h.stop)
+  await flushPage()
+  assert.equal(h.run('listState.value'), 'failed')
+  assert.equal(requests.length, 0)
+  await h.run('load()')
+  assert.equal(requests[0].roomTypes, 'multi')
+  assert.equal(requests[0].restModes, '1-2,1-1,2-1')
+  h.run("toggleLimit('roomType')")
+  assert.deepEqual([...h.run('editingField.value.options.map(opt => opt.text)')], ['多人间', '不限'])
+  await h.run("setLimit('roomType','')")
+  assert.equal(requests.at(-1).roomTypes, undefined)
+  assert.equal(requests.at(-1).restModes, '1-2,1-1,2-1')
+})
+
+test('线下岗位详情使用公开名片，无城市鼠时不拿同城其他工作人员或大区经理代替', async t => {
+  let count=0
+  const props=vue.reactive({contact:{kind:'manager',name:'朵朵',avatar:'a.jpg',rating:4.5}})
+  const path='pages/jobs/components/city-coordinator.vue'
+  const h=runSetup(path,{
+    defineOptions(){}, defineProps:()=>props, absUrl:x=>'https://test.example/'+x,
+    apiCityCoordinator:async()=>{count++;return {data:{name:'其他人'}}}
+  })
+  t.after(h.stop)
+  const {renderToString}=require('vue/server-renderer')
+  const render=vue.compile(compiler.parse(src(path)).descriptor.template.content,{isCustomElement:()=>true})
+  const card=()=>renderToString(vue.h({render,setup:()=>h.run('({contact:props.contact,hasMouse,rating,contactName,avatarError,absUrl})')}))
+  assert.equal(h.run('contactName.value'),'城市鼠——朵朵')
+  const html=await card()
+  assert.match(html,/城市鼠——朵朵/)
+  assert.match(html,/src="https:\/\/test.example\/a.jpg"/)
+  assert.match(html,/4\.5 分/)
+  h.run('avatarError.value=true')
+  props.contact={kind:'manager',name:'小雨',avatar:'b.jpg'}
+  await vue.nextTick()
+  assert.equal(h.run('avatarError.value'),false)
+  assert.equal(h.run('contactName.value'),'城市鼠——小雨')
+  assert.match(await card(),/暂无评分/)
+  for (const contact of [{kind:'city_lead',name:'大区经理'}, {kind:'service'},undefined]) {
+    props.contact=contact
+    assert.equal(h.run('contactName.value'),'袋鼠官方客服')
+    const fallback=await card()
+    assert.match(fallback,/袋鼠官方客服/)
+    assert.doesNotMatch(fallback,/城市鼠——|大区经理|coordinator__rating/)
+  }
+  assert.equal(count,0)
+  const tpl=src('pages/jobs/detail.vue')
+  assert.ok(tpl.indexOf('class="sp-stats__row"') < tpl.indexOf('class="sp-card sp-location"'))
+  assert.match(tpl, /:contact="detail.jobCoordinator"/)
 })

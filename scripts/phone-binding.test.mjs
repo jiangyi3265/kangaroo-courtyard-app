@@ -16,7 +16,7 @@ function fixture(overrides = {}) {
   const bound = { id: 'user-1', phoneBound: true, phone: '138****1234', staffGrants: [] }
   const bind = createPhoneBinding({
     restore: async () => calls.push('restore'),
-    login: async () => { calls.push('login'); state.account = { id: 'user-1' } },
+    login: async (_,options) => { calls.push('login'); await options.beforeCommit?.('pending-token'); state.account = { id: 'user-1' } },
     account: () => state.account,
     verify: async code => { calls.push(['verify', code]); return { data: bound } },
     accept: account => { calls.push('accept'); state.accepted = account; state.account = account },
@@ -68,6 +68,22 @@ test('native failures explain the next step without logging in or revealing call
   assert.deepEqual(f.calls, [])
 })
 
+test('native button errors carry only a numeric diagnostic and the actual channel, never exchange a code', async t => {
+  const original = globalThis.wx
+  t.after(() => { if (original === undefined) delete globalThis.wx; else globalThis.wx = original })
+  globalThis.wx = { getAccountInfoSync: () => ({ miniProgram: { envVersion: 'trial', version: '2026.12.14.4' } }) }
+  const f = fixture()
+  await assert.rejects(f.bind({ type: 'error', detail: { code: 'should-not-be-accepted', errCode: 108,
+    errMsg: 'getPhoneNumber:fail sensitive-data' } }, consent), error => {
+    assert.match(error.message, /网络.*108.*体验版 2026\.12\.14\.4/)
+    assert.doesNotMatch(error.message, /sensitive|should-not-be-accepted/)
+    return true
+  })
+  await assert.rejects(f.bind({ type: 'error', detail: { code: 'should-not-be-accepted' } }, consent), /微信弹窗.*客服/)
+  assert.deepEqual(f.calls, [])
+  assert.equal(await f.bind(authorized('new-code'), consent), f.bound)
+})
+
 test('a fresh successful callback works after a native network error', async () => {
   const f = fixture()
   await assert.rejects(f.bind({ detail: { errno: 108 } }, consent), /网络/)
@@ -79,8 +95,9 @@ test('record consent after login and before exchanging a fresh phone code', asyn
   const f = fixture()
   const conflict = Object.assign(new Error('需重新阅读协议'), { code: 409 })
   let currentTerms = false
-  const opts = { agreed: true, beforeVerify: async () => {
-    assert.equal(f.state.account.id, 'user-1')
+  const opts = { agreed: true, beforeVerify: async token => {
+    assert.equal(token, 'pending-token')
+    assert.equal(f.state.account, null)
     f.calls.push('consent')
     if (!currentTerms) throw conflict
   } }
@@ -90,19 +107,20 @@ test('record consent after login and before exchanging a fresh phone code', asyn
   assert.deepEqual(f.calls, ['restore', 'login', 'consent'])
   currentTerms = true
   await f.bind(authorized('fresh'), opts)
-  assert.deepEqual(f.calls.slice(3), ['restore', 'consent', ['verify', 'fresh'], 'accept'])
+  assert.deepEqual(f.calls.slice(3), ['restore', 'login', 'consent', ['verify', 'fresh'], 'accept'])
 })
 
 test('leaving the page or switching accounts while consent is pending prevents phone exchange', async () => {
   for (const kind of ['unload', 'switch']) {
     const f = fixture()
+    f.state.account = { id: 'user-1' }
     let visible = true
     const opts = { agreed: true, isCurrent: () => visible, beforeVerify: async () => {
       if (kind === 'unload') visible = false
       else f.state.account = { id: 'user-2' }
     } }
     await assert.rejects(f.bind(authorized('unused'), opts), /已变化/)
-    assert.deepEqual(f.calls, ['restore', 'login'])
+    assert.deepEqual(f.calls, ['restore'])
   }
 })
 
@@ -194,6 +212,39 @@ function runtime() {
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const reply = (req, body) => req.success({ data: body })
 const staffAccount = { id: 'staff', phoneBound: false, staffGrants: [{ active: true }] }
+
+test('new phone login holds its token until consent succeeds and never verifies a phone after a conflict', async t => {
+  t.after(() => { session.logout(); delete globalThis.uni })
+  for (const code of [409, 200]) {
+    const requests = runtime()
+    const pending = bindWechatPhone(authorized('phone-code'), {
+      agreed: true,
+      beforeVerify: legalLoginToken => request.post('/app/me/consent/legal', {}, { legalLoginToken })
+    })
+    await flush()
+    reply(requests[0], { code: 200, token: 'temporary-test-token', account: staffAccount })
+    await flush()
+    assert.equal(request.getToken(), null)
+    assert.equal(session.experience.account, null)
+    assert.equal(requests[1].header['X-App-Token'], 'temporary-test-token')
+    assert.ok(requests[1].url.endsWith('/app/me/consent/legal'))
+    reply(requests[1], { code })
+    if (code === 409) {
+      await assert.rejects(pending, error => error.code === 409)
+      assert.equal(request.getToken(), null)
+      assert.equal(session.experience.account, null)
+      assert.equal(requests.length, 2)
+    } else {
+      await flush()
+      assert.equal(request.getToken(), 'temporary-test-token')
+      assert.ok(requests[2].url.endsWith('/app/auth/phone-verify'))
+      reply(requests[2], { code: 200, data: { ...staffAccount, phoneBound: true, phone: '138****1234' } })
+      assert.equal((await pending).phoneBound, true)
+      assert.equal(session.hasStaffAccess.value, true)
+      assert.equal(requests.length, 3)
+    }
+  }
+})
 
 test('logout while wx.login is pending prevents even the login request', async () => {
   const requests = runtime()

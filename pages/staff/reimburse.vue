@@ -3,7 +3,7 @@
   <page-meta :page-style="dateOpen ? 'overflow: hidden' : ''" />
   <!-- page-meta 必须是页面第一个节点。日历开着时锁住页面滚动；只在小程序里加，网页版用 lockPageScroll 锁 body（同 jobs.vue） -->
   <!-- #endif -->
-  <view class="k-page rb">
+  <view class="k-page staff-surface rb">
     <!-- 填写屏不出浮动客服钮（主线定的：字段从屏幕边开始，钮会压字）。小院主理人是员工，操作条里也没有客服钮，提交按钮占满 -->
     <k-topbar v-if="mode === 'form'" :title="rowId ? '修改后再交' : '新增报销'" back custom-back :fab="false" @back="leaveForm" />
     <k-topbar v-else :title="mode === 'detail' ? '报销详情' : '采购报销'" back />

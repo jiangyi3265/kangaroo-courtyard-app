@@ -103,13 +103,13 @@ test('只依据服务端可接单状态领取，不会借city核实/裁决权限
   h.run("detail.value={status:'accepted',viewerRole:'support',canHandle:true,supportMine:true}");assert.equal(h.run('isHandler.value'),false)
   await h.run("detail.value={status:'closed',canSupportAccept:true};acceptSupport()");assert.equal(h.posts().length,1)
 })
-test('主理人领取后各方显示已接单跟进，同时说明城市负责人仍待独立处理',()=>{
+test('城市鼠接单跟进后，四种身份仍能看到大区经理或总部独立初审的说明',()=>{
   const h=page();h.run("states.pending='待接单';states.accepted='已受理';states.closed='已结案'")
   for(const viewerRole of ['support','merchant','user','city']){
     h.run(`detail.value={status:'pending',viewerRole:'${viewerRole}',supportClaimed:true,supportMine:${viewerRole==='support'}}`)
     assert.equal(h.run('detailState.value'),'已接单跟进')
-    assert.match(h.run('progressHint.value'),viewerRole==='support'?/你已接单跟进/:/换工主理人已接单跟进/)
-    assert.match(h.run('progressHint.value'),/城市负责人待接单.*独立裁决/)
+    assert.match(h.run('progressHint.value'),viewerRole==='support'?/你已接单跟进/:/城市鼠已接单跟进/)
+    assert.match(h.run('progressHint.value'),/大区经理待接单.*总部也可接手初审.*独立裁决/)
     assert.equal(h.run('detail.value.status'),'pending')
   }
   h.run('detail.value.supportClaimed=false');assert.equal(h.run('detailState.value'),'待接单')
@@ -181,5 +181,17 @@ test('商家/主理人动作与所有模板可编译，city裁决条件保留',(
     const d=parse(fs.readFileSync(file,'utf8'));assert.deepEqual(d.errors,[]);compileScript(d.descriptor,{id:'handoff'});assert.deepEqual(compileTemplate({source:d.descriptor.template.content,id:'handoff',filename:file.pathname}).errors,[])
   }
   assert.match(source,/v-if="isCity&&detail.status==='pending'"/);assert.match(source,/v-if="isHandler"/)
-  assert.match(source,/材料将提供给接单的换工主理人及有权限的调解处理人员/)
+  assert.match(source,/\{\{ merchantSharingHint \}\}/)
+  assert.doesNotMatch(source,/接单主理人|当地主理人已接单|通知主理人|提交后会通知授权门店/)
+})
+
+test('店家交材料仅在报名纠纷提示可通知城市鼠，住宿和未知订单不承诺通知',()=>{
+  const h=page()
+  h.run("detail.value.orderType='application'")
+  assert.match(h.run('merchantSharingHint.value'),/有权限的调解处理人员可查看.*有可跟进的城市鼠时.*通知.*接单后可查看/)
+  for (const kind of ['stay', '']) {
+    h.run(`detail.value.orderType='${kind}'`)
+    assert.match(h.run('merchantSharingHint.value'),/有权限的调解处理人员可查看/)
+    assert.doesNotMatch(h.run('merchantSharingHint.value'),/城市鼠|通知/)
+  }
 })

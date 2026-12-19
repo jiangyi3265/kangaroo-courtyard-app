@@ -1,47 +1,31 @@
-// #ifdef MP-WEIXIN
-// 微信编译器通过完整的文件路径识别分包内需要保留的场景和角色素材。
-const wechatArt = {
-  'bag': '/pages/pet/static/mp-weixin/bag.png',
-  'bath': '/pages/pet/static/mp-weixin/bath.jpg',
-  'book': '/pages/pet/static/mp-weixin/book.png',
-  'cake': '/pages/pet/static/mp-weixin/cake.png',
-  'camera': '/pages/pet/static/mp-weixin/camera.jpg',
-  'card': '/pages/pet/static/mp-weixin/card.png',
-  'clovers': '/pages/pet/static/mp-weixin/clovers.png',
-  'egg': '/pages/pet/static/mp-weixin/egg.jpg',
-  'envelope': '/pages/pet/static/mp-weixin/envelope.png',
-  'feed': '/pages/pet/static/mp-weixin/feed.jpg',
-  'grass': '/pages/pet/static/mp-weixin/grass.jpg',
-  'hatch': '/pages/pet/static/mp-weixin/hatch.jpg',
-  'hop': '/pages/pet/static/mp-weixin/hop.png',
-  'idle': '/pages/pet/static/mp-weixin/idle.png',
-  'letter': '/pages/pet/static/mp-weixin/letter.jpg',
-  'level-0': '/pages/pet/static/mp-weixin/level-0.png',
-  'level-1': '/pages/pet/static/mp-weixin/level-1.png',
-  'level-2': '/pages/pet/static/mp-weixin/level-2.png',
-  'level-3': '/pages/pet/static/mp-weixin/level-3.png',
-  'level-4': '/pages/pet/static/mp-weixin/level-4.png',
-  'level-5': '/pages/pet/static/mp-weixin/level-5.png',
-  'mailbox': '/pages/pet/static/mp-weixin/mailbox.jpg',
-  'pack': '/pages/pet/static/mp-weixin/pack.png',
-  'pastry': '/pages/pet/static/mp-weixin/pastry.jpg',
-  'photos': '/pages/pet/static/mp-weixin/photos.png',
-  'postcard': '/pages/pet/static/mp-weixin/postcard.jpg',
-  'reach': '/pages/pet/static/mp-weixin/reach.png',
-  'return': '/pages/pet/static/mp-weixin/return.png',
-  'shell': '/pages/pet/static/mp-weixin/shell.png',
-  'room': '/pages/pet/static/mp-weixin/room.jpg',
-  'tree': '/pages/pet/static/mp-weixin/tree.jpg',
-  'visit': '/pages/pet/static/mp-weixin/visit.jpg',
+import { roomImage } from './local-art.js'
+import { ref } from 'vue'
+import { API_BASE } from '@/common/config.js'
+import { aged } from './looks.js'
+
+const photoPath = '/pages/pet/static/h5/toon/'
+export const homeBackdrop = '/pages/pet/static/wood-house.jpg'
+// 12-01 袋鼠按年龄换样子：宝宝（0）、少年（1）各有一套动作图，放在 toon/baby/、toon/teen-blue/，名字和成年（2，原来那套）一样。
+// 12-02 少年改穿天蓝雨衣（成年是黄雨衣），图换到新文件夹 teen-blue/；老版本小程序还在读的 toon/teen/ 留在服务器上不动。
+// look 是现在这只袋鼠的年龄段，index.vue 拿到成长数据后设置；asset() 没指定年龄时按 look 取图（读了 look，页面会跟着刷新）。
+export const look = ref(2)
+const DIRS = ['baby/', 'teen-blue/']
+const SETS = [new Set(aged.baby), new Set(aged.teen)]
+export function lookOf(stage) { return Math.max(0, Math.min(2, stage ?? look.value ?? 2)) }
+// 这个年龄画了就用这个年龄的；没画的（宝宝不出门、没有背包图，少年没有出壳图）用另一个小年龄的，不会变回成年样子
+export function artName(name, stage) {
+  const s = lookOf(stage)
+  if (s === 2 || !(SETS[0].has(name) || SETS[1].has(name))) return name
+  return (SETS[s].has(name) ? DIRS[s] : DIRS[1 - s]) + name
 }
-// #endif
-export function asset(name) {
+// 页面上的 <image> 用 webp；海报画布用 jpg/png（个别机型的画布读不了 webp），只有 room、visit（jpg）和 idle-poster（png）有这两种格式。
+export function asset(name, ext = 'webp', stage) {
+  if (/^(life|shop|shelf)\//.test(name) || name === 'game/gacha') return roomImage('room-items/' + name + '.' + ext)
+  let base = ''
   // #ifdef MP-WEIXIN
-  return wechatArt[name]
+  base = API_BASE
   // #endif
-  // #ifndef MP-WEIXIN
-  return '/pages/pet/static/h5/' + name + '.webp'
-  // #endif
+  return base + photoPath + artName(name, stage) + '.' + ext
 }
 export const supplies = [
   ['map','万能地图',20,'随机小院'],['satchel','兼职小书包',30,'必带换工线索'],
@@ -63,5 +47,27 @@ export const titleGroups = [
   ['探索','拾光者 · 5城','图鉴收藏家 · 15城','九州行者 · 30城']
 ]
 export const category = { grass:'幸运草',coupon:'体验券',postcard:'明信片',photo:'合影',specialty:'特产',job:'换工线索',activity:'活动线索',stay:'住宿线索' }
-export const pictures = { grass:'grass',postcard:'postcard',photo:'visit',specialty:'pastry',job:'bag',activity:'postcard',stay:'room' }
-export const placeTabs = [['home','小窝'],['shop','行囊'],['album','足迹'],['mail','邮筒']]
+export const pictures = { grass:'clovers',coupon:'envelope',postcard:'postcard',photo:'photos',specialty:'pastry',job:'book',activity:'book',stay:'book' }
+export const wishes = {feed:'今天想吃一片脆脆的苹果。',bath:'想在泡泡里好好洗个澡。',specialty:'想尝尝旅行带回来的特产。'}
+// 明信片配图（11-29 晚）：没有门店照片的明信片按城市名配 8 张风景画之一。和服务器 PetRules.postcardPic 同一算法（Java 的 String.hashCode）
+const POSTCARDS=['town','sea','snow','grass','lake','forest','night','flower']
+export function postcardPic(city){
+  let h=0;const s=city==null?'':String(city)   // Java 的 Objects.hashCode(null) 是 0，空串也是 0
+  for(let i=0;i<s.length;i++)h=(Math.imul(31,h)+s.charCodeAt(i))|0
+  return 'pc-'+POSTCARDS[((h%8)+8)%8]
+}
+export function findPicture(item,absUrl){
+  if(item.photo && ['photo','postcard','job','stay','activity'].includes(item.kind))return absUrl(item.photo)
+  if(item.kind==='postcard')return asset('game/'+postcardPic(item.city))
+  return asset(pictures[item.kind]||'postcard')
+}
+export const giftText={seeds:n=>n+' 包幸运草种子',grass:n=>n+' 棵幸运草',snack:()=>'一块胡萝卜蛋糕（饱腹 +15）',ticket:n=>n+' 张扭蛋券',
+  carrot:n=>n+' 根胡萝卜',pumpkin:n=>n+' 个南瓜',apple:n=>n+' 个苹果',fish:n=>n+' 条鲜鱼'}
+// 11-30 下厨：菜名（和服务器 PetRules.DISHES 一样）
+export const dishNames={soup:'胡萝卜浓汤',pancake:'南瓜小饼',grill:'盐烤小鱼',fishsoup:'鲜鱼豆腐汤',salad:'田园沙拉',turnover:'苹果酥',
+  dumpling:'饺子',ginger:'姜饼小人',cake:'草莓奶油蛋糕',tangyuan:'汤圆',zongzi:'粽子',mooncake:'月饼'}
+// 礼物写成一句话：旅伴送的菜是 dish:xxx
+export function giftLabel(kind,n){
+  if(kind && kind.startsWith('dish:'))return '一份'+(dishNames[kind.slice(5)]||'好吃的')
+  return giftText[kind]?giftText[kind](n):'一份礼物'
+}

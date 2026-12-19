@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page finance-page">
+  <view class="k-page staff-surface finance-page">
     <k-topbar title="活动财务" back />
     <view class="k-body k-pad-tab">
       <view class="finance-switch"><view v-for="t in TABS" :key="t.key" :class="{ active: tab === t.key }" hover-class="k-press" @click="setTab(t.key)"><text>{{ t.key === 'refunds' && refunds.total.value > 0 ? t.label + '（' + refunds.total.value + '）' : t.label }}</text></view></view>
@@ -35,7 +35,7 @@
           <view v-if="activities.hasMore.value" class="req-more" hover-class="k-press" @click="activities.more"><text>{{ activities.loading.value ? '正在加载…' : '加载更多' }}</text></view>
           <view v-if="!activities.rows.value.length" class="req-state"><text>{{ activities.loading.value || !activities.loaded.value ? '正在读取…' : '现在没有收费或已有报名的待开始活动' }}</text></view>
         </template>
-        <text class="req-foot">免费且没人报名的活动不在这里，由换工主理人、小院主理人在活动管理里取消。</text>
+        <text class="req-foot">免费且没人报名的活动不在这里，由城市鼠、小院主理人在活动管理里取消。</text>
       </template>
     </view>
     <k-tabbar mode="staff" active="work" />

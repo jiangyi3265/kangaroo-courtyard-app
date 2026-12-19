@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page reminders" :class="$userSurface">
+  <view class="k-page reminders" :class="[$userSurface, $staffSurface]">
     <k-topbar :title="titles[s - 1]" back custom-back @back="onBack" />
 
     <view v-if="s === 1" class="k-body k-pad-tab user-page">
@@ -29,7 +29,7 @@
 
     <view v-else class="k-body settings-page">
       <k-subscribe manage label="管理全部微信订阅提醒" />
-      <view class="matrix"><view class="matrix-row matrix-head"><text>通知类型</text><text>微信订阅</text><text>小程序消息</text><text>员工通知</text></view><view v-for="row in notifyRows" :key="row.label" class="matrix-row"><view class="notify-type"><view class="reminder-icon"><k-icon :name="row.icon" :size="18" color="ink2" /></view><text>{{ row.label }}</text></view><view v-for="(on,index) in row.values" :key="index" class="check-box" :class="{on}" @click="toggleCell(row, index)"><k-icon v-if="on" name="check" :size="14" color="red" /></view></view></view><view class="setting-note"><text>{{ settingNote }}</text></view>
+      <view class="matrix" :class="{'mouse-matrix':isMouse}"><view class="matrix-row matrix-head"><text>通知类型</text><text v-if="!isMouse">微信订阅</text><text>小程序消息</text><text>员工通知</text></view><view v-for="row in notifyRows" :key="row.label" class="matrix-row"><view class="notify-type"><view class="reminder-icon"><k-icon :name="row.icon" :size="18" color="ink2" /></view><text>{{ row.label }}</text></view><view v-for="(on,index) in row.values" :key="index" v-show="index !== 0 || !isMouse" class="check-box t-M-messages-reminders-L32" :class="{on}" @click="toggleCell(row, index)"><k-icon v-if="on" name="check" :size="14" color="red" /></view></view></view><view class="setting-note"><text>{{ settingNote }}</text></view>
       <view class="sms-setting"><view class="quiet-head"><text class="settings-title">流程短信提醒</text><switch :checked="smsConsent" :disabled="smsSaving||!smsLoaded" color="#4A6E3A" @change="setSmsConsent"/><!-- #4A6E3A = --k-green --></view><view class="quiet-note sms-note"><text>同意通过已验证手机号接收纠纷、权益及合作复核提醒，</text><text>可随时关闭。</text><text>{{smsAvailable?'':'短信通道暂未开放，站内消息正常接收。'}}</text></view><text v-if="smsError" class="quiet-note">{{smsError}}</text></view><text class="settings-title">接收频率</text><view class="frequency"><view :class="{ active: freq === 'instant' }" @click="setFreq('instant')"><text>即时推送</text></view><view :class="{ active: freq === 'daily' }" @click="setFreq('daily')"><text>每日汇总（09:00）</text></view></view>
       <view class="quiet-head"><text class="settings-title">免打扰时段</text><view class="toggle" :style="{ background: quiet.on ? 'var(--k-green)' : 'var(--k-line2)' }" @click="toggleQuiet"><view :style="{ marginLeft: quiet.on ? 'auto' : '0' }" /></view></view><view class="time-range"><view @click="pickTime('start')"><text>{{ quiet.start }}</text></view><text>至</text><view @click="pickTime('end')"><text>{{ quiet.end }}</text></view></view><text class="quiet-note">{{ quietNote }}</text>
       <k-button v-if="settingsFailed" block size="md" class="save" @click="loadSettings">重新读取设置</k-button>
@@ -175,6 +175,7 @@ const storeRole = computed(() => activeGrant.value?.roleName || '暂无员工授
 // s=3 后端没有"平台运营"这个角色（员工角色只有主理人/管家/店员），
 // 这一屏取的和 s=2 是同一份 staff 消息，所以如实写成当前账号与其真实角色
 const staffViewName = computed(() => experience.account?.nickname || '当前账号')
+const isMouse = computed(() => currentStaffStore.value?.roleCode === "manager")
 const staffViewRole = computed(
   () => (activeGrant.value?.roleName ? activeGrant.value.roleName + ' · 员工视角' : '暂无员工授权'))
 
@@ -481,4 +482,5 @@ watch([reminderScope, () => s.value === 4], loadSettings)
 .settings-title{display:block;margin-top:24px;font-size:16px;line-height:22px;font-weight:700}.frequency{display:flex;margin-top:10px;padding:3px;border-radius:18px;background:var(--k-fill)}.frequency>view{flex:1;height:30px;border-radius:15px;display:flex;align-items:center;justify-content:center;color:var(--k-ink2);font-size:13px}.frequency>view.active{color:var(--k-ink);background:var(--k-paper);font-weight:600}
 .quiet-head{display:flex;align-items:flex-end;justify-content:space-between}.quiet-head switch{margin-right:-4px;transform:scale(.846);transform-origin:100% 50%}.toggle{position:relative;width:44px;height:26px;border-radius:13px;background:var(--k-green);padding:2px;box-sizing:border-box}.toggle::after{content:'';position:absolute;inset:-5px 0}.toggle view{width:22px;height:22px;margin-left:auto;border-radius:50%;background:var(--k-paper)}
 .time-range{display:flex;align-items:center;gap:12px;margin-top:10px;font-size:13px;color:var(--k-muted)}.time-range>text{font-size:12px}.time-range>view{flex:1;height:36px;border-radius:8px;background:var(--k-paper);display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--k-ink);font-variant-numeric:tabular-nums}.quiet-note{display:block;margin-top:8px;color:var(--k-muted);font-size:12px;line-height:1.6}.sms-note{word-break:keep-all}.settings-page{padding-bottom:calc(32px + var(--k-safe-bottom))}.settings-page .save{margin-top:24px;height:44px;border-radius:22px;font-size:15px}@media(max-width:359px){.user-reminder>.k-icon{display:none}.matrix{padding:0 8px}.matrix-row{grid-template-columns:minmax(0,1fr) 50px 58px 50px;font-size:13px}.user-reminder,.large-reminder{gap:8px}.notify-type{gap:6px}.matrix-head{font-size:11px}.notify-type>text{font-size:12px}.setting-note,.sms-note{font-size:11px}}
+.mouse-matrix .matrix-row{grid-template-columns:2fr 1fr 1fr}
 </style>

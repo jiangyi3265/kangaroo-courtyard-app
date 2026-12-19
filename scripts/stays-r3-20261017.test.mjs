@@ -110,7 +110,7 @@ test('详情：3分钟看小院卡、近期生活碎片入口、房型视频按�
   // 房型卡：播放按钮 catch 住点击（不触发选房型），角标「≤1分钟」
   assert.match(detailT, /<view v-if="r\.video" class="rt__play" @click\.stop="playVideo\(r\.video, r\.name\)">/)
   assert.match(detailT, /<text class="rt__badge">\{\{ ROOM_VIDEO_BADGE \}\}<\/text>/)
-  assert.match(detailT, /class="rt" :class="\{ on: selRoomId === r\.roomTypeId, off: !r\.bookable \}" hover-class="k-press-s" @click="pickRoom\(r\)"/, '点卡片照旧选房型')
+  assert.match(detailT, /class="rt" :class="\{ on: selRoomId === r\.roomTypeId, off: !reservation && !r\.bookable \}" hover-class="k-press-s" @click="pickRoom\(r\)"/, '点卡片照旧选房型')
   assert.match(detailT, /<stay-video-player :src="playing\.url" :poster="playing\.cover" :title="playing\.title" @close="closeVideo" \/>/)
   assert.match(detailJs, /import StayVideoPlayer from '\.\/stay-video-player\.vue'/)
   assert.match(detailJs, /video: roomVideo\(\{ \.\.\.r, cover: r\.cover \|\| d\.value\.cover \}\)/)

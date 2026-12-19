@@ -85,8 +85,10 @@ test('创建活动：活动介绍 1000 字，字数提示，新建 / 修改 / �
   assert.match(staffActs, /\.\.\.feeBody\(feeKind\.value, fee\.value, aaFee\.value, aaNote\.value\), intro: introText\n/, '新建和修改都按表单带上介绍')
   assert.doesNotMatch(staffActs, /payload\.intro = a\.intro/, '修改时不再用详情里的旧介绍覆盖表单')
   // 10-16 fb2：草稿里多存一项地图集合点（meet）
-  assert.match(staffActs, /fee: fee\.value,\n\s+productKind: productKind\.value, feeKind: feeKind\.value, aaFee: aaFee\.value, aaNote: aaNote\.value, intro: intro\.value, meet: meet\.value \}\)/, '本机草稿存介绍')
-  assert.match(staffActs, /if \(dr\.intro != null\) intro\.value = String\(dr\.intro\)/, '恢复草稿带回介绍')
+  assert.match(staffActs, /fee: fee\.value,\n\s+productKind: productKind\.value, feeKind: feeKind\.value, aaFee: aaFee\.value, aaNote: aaNote\.value, intro: intro\.value, meet: meet\.value(?:, meetAdded: (?:sameMeet\(meet\.value, addedMeet\)|addedHere\(\))(?:, locTouched, locBase)?)? \}\)/, '本机草稿存介绍')
+  // 12-04 第十八轮：恢复草稿按 FORM_GROUPS 逐组来（草稿记了带出来的那一版时，没改过的项用服务端现在的）；草稿里有介绍才恢复
+  assert.match(staffActs, /\(g\.label === '介绍' && dr\.intro == null\)\) continue/, '早先没有介绍这一项的草稿不清掉介绍')
+  assert.match(staffActs, /\{ label: '介绍', keys: \['intro'\], .*write: \(o\) => \{ intro\.value = String\(o\.intro \|\| ''\) \}/, '恢复草稿带回介绍')
   assert.match(staffActs, /intro\.value = a\.intro \|\| ''/, '修改活动时带出现有介绍')
   assert.match(activityJava, /static final int INTRO_MAX = 1000;/)
   assert.match(activityJava, /static final int USER_INTRO_MAX = 2000;/)

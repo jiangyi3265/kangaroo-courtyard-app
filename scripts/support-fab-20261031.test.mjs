@@ -77,10 +77,13 @@ test('小钮规则是纯函数：不 import 任何东西，主包不会多带模
 // ---------------------------------------------------------------- 顶栏里的小钮
 const topbar = sfc('components/k-topbar/k-topbar.vue')
 
-test('小程序是微信客服按钮，网页版去客服中心；两段各在自己的条件编译里', () => {
+test('小程序游客进入微信客服，会员可在袋鼠内聊天，网页版去客服中心；两段各在自己的条件编译里', () => {
   const tpl = topbar.template.content
-  assert.match(tpl, /<!-- #ifdef MP-WEIXIN -->\s*<button v-if="fabOn" class="k-fab" :style="fabStyle" open-type="contact" :session-from="fabFrom"[^>]*>/)
+  assert.match(tpl, /<!-- #ifdef MP-WEIXIN -->\s*<button v-if="fabOn && !experience\.account" class="k-fab" :style="fabStyle" open-type="contact" :session-from="fabFrom"[^>]*>/)
   assert.match(tpl, /<!-- #ifndef MP-WEIXIN -->\s*<view v-if="fabOn" class="k-fab" :style="fabStyle" hover-class="k-press-s"[^>]*@click="openSupport">/)
+  assert.match(tpl, /<button v-else-if="fabOn"[^>]*@click="openCare"/)
+  assert.match(topbar.scriptSetup.content, /uni\.navigateTo\(\{ url: '\/pages\/notice\/care-chat'/)
+  assert.match(read('pages/notice/care-chat.vue'),/open-type="contact"/)
   const script = topbar.scriptSetup.content
   assert.match(script, /\/\/ #ifndef MP-WEIXIN\nimport \{ go \} from '@\/common\/screen\.js'\n\/\/ #endif/)
   assert.match(script, /\/\/ #ifndef MP-WEIXIN\nconst openSupport = \(\) => go\('\/pages\/notice\/support'\)\n\/\/ #endif/)
@@ -158,7 +161,7 @@ test('样子：贴屏幕右边、不跟着滑、宽 20（11-18 由 28 收到 24�
   assert.match(text, /font-size: 12px;/)
   assert.match(css, /\.k-fab::after \{ border: 0; \}/, '微信 button 自带的边框要去掉')
   const tpl = topbar.template.content
-  assert.equal((tpl.match(/<text class="k-fab__text">客<\/text><text class="k-fab__text">服<\/text>/g) || []).length, 2, '两段模板都是竖排两个字')
+  assert.equal((tpl.match(/<text class="k-fab__text">客<\/text><text class="k-fab__text">服<\/text>/g) || []).length, 3, '游客、会员和网页版三个模板都是竖排两个字')
 })
 
 // ---------------------------------------------------------------- 只放在 k-topbar 一处
@@ -168,7 +171,17 @@ function topbarsOf(rel) {
   if (!descriptor.template) return []
   const out = []
   const walk = (node, chain) => {
-    if (node.tag === 'k-topbar') out.push({ line: node.loc.start.line, chain })
+    // 全屏小窝用专属导航栏。仍检查其唯一性、标题、返回操作和浮钮，不能再叠一套通用顶栏。
+    const loftNav = rel === 'pages/pet/index.vue' && node.tag === 'view' &&
+      node.props.some(p => p.name === 'role' && p.value?.content === 'navigation')
+    if (loftNav) {
+      assert.equal(chain.length, 0, '各场景都要能返回')
+      assert.match(node.loc.source, /<button class="back" aria-label="返回" @click="back">/)
+      assert.match(node.loc.source, /<text class="heading">{{ heading }}/)
+      assert.match(read(rel), /function back\(\).*closeLayer\(\).*uni\.navigateBack\(/)
+      assert.doesNotMatch(read(rel), /class="k-fab"|<k-topbar\b/)
+    }
+    if (node.tag === 'k-topbar' || loftNav) out.push({ line: node.loc.start.line, chain })
     let group = '', index = 0
     for (const kid of node.children || []) {
       if (kid.type !== 1) continue
@@ -219,7 +232,7 @@ test('页面自己的底部客服钮（填写屏）和浮动钮不会同时出�
 
 test('简历的两屏填写屏：不出浮动钮（字段从屏幕边开始），客服放顶栏返回箭头旁边；谁能看到还是同一条规则', () => {
   const page = sfc('pages/profile/resume.vue')
-  assert.match(page.template.content, /<k-topbar :title="titles\[s - 1\]" back custom-back :fab="!editing" @back="onBack">/)
+  assert.match(page.template.content, /<k-topbar :title="s === 4 && tab >= 0 \? expKinds\[tab\]\.title : titles\[s - 1\]" back custom-back :fab="!editing" @back="onBack">/)
   assert.match(page.template.content, /<!-- #ifdef MP-WEIXIN -->\s*<button v-if="navKefu" class="nav-kefu" open-type="contact" :session-from="kefuFrom"/)
   // 网页版去客服中心：写字面路径，和 k-topbar、fc-kefu 一样（ai-sheet-20261016 不许页面里出现 go(R.support，那条老测试不放宽）
   assert.match(page.template.content, /<!-- #ifndef MP-WEIXIN -->\s*<view v-if="navKefu" class="nav-kefu"[^>]*@click="go\('\/pages\/notice\/support'\)"/)

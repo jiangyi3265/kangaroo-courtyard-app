@@ -59,7 +59,7 @@ function runSetup(stubs, platform = 'MP-WEIXIN') {
   vm.createContext(sandbox)
   const scope = vue.effectScope()
   scope.run(() => vm.runInContext(body, sandbox, { filename: rel + ':script-setup' }))
-  return { run: code => vm.runInContext(code, sandbox), stop: () => scope.stop(), sandbox, template: d.template.content }
+  return { run: code => vm.runInContext(code, sandbox), stop: () => scope.stop(), sandbox, template: d.template.content, templateAst: d.template.ast }
 }
 
 const A = '/profile/upload/2026/10/18/a.jpg'
@@ -84,7 +84,7 @@ const STORE_PAGE = {
 const VOLUNTEER = {
   jobId: 7, jobType: 'volunteer', title: '南舍庄园', status: 'published', cover: A, images: [A, B],
   address: '福建省平潭县东湖山庄98号', city: '平潭', latitude: 25.5, longitude: 119.8,
-  workKindLabel: '直播换工', boardType: 'all', boardText: '包吃包住', boardDesc: '提供食宿', monthRedpacket: true, bonusDesc: '满勤奖 300',
+  workKindLabel: '直播换工', boardType: 'all', boardText: '包吃包住', boardDesc: '提供食宿', monthRedpacket: true, bonusDesc: '手作体验',
   headcount: 3, hiredCount: 1, startDate: '2026-10-22T00:00:00.000+08:00', minDays: 30, dailyHours: '每日4小时', restModeLabel: '做二休一',
   genderPref: '', requirement: '有责任心\n· 遵守门店管理制度', content: '协助直播运营\n协助门店日常运营',
   insuranceFlag: '0', safeCert: '0', store: { storeId: 102, storeName: '平潭袋鼠小院', safeCert: '0', city: '平潭', rating: 4.7 },
@@ -437,29 +437,33 @@ test('后台配置的福利同步到待遇卡，清空后不残留，未配置�
   }
 })
 
-test('换宿福利两栏保留真实待遇：结算和保险独立，未投保岗位不增加保险承诺', () => {
-  const data = { jobType: 'volunteer', bonusDesc: '满勤奖300元', settleDesc: '服务结束当日核对' }
+test('换宿福利分组保留真实待遇：结算和保险独立，未投保岗位不增加保险承诺', () => {
+  const data = { jobType: 'volunteer', bonusDesc: '手作体验', settleDesc: '服务结束当日核对' }
   const insured = SP.welfareCard(data, { board: '全程提供食宿', insured: true })
   const cols = SP.volunteerWelfareColumns(insured)
-  assert.equal(cols.length, 2)
-  assert.equal(cols[0].title, '全程提供食宿')
-  assert.equal(SP.volunteerWelfareColumns(SP.welfareCard(data, { board: '吃和店里一起，双人间独卫。' }), 'all')[0].title, '包吃住')
-  assert.equal(SP.volunteerWelfareColumns(SP.welfareCard(data, { board: '仅提供双人间' }), 'room')[0].title, '仅提供双人间')
-  assert.deepEqual(cols[0].items, ['奖金：满勤奖300元'])
-  assert.deepEqual(cols[1].items, ['结算：服务结束当日核对', '平台统一购买意外险'])
-  assert.deepEqual(cols.flatMap(c => c.items).sort(), [...insured.items].sort())
+  assert.deepEqual(cols, [
+    { title: '日常福利', items: ['全程提供食宿'] },
+    { title: '额外奖励', items: ['额外福利：手作体验'] },
+    { title: '保险保障', items: ['平台统一购买意外险'] }
+  ])
+  const real = SP.volunteerWelfareColumns(SP.welfareCard({ ...data, benefits: ['免费咖啡','团建','免费咖啡'] },
+    { board: '吃和店里一起，双人间独卫。', redpacket: true }))
+  assert.deepEqual(real[0].items, ['吃和店里一起，双人间独卫。','免费咖啡','团建'])
+  assert.deepEqual(real[1].items,['做满一个月可能有红包','额外福利：手作体验'])
+  assert.deepEqual(SP.volunteerWelfareColumns(SP.welfareCard({}, { board: '仅提供双人间' })), [{title: '日常福利', items:['仅提供双人间']}])
   const uninsured = SP.volunteerWelfareColumns(SP.welfareCard(data, { board: '提供住宿' }))
-  assert.equal(uninsured[1].title, '结算说明')
+  assert.equal(uninsured.length, 2)
   assert.ok(!JSON.stringify(uninsured).includes('保险'))
   assert.deepEqual(SP.volunteerWelfareColumns(null), [])
   assert.equal(SP.volunteerWelfareColumns(SP.welfareCard({}, { board: '提供住宿' })).length, 1)
   const commission = SP.volunteerWelfareColumns(SP.welfareCard({ compensationText: '提成', commissionDesc: '直播销售提成' }, { board: '包吃包住', insured: true }))
   assert.ok(commission[0].items.includes('提成'))
-  assert.equal(commission[1].title, '保险保障', '工资标题不能挂在保险说明上方')
+  assert.equal(commission[2].title, '保险保障', '工资标题不能挂在保险说明上方')
   const detailedBonus = SP.welfareCard({ jobType: 'volunteer', bonusDesc: '服务满30天，发放满月红包＋业务提成' }, { redpacket: true })
-  assert.deepEqual(SP.volunteerWelfareColumns(detailedBonus)[0].items, ['奖金：服务满30天，发放满月红包＋业务提成'], '保留奖励条件，不重复显示自动红包说明')
+  assert.deepEqual(detailedBonus.items, ['做满一个月可能有红包'])
+  assert.equal(SP.welfareCard({jobType:'volunteer',bonusDesc:'满月红包＋业务提成'},{redpacket:false}),null)
   const otherBonus = SP.welfareCard({ jobType: 'volunteer', bonusDesc: '额外销售奖励' }, { redpacket: true })
-  assert.equal(SP.volunteerWelfareColumns(otherBonus)[0].items.length, 2, '不同奖励不得合并丢失')
+  assert.deepEqual(SP.volunteerWelfareColumns(otherBonus)[0].items, ['做满一个月可能有红包','额外福利：额外销售奖励'])
 })
 
 test('角标：实地探访 + 含保险 → assured；只有实地探访 → onsite；线上采访 → online；未采访 / 线上任务 → 不挂', () => {
@@ -528,8 +532,9 @@ test('各块没有数据就不出：要求 / 三栏 / 工作时间 / 福利 / �
   assert.match(dv, /<view v-if="sections\.work\.mode" class="sp-work__rest">[\s\S]*?\{\{ sections\.work\.mode \}\}<\/text><\/view><text v-if="sections\.work\.note" class="sp-work__note">\{\{ sections\.work\.note \}\}<\/text>/)
   // 福利：只写门店填了的；一项都没有返回 null
   assert.equal(SP.welfareCard({ jobType: 'parttime' }, {}), null)
-  assert.equal(SP.welfareCard({ jobType: 'volunteer' }, { redpacket: true }).title, '做满一个月福利')
-  assert.equal(SP.welfareCard({ jobType: 'volunteer', compensationText: '包吃住' }, {}).title, '福利待遇')
+  assert.equal(SP.welfareCard({ jobType: 'volunteer' }, { redpacket: false }),null)
+  assert.deepEqual(SP.welfareCard({ jobType: 'volunteer' }, { redpacket: true }).items,['做满一个月可能有红包'])
+  assert.equal(SP.welfareCard({ jobType: 'volunteer' }, {board:'包吃住'}).title, '福利待遇')
   // 2026-10-18 主人：兼职、全职详情叫「工作待遇」（要求卡叫「岗位要求」）
   assert.equal(SP.welfareCard({ jobType: 'parttime', compensationText: '150 元/天' }, { redpacket: true }).title, '工作待遇')
   assert.equal(SP.welfareCard({ jobType: 'fulltime', compensationText: '5000 元/月' }, {}).title, '工作待遇')
@@ -611,13 +616,38 @@ test('job-badge：variant 选文字；不传 variant 时和原来一字不差（
 
 // ---------------------------------------------------------------- 详情页
 
+test('432 线下岗位共用城市鼠名片，暂时只展示平台协助说明，保留执照预览', async t => {
+  for (const jobType of ['parttime', 'fulltime', 'volunteer']) {
+    const h = harness()
+    t.after(h.stop)
+    const contact = { kind: 'manager', name: '小雨', avatar: A, rating: 4.7 }
+    Object.assign(h.data.detail, { jobType, jobCoordinator: contact })
+    await h.open()
+    assert.deepEqual(get(h, 'detail.value.jobCoordinator'), contact)
+    const tpl = h.template.match(/<city-coordinator\b[^>]*\/>/)[0]
+    assert.match(tpl, /v-if="detail && !isOnline" :contact="detail.jobCoordinator"/)
+    assert.equal(h.run('isOnline.value'), false)
+    const help = h.run("assurance.value.find(r => r.key === 'help')")
+    assert.equal(help.link, undefined)
+    assert.match(help.v, /联系袋鼠平台协调处理/)
+    h.run("tapAssurance(assurance.value.find(r => r.key === 'license'))")
+    assert.equal(h.log.previews.at(-1).current, 'https://api.test' + STORE_PAGE.licenseImage)
+    h.run("tapAssurance(assurance.value.find(r => r.key === 'help'))")
+    h.run("tapAssurance({key:'help',link:'评价与调解'})")
+    assert.deepEqual(h.log.gone, [])
+    h.data.detail.jobCoordinator = {kind:'service'}
+    await h.show()
+    assert.equal(h.run('detail.value.jobCoordinator.kind'), 'service')
+  }
+})
+
 test('详情页（线下）：新布局各块按数据出；角标、采访视频、店长、亮点、交通、执照、反馈、日常都接上', async (t) => {
   const h = harness()
   t.after(h.stop)
   await h.open()
   assert.equal(h.run('badgeVariant.value'), 'assured')
   assert.equal(h.run('mode.value'), 'onsite')
-  assert.deepEqual(get(h, 'tagParts.value'), ['直播换工', '包吃包住+奖金', '还招 2 人'])
+  assert.deepEqual(get(h, 'tagParts.value'), ['直播换工', '包吃包住', '还招 2 人'])
   assert.equal(h.run('placeText.value'), '福建省平潭县东湖山庄98号 · 平潭')
   assert.deepEqual(get(h, 'travel.value'), { rows: [{ k: '高铁', v: STORE_PAGE.travel.rail }, { k: '机场', v: STORE_PAGE.travel.airport }], cost: '约37元起' })
   assert.equal(get(h, 'interview.value').title, '5分钟实地采访')
@@ -627,9 +657,9 @@ test('详情页（线下）：新布局各块按数据出；角标、采访视�
   assert.deepEqual(get(h, 'contentLines.value'), ['协助直播运营', '协助门店日常运营'])
   assert.deepEqual(get(h, 'work.value'), { hours: '每日4小时', rest: '做二休一', mode: '做二休一', note: '' })
   const w = get(h, 'welfare.value')
-  assert.equal(w.title, '做满一个月福利')
+  assert.equal(w.title, '福利待遇')
   assert.deepEqual(w.highlights, ['提供食宿'])
-  assert.deepEqual(w.items, ['做满一个月发放满月红包', '奖金：满勤奖 300', '平台统一购买意外险'])
+  assert.deepEqual(w.items, ['做满一个月可能有红包','额外福利：手作体验', '平台统一购买意外险'])
   assert.equal(get(h, 'manager.value').name, '阿南')
   assert.equal(h.run('managerAvatar.value'), 'https://api.test' + STORE_PAGE.manager.avatar)
   assert.deepEqual(get(h, 'facilities.value').map(f => f.icon), ['activity', 'waves-ladder', 'bike'])
@@ -733,9 +763,24 @@ test('详情页（线上任务）：照旧是原来的布局，没有门店页�
   assert.ok(get(h, 'overviewRows.value').some(r => r.label === '参与方式'))
   // 模板：线上任务走原来那一套（关键信息 / 线上任务须知 / 工作内容 / 我们希望你），线下走门店页
   const tpl = h.template
-  const page1 = tpl.slice(tpl.indexOf('<view class="overview k-pad-bottom">'), tpl.indexOf('<k-bottom'))
-  const online = page1.slice(page1.indexOf('<template v-if="isOnline">'), page1.indexOf('</template>'))
-  const offline = page1.slice(page1.indexOf('<view v-else-if="detail" class="sp"'))
+  // 关键信息里有嵌套的 template v-for，按 Vue 节点提取完整分支，避免在内层闭合处截断。
+  function findOverview(node) {
+    if (node.tag === 'view' && node.props.some(p => p.name === 'class' && p.value?.content === 'overview k-pad-bottom')) return node
+    for (const child of node.children || []) {
+      const match = findOverview(child)
+      if (match) return match
+    }
+  }
+  const overview = findOverview(h.templateAst)
+  assert.ok(overview, '岗位概览')
+  const onlineNode = overview.children.find(n => n.tag === 'template' && n.props.some(p => p.name === 'if' && p.exp?.content === 'isOnline'))
+  assert.ok(onlineNode, '线上任务分支')
+  const online = onlineNode.loc.source
+  const offlineStart = overview.children.findIndex(n => n.tag === 'view'
+    && n.props.some(p => p.name === 'else-if' && p.exp?.content === 'detail')
+    && n.props.some(p => p.name === 'class' && p.value?.content === 'sp'))
+  assert.ok(offlineStart > overview.children.indexOf(onlineNode), '线下门店分支在同一概览内，排在线上分支后面')
+  const offline = overview.children.slice(offlineStart).map(n => n.loc.source).join('\n')
   for (const x of ['class="info-card"', '线上任务须知', '具体工作内容', '我们希望你', 'class="store-card"', '<view class="hero">']) assert.ok(online.includes(x), x)
   assert.ok(!online.includes('sp-'), '线上任务没有门店页的块')
   for (const x of ['<job-badge v-else size="detail" :variant="badgeVariant" />', '平台岗检', '位置与交通', '@click="openMap"', 'TRAVEL_NOTE', '@click="interview && !playing.url && playInterview()"', 'sections.requirements.title',

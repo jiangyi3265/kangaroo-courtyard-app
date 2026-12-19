@@ -1,11 +1,11 @@
 <template>
   <view class="k-page follows" :class="$userSurface">
-    <k-topbar :title="storeId ? (store.storeName || '门店在招岗位') : '收藏与关注'" back custom-back @back="onBack" />
+    <k-topbar :title="storeId ? (store.storeName || '门店在招岗位') : TABS.length ? '收藏与关注' : '我的收藏'" back custom-back @back="onBack" />
 
     <!-- 2026-10-18 主人：「我的收藏」「我的关注」合成「收藏与关注」，顶部下拉选看哪一个；下面一排页签跟着换：
          我的收藏 = 岗位 / 房源 / 服务 / 帖子 / 活动，我的关注 = 门店 / 用户（2026-10-11 起社区里关注的人也在这里） -->
-    <view v-if="!storeId" class="modebar">
-      <view class="mode" hover-class="k-press" @click="modeOpen = !modeOpen">
+    <view v-if="!storeId && sessionReady" class="modebar">
+      <view v-if="TABS.length" class="mode" hover-class="k-press" @click="modeOpen = !modeOpen">
         <view class="mode__pill"><text>{{ mode === 'fav' ? '我的收藏' : '我的关注' }}</text><k-icon :name="modeOpen ? 'chevron-up' : 'chevron-down'" :size="12" color="muted" /></view>
       </view>
       <scroll-view scroll-x enhanced :show-scrollbar="false" class="tabs-scroll"><view class="k-tabs k-tabs--left tabs">
@@ -23,7 +23,7 @@
     <view v-else-if="!storeId && !experience.account?.id" class="k-body k-pad-safe state auth-state">
       <view class="state__ico"><k-icon :name="mode === 'fav' ? 'bookmark' : 'users'" :size="32" color="red" /></view>
       <text class="state__title">登录后查看{{ mode === 'fav' ? '收藏' : '关注' }}</text>
-      <text class="k-meta">{{ mode === 'fav' ? '收藏过的岗位、房源等，会保存在你的账号里。' : '登录后查看你关注的门店和用户。' }}</text>
+      <text class="k-meta">{{ guestHint }}</text>
       <k-button type="secondary" size="sm" label="去登录" @click="go(R.login)" />
     </view>
 
@@ -78,7 +78,7 @@
     </view>
 
     <!-- 1 我关注的门店 -->
-    <view v-else-if="!storeId" class="k-body k-pad-safe">
+    <view v-else-if="!storeId && recruitmentEnabled" class="k-body k-pad-safe">
       <view class="note"><k-icon name="bell" :size="14" color="red" /><text>{{ note }}</text></view>
       <view v-if="loading && !rows.length" class="state"><text class="k-meta">正在读取关注的门店…</text></view>
       <view v-else-if="error" class="state"><text>{{ error }}</text><k-button type="ghost" size="sm" label="重新加载" @click="loadList" /></view>
@@ -86,7 +86,7 @@
         <view class="state__ico"><k-icon name="store" :size="32" color="red" /></view>
         <text class="state__title">还没有关注的门店</text>
         <text class="k-meta">在岗位详情的门店卡片上点「关注」，这家店发布新岗位时会在消息中心通知你。</text>
-        <k-button type="secondary" size="sm" label="去看看岗位" @click="go(R.jobsList)" />
+        <k-button v-if="recruitmentEnabled" type="secondary" size="sm" label="去看看岗位" @click="go(R.jobsList)" />
       </view>
       <view v-for="storeRow in rows" :key="storeRow.storeId" class="store-row" @click="openStore(storeRow)">
         <image v-if="storeRow.cover" class="store-row__cover" :src="absUrl(storeRow.cover)" mode="aspectFill" />
@@ -103,7 +103,7 @@
     </view>
 
     <!-- 2 某家门店的在招岗位 -->
-    <view v-else class="k-body k-pad-safe">
+    <view v-else-if="storeId && recruitmentEnabled" class="k-body k-pad-safe">
       <view v-if="loading && !store.storeId" class="state"><text class="k-meta">正在读取门店…</text></view>
       <view v-else-if="error" class="state"><text>{{ error }}</text><k-button type="ghost" size="sm" label="重新加载" @click="loadStore" /></view>
       <template v-else>
@@ -138,7 +138,7 @@
 </template>
 
 <script setup>
-import { communityEnabled, privateChatEnabled, stayBookingEnabled } from "@/common/features.js"
+import { communityEnabled, privateChatEnabled, stayBookingEnabled, recruitmentEnabled, refreshFeatures } from '@/common/features.js'
 import { displayWording } from '@/common/display-wording.js'
 // ---------------------------------------------------------------------------
 // 我的关注（「我的」→ 我的关注；岗位详情门店卡片、关注上新的消息也会带 ?storeId= 直接打开第 2 屏）
@@ -159,27 +159,34 @@ import { absUrl } from '@/common/upload.js'
 import R from '@/common/routes.js'
 
 const DEFAULT_AVATAR = '/static/media/profile-avatar.jpg'
-const TABS = computed(() => [{ key: 'store', label: '门店' }, ...(communityEnabled.value && privateChatEnabled.value ? [{ key: 'user', label: '用户' }] : [])])
+const userFollowsEnabled = computed(() => communityEnabled.value && privateChatEnabled.value)
+const TABS = computed(() => [
+  ...(recruitmentEnabled.value ? [{ key: 'store', label: '门店' }] : []),
+  ...(userFollowsEnabled.value ? [{ key: 'user', label: '用户' }] : [])
+])
 const tab = ref('store')
 // 顶部下拉：我的收藏 / 我的关注（「我的」进来带 ?mode=fav；门店页 ?storeId=、关注的人 ?tab=user 等老链接照旧落到关注）
 const MODES = [{ key: 'fav', label: '我的收藏' }, { key: 'follow', label: '我的关注' }]
 const mode = ref('follow')
 const modeOpen = ref(false)
+const guestHint = computed(() => {
+  if (mode.value === 'fav') return recruitmentEnabled.value && stayBookingEnabled.value
+    ? '收藏过的岗位、房源等，会保存在你的账号里。' : '你收藏的内容会保存在你的账号里。'
+  return TABS.value.length > 1 ? '登录后查看你关注的门店和用户。' : '登录后查看你的关注列表。'
+})
 function setMode(key) {
   modeOpen.value = false
-  if (mode.value === key) return
+  if (mode.value === key || (key === 'follow' && !TABS.value.length)) return
   mode.value = key
   reload()
 }
 const pickTab = (key) => (mode.value === 'fav' ? setFavTab(key) : setTab(key))
 // ---------------- 我的收藏（2026-10-18 从「我的」首屏的系统菜单搬过来） ----------------
 const FAV_TABS = computed(() => [{ key: 'job', label: '岗位', icon: 'briefcase' }, { key: 'stay', label: '房源', icon: 'bed' }, { key: 'service', label: '服务', icon: 'shopping-bag' },
-  { key: 'post', label: '帖子', icon: 'file-text' }, { key: 'activity', label: '活动', icon: 'ticket' }].filter(item => (communityEnabled.value || item.key !== 'post') && (stayBookingEnabled.value || item.key !== 'stay')))
+  { key: 'post', label: '帖子', icon: 'file-text' }, { key: 'activity', label: '活动', icon: 'ticket' }].filter(item =>
+    (recruitmentEnabled.value || item.key !== 'job') && (communityEnabled.value || item.key !== 'post') && (stayBookingEnabled.value || item.key !== 'stay')))
 const favTab = ref('job')
 const favRows = ref([])
-watch(stayBookingEnabled, enabled => { if(!enabled && favTab.value==='stay'){favTab.value='job';favRows.value=[];reload()} })
-watch(privateChatEnabled, enabled => { if(!enabled && tab.value==='user'){tab.value='store';users.value=[];reload()} })
-watch(communityEnabled, enabled => { if (!enabled) { if (favTab.value === 'post') { favTab.value='job';favRows.value=[];reload() } if (tab.value === 'user') { tab.value='store';reload() } } })
 const favLoading = ref(false)
 const favError = ref('')
 let favSeq = 0
@@ -194,7 +201,7 @@ const stopFavoriteSync = onJobFavoriteChange(change => {
 onUnmounted(stopFavoriteSync)
 async function cancelFavJob(row) {
   syncAccountScope()
-  if (row.kind !== 'job' || cancelingJobs.value[row.id]) return
+  if (!recruitmentEnabled.value || row.kind !== 'job' || cancelingJobs.value[row.id]) return
   if (!experience.account?.id) return go(R.login)
   const scope = captureAccountScope(), accountId = experience.account.id
   cancelingJobs.value = { ...cancelingJobs.value, [row.id]: true }
@@ -218,7 +225,7 @@ const favOf = () => FAV_TABS.value.find(t => t.key === favTab.value) || FAV_TABS
 const favLabel = computed(() => favOf().label)
 const favIcon = computed(() => favOf().icon)
 function setFavTab(key) {
-  if (favTab.value === key) return
+  if (favTab.value === key || !FAV_TABS.value.some(t => t.key === key)) return
   favTab.value = key
   favRows.value = []
   loadFav()
@@ -231,14 +238,14 @@ const FAV_ROW = {
   job: (x) => ({ id: x.jobId, title: x.title, urgency: x, meta: [x.typeLabel || x.workKindLabel, x.storeName, x.city].filter(Boolean).join(' · '), note: x.salaryText || '', status: x.statusText || '', off: !!x.ended }),
   stay: (x) => ({ id: x.stayId, title: x.stayName || x.name, meta: [x.areaDesc, x.rating ? Number(x.rating).toFixed(1) + ' 分' : ''].filter(Boolean).join(' · '), note: x.priceFromFen != null ? yuan(x.priceFromFen) + ' 起' : '' }),
   service: (x) => ({ id: x.serviceId, title: x.name || x.serviceName, meta: [x.storeName, x.priceFen != null ? yuan(x.priceFen) + (x.unitLabel ? '/' + x.unitLabel : '') : ''].filter(Boolean).join(' · '), status: x.statusText || '', off: !!x.offline }),
-  post: (x) => ({ id: x.postId, title: x.title || String(x.content || '').slice(0, 30), meta: [x.typeLabel || x.kindLabel, x.authorName || x.nickname, x.city].filter(Boolean).join(' · ') }),
+  post: (x) => ({ id: x.postId, title: x.title || String(x.content || '').slice(0, 30), meta: [x.typeLabel || x.kindLabel, x.author?.name || x.authorName || x.nickname, x.city].filter(Boolean).join(' · ') }),
   activity: (x) => ({ id: x.activityId, title: x.title, meta: [x.city, x.timeText || x.startText].filter(Boolean).join(' · '), note: x.deadlineNote || '', status: x.state || '', off: !!x.ended })
 }
 async function loadFav() {
   syncAccountScope()
-  if (!experience.account?.id) return
+  if (!experience.account?.id || !FAV_TABS.value.some(t => t.key === favTab.value)) return
   const token = ++favSeq, kind = favTab.value, scope = captureAccountScope()
-  const current = () => token === favSeq && isAccountScopeCurrent(scope)
+  const current = () => token === favSeq && kind === favTab.value && isAccountScopeCurrent(scope)
   favLoading.value = true
   favError.value = ''
   try {
@@ -261,6 +268,7 @@ async function loadFav() {
   }
 }
 function openFav(row) {
+  if (!FAV_TABS.value.some(t => t.key === row.kind)) return
   if (row.kind === 'job') return go(R.jobDetail + '?jobId=' + row.id)
   if (row.kind === 'stay') return go(R.stayDetail + '?stayId=' + row.id)
   if (row.kind === 'post') return go(R.community + '?postId=' + row.id + '&from=fav')
@@ -305,33 +313,72 @@ function syncAccountScope() {
 watch(() => [experience.account?.id, getSessionRevision()], syncAccountScope, { flush: 'sync' })
 onUnmounted(() => { disposed = true; ++favSeq; ++userSeq; ++seq })
 
+// 招聘关闭时，门店关注、在招岗位和岗位收藏接口一并关闭。只清空当前页的展示，不修改用户收藏。
+const selection = () => storeId.value ? 'storeJobs' : mode.value === 'fav' ? favTab.value : tab.value
+function ensureVisibleSelection() {
+  if (!recruitmentEnabled.value) {
+    ++seq
+    storeId.value = 0
+    landingStore = false
+    rows.value = []; jobs.value = []; store.value = {}; following.value = false
+    loading.value = false; error.value = ''
+  }
+  if (!userFollowsEnabled.value) {
+    ++userSeq
+    users.value = []; userLoading.value = false; userError.value = ''
+  }
+  if (!TABS.value.some(t => t.key === tab.value)) tab.value = TABS.value[0]?.key || ''
+  if (!TABS.value.length) {
+    modeOpen.value = false
+    mode.value = 'fav'
+  }
+  if (!FAV_TABS.value.some(t => t.key === favTab.value)) {
+    ++favSeq
+    favTab.value = FAV_TABS.value[0].key
+    favRows.value = []; favLoading.value = false; favError.value = ''
+  }
+}
+watch([TABS, FAV_TABS], () => {
+  if (!sessionReady.value || disposed) return
+  const previous = selection()
+  ensureVisibleSelection()
+  if (previous !== selection()) reload()
+})
+
 onLoad(async (q) => {
-  storeId.value = Number(q && q.storeId) || 0
+  await Promise.all([ensureSession(), refreshFeatures()])
+  if (disposed) return
+  storeId.value = recruitmentEnabled.value ? Number(q?.storeId) || 0 : 0
   landingStore = !!storeId.value
-  if (communityEnabled.value && privateChatEnabled.value && q && q.tab === 'user') tab.value = 'user'
+  if (userFollowsEnabled.value && q?.tab === 'user') tab.value = 'user'
   // 只有「我的」带 ?mode=fav 进来才先看收藏；?fav= 直接停在某一类收藏
   if (q && q.mode === 'fav' && q.tab !== 'user') mode.value = 'fav'
   if (q && FAV_TABS.value.some(t => t.key === q.fav)) favTab.value = q.fav
-  await ensureSession()
-  if (disposed) return
+  ensureVisibleSelection()
   sessionReady.value = true
   await reload()
   ready = true
 })
-// 从岗位详情改了关注再回来、或从门店页返回列表时，按服务端重读，不靠本地记的状态
-onShow(() => { if (ready) reload() })
-onPullDownRefresh(() => Promise.resolve(reload()).finally(() => uni.stopPullDownRefresh()))
+// 从详情页返回时先等开关；若分类因开关改变，交给上面的监听重新加载。
+async function reloadVisible() {
+  if (!ready) return
+  const previous = selection()
+  await refreshFeatures()
+  if (!disposed && previous === selection()) await reload()
+}
+onShow(reloadVisible)
+onPullDownRefresh(() => reloadVisible().finally(() => uni.stopPullDownRefresh()))
 
 const reload = () => (storeId.value ? loadStore() : mode.value === 'fav' ? loadFav() : (tab.value === 'user' ? loadUsers() : loadList()))
 function setTab(key) {
-  if (tab.value === key) return
+  if (tab.value === key || !TABS.value.some(t => t.key === key)) return
   tab.value = key
   reload()
 }
 
 async function loadUsers() {
   syncAccountScope()
-  if (!experience.account?.id) return
+  if (!userFollowsEnabled.value || !experience.account?.id) return
   const token = ++userSeq
   const scope = captureAccountScope(), current = () => token === userSeq && isAccountScopeCurrent(scope)
   userLoading.value = true
@@ -348,14 +395,14 @@ async function loadUsers() {
 const openUser = (row) => go(R.userProfile + '?uid=' + row.userId)
 async function unfollowUser(row) {
   syncAccountScope()
-  if (busyUser.value) return
+  if (!userFollowsEnabled.value || busyUser.value) return
   const scope = captureAccountScope()
   if (!(await confirm('取消关注', `不再关注「${row.name}」？信息流「已关注」里就看不到 TA 的动态了。`))) return
-  if (!isAccountScopeCurrent(scope) || busyUser.value) return
+  if (!userFollowsEnabled.value || !isAccountScopeCurrent(scope) || busyUser.value) return
   busyUser.value = row.userId
   try {
     const res = await apiFollow(row.userId)
-    if (!isAccountScopeCurrent(scope)) return
+    if (!userFollowsEnabled.value || !isAccountScopeCurrent(scope)) return
     // 关注接口是「点一下切换」：万一服务端那边已经取消过（返回 followed=true，又关注上了），再点一次切回去
     if (res.data && res.data.followed) await apiFollow(row.userId)
     if (!isAccountScopeCurrent(scope)) return
@@ -372,9 +419,9 @@ async function unfollowUser(row) {
 
 async function loadList() {
   syncAccountScope()
-  if (!experience.account?.id) return
+  if (!recruitmentEnabled.value || !experience.account?.id) return
   const token = ++seq
-  const scope = captureAccountScope(), current = () => token === seq && isAccountScopeCurrent(scope)
+  const scope = captureAccountScope(), current = () => token === seq && recruitmentEnabled.value && isAccountScopeCurrent(scope)
   loading.value = true
   error.value = ''
   try {
@@ -392,8 +439,9 @@ async function loadList() {
 
 async function loadStore() {
   syncAccountScope()
+  if (!recruitmentEnabled.value || !storeId.value) return
   const token = ++seq
-  const scope = captureAccountScope(), current = () => token === seq && isAccountScopeCurrent(scope)
+  const scope = captureAccountScope(), current = () => token === seq && recruitmentEnabled.value && isAccountScopeCurrent(scope)
   loading.value = true
   error.value = ''
   try {
@@ -427,12 +475,13 @@ const jobMeta = (j) => [
 ].filter(Boolean).join(' · ')
 
 function openStore(row) {
+  if (!recruitmentEnabled.value) return
   storeId.value = Number(row.storeId) || 0
   store.value = { storeName: row.storeName }
   jobs.value = []
   loadStore()
 }
-const openJob = (j) => go(R.jobDetail + '?jobId=' + j.jobId)
+const openJob = (j) => recruitmentEnabled.value && go(R.jobDetail + '?jobId=' + j.jobId)
 
 function onBack() {
   if (storeId.value && !landingStore) {
@@ -446,10 +495,10 @@ function onBack() {
 
 async function unfollow(row) {
   syncAccountScope()
-  if (busyId.value) return
+  if (!recruitmentEnabled.value || busyId.value) return
   const scope = captureAccountScope()
   if (!(await confirm('取消关注', `不再接收「${row.storeName}」的新岗位通知？`))) return
-  if (!isAccountScopeCurrent(scope) || busyId.value) return
+  if (!recruitmentEnabled.value || !isAccountScopeCurrent(scope) || busyId.value) return
   busyId.value = row.storeId
   try {
     const res = await apiFollowStore(row.storeId, false)
@@ -467,12 +516,12 @@ async function unfollow(row) {
 
 async function toggleFollow() {
   syncAccountScope()
-  if (busyId.value || !storeId.value) return
+  if (!recruitmentEnabled.value || busyId.value || !storeId.value) return
   if (!experience.account?.id) return go(R.login)
   const scope = captureAccountScope(), targetStore = storeId.value
   const next = !following.value
   if (!next && !(await confirm('取消关注', `不再接收「${store.value.storeName || '这家店'}」的新岗位通知？`))) return
-  if (!isAccountScopeCurrent(scope) || targetStore !== storeId.value || busyId.value) return
+  if (!recruitmentEnabled.value || !isAccountScopeCurrent(scope) || targetStore !== storeId.value || busyId.value) return
   busyId.value = targetStore
   try {
     const res = await apiFollowStore(targetStore, next)

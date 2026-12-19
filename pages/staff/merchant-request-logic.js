@@ -13,7 +13,8 @@ export const APPLY_KINDS = {
 
 /** 2026-11-03 主人：简化商家端文案。服务端给的状态字（「待换工主理人核实」「换工主理人完善中」这类）在商家的页面上统一换成「袋鼠工作人员」；内部员工页面不用这个 */
 export function staffWording(text) {
-  return String(text == null ? '' : text).replace(/换工主理人|义工主理人|商家服务人|城市负责人/g, '袋鼠工作人员')
+  if (text === '城市鼠完善中' || text === '换工主理人完善中') return '袋鼠核实中'
+  return String(text == null ? '' : text).replace(/换工主理人|城市鼠|商家服务人|城市负责人|大区经理/g, '袋鼠工作人员')
 }
 
 const JOB_TYPES = ['volunteer', 'parttime', 'fulltime']
@@ -24,7 +25,7 @@ export function requestSteps(type, status) {
   const build = (labels, now) => labels.map((label, i) => ({ label, state: i < now ? 'done' : (i === now ? 'now' : 'todo') }))
   if (status === 'returned') return build(['已提交', '已退回，可修改后再提交'], 1)
   if (status === 'closed') return build(['已提交', '已关闭'], 1)
-  if (JOB_TYPES.includes(type)) return build(['已提交', '袋鼠核实中', '已上架'], status === 'published' ? 3 : 1)
+  if (JOB_TYPES.includes(type)) return build(['已提交', status === 'unassigned' ? '等待平台安排' : '袋鼠核实中', '已上架'], status === 'published' ? 3 : 1)
   return build(['已提交', '袋鼠处理中', '已完成'], status === 'done' ? 3 : 1)
 }
 

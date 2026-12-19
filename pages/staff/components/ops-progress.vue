@@ -1,6 +1,6 @@
 <template>
   <view class="ops-progress">
-    <view class="heading"><text>本月任务</text><text class="hint">按授权范围统计</text></view>
+    <view class="heading"><text>每月任务进度</text><text class="hint">按授权范围统计</text></view>
     <view v-if="!items.length" class="no-target">本月还没有设置任务，请联系平台管理员。</view>
     <view v-for="p in items" :key="p.targetId" class="task" :class="p.status">
       <view class="line"><text class="title">{{ p.label }}</text><text class="badge">{{ p.statusLabel }}</text></view>
@@ -32,4 +32,5 @@ defineProps({ items: { type: Array, default: () => [] } })
 .no-target{border:0;background:var(--k-paper)}
 /* 11-18 第二轮精修：「本月任务」标题上下按 16 / 8 的节奏（字号不动） */
 .heading{margin:16px 0 8px}
+.task .track {position:relative;overflow:hidden;height:12px;border-radius:4px;background:#e9e6df}.task .track::after {position:absolute;inset:0;content:"";background:repeating-linear-gradient(to right, transparent 0%,transparent 9%,var(--k-paper) 9%,var(--k-paper) 10%)}
 </style>

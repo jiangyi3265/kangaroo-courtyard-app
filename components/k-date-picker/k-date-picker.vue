@@ -35,6 +35,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { todayCn } from '@/common/ui.js'
+import { toast } from '@/common/screen.js'
 import { calendarMonth, monthDays, shiftMonth } from '@/common/calendar.js'
 const props = defineProps({
   title: { type: String, default: '选择日期' },
@@ -61,7 +62,12 @@ function changeMonth(offset) {
 }
 function jumpToday() {
   const lower = props.minDate > today ? props.minDate : today
-  month.value = calendarMonth(props.maxDate && lower > props.maxDate ? props.maxDate : lower)
+  const target = calendarMonth(props.maxDate && lower > props.maxDate ? props.maxDate : lower)
+  if (month.value === target) {
+    toast(target === calendarMonth(today) ? '当前已是本月' : '已在最近可选月份')
+    return
+  }
+  month.value = target
 }
 </script>
 

@@ -111,11 +111,43 @@ test('多门店主理人入口合并但明确列出范围，撤销后即时消�
   assert.deepEqual(entries.value,[])
 })
 
-test('工作台独立调解入口位于今日概览前且仍只对当前manager展示',()=>{
-  const source=fs.readFileSync(new URL('../pages/staff/index.vue',import.meta.url),'utf8')
-  const position=source.indexOf('纠纷调解')
-  assert.ok(position>0&&position<source.indexOf('今日概览'))
-  assert.match(source.slice(Math.max(0,position-350),position),/currentStaffStore\?\.roleCode === 'manager'/)
+test('同一账号切换商家、原授权大区和省级授权时，只显示当前身份的调解工作',()=>{
+  const merchant={active:true,roleCode:'merchant',city:'丽江',storeName:'合作门店'}
+  const manager={active:true,roleCode:'manager',city:'平潭',storeName:'店甲'}
+  const lead={active:true,roleCode:'city_lead',city:'平潭',storeName:'店乙',scopeKind:'legacy-lead',scopeName:'平潭'}
+  const province={...lead,scopeKind:'province',scopeName:'福建省',province:'福建省'}
+  const staffStores=ref([merchant,manager,lead,province])
+  const currentStaffStore=ref(merchant)
+  const source=script(new URL('../pages/profile/components/mediation-entry.vue',import.meta.url))
+  const entries=vm.runInNewContext(source+'\nworkEntries',{computed,mediationWorkEntries,staffStores,currentStaffStore})
+  assert.equal(entries.value.length,0)
+  for(const [selected,expected] of [[lead,'平潭（原授权）'],[province,'福建省']]){
+    currentStaffStore.value=selected
+    assert.equal(entries.value.length,1)
+    assert.equal(entries.value[0].url,'/pages/governance/mediation?mode=city')
+    assert.equal(entries.value[0].scope,expected)
+    assert.equal(entries.value[0].label,'辖区调解待办')
+  }
+  currentStaffStore.value={...lead,active:false}
+  assert.equal(entries.value.length,0)
+  currentStaffStore.value=null
+  assert.equal(entries.value.length,0)
+})
+
+test('城市鼠调解只在业务的门店跟进显示，工作台和我的不重复',()=>{
+  const desk=fs.readFileSync(new URL('../pages/staff/index.vue',import.meta.url),'utf8')
+  const business=fs.readFileSync(new URL('../pages/staff/business.vue',import.meta.url),'utf8')
+  const mine=fs.readFileSync(new URL('../pages/profile/index.vue',import.meta.url),'utf8')
+  assert.doesNotMatch(desk,/纠纷调解|mediation\?mode=support/)
+  assert.match(business,/const isMouse = computed\(\(\) => storeRole.value === 'manager'\)/)
+  assert.match(business,/<template v-if="isMouse">[\s\S]*?group in mouseGroups/)
+  const group=business.slice(business.indexOf('const mouseGroups ='),business.indexOf('const isKeeper ='))
+  assert.match(group,/门店跟进[\s\S]*?纠纷调解[^{]*?mediation\?mode=support[^{]*?needsStore: true/)
+  assert.equal((group.match(/mediation\?mode=support/g)||[]).length,1)
+  assert.match(business,/!isMouse.value \|\| !\[3, R.staffDispatch, '\/pages\/governance\/mediation\?mode=support'\].includes/)
+  assert.match(business,/!item.managerOnly \|\| storeRole.value === 'manager'/)
+  assert.match(mine,/const mouseProfile = computed\(\(\) => currentStaffStore.value\?\.roleCode === 'manager'\)/)
+  assert.match(mine,/v-if="mouseProfile"[^>]*>[\s\S]*?规则与奖励[\s\S]*?<view v-else class="staff-mediation"><MediationEntry \/>/)
 })
 
 test('工作授权缺失明确提示，不显示旧门店记录，仍可切回本人的调解',async()=>{
@@ -139,7 +171,8 @@ test('主理人空范围不冒充我的工单，主动切换后才请求自己�
   assert.equal(h.calls.find(c=>c.path==='cases').q.mode,'support')
   assert.equal(h.run('error.value'),'')
   const source=fs.readFileSync(pageFile,'utf8')
-  assert.match(source,/主理人授权门店暂无调解工单。本人参与的申请可切换「我的调解」查看。/)
+  assert.match(source,/城市鼠授权门店暂无调解工单。本人参与的申请可切换「我的调解」查看。/)
+  assert.doesNotMatch(source,/主理人授权门店暂无调解工单/)
 })
 test('详情使用最新一条真实记录和当前状态摘要',()=>{
   const h=page();h.run("detail.value={status:'accepted',log:[{note:'提交材料'},{note:'负责人已接单'}]}")

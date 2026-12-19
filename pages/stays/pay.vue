@@ -11,11 +11,13 @@
       <view class="entry-empty__icon"><k-icon name="house" :size="28" color="red" /></view>
       <text class="entry-empty__title">{{ entry.title }}</text>
       <text class="entry-empty__copy">{{ entry.message }}</text>
-      <view class="entry-empty__action"><k-button block @click="recoverSelection">{{ entry.stayId ? '选择房型与日期' : '重新选择小院' }}</k-button></view>
+      <view v-if="assisted" class="entry-empty__action"><k-button block @click="onBack">返回咨询，请客服重新选房</k-button></view>
+      <view v-else class="entry-empty__action"><k-button block @click="recoverSelection">{{ entry.stayId ? '选择房型与日期' : '重新选择小院' }}</k-button></view>
     </view>
 
     <!-- 1 入住人信息 -->
     <view v-else-if="s === 1" class="k-body k-pad-bottom">
+      <view v-if="promoNotice && quoteReady" class="quote-state" role="status">{{ promoNotice }}</view>
       <view v-if="quoteLoading || quoteError" class="quote-state" role="status">
         <text>{{ quoteLoading ? '正在查询所选人数的最新报价…' : quoteError }}</text>
         <button v-if="quoteError && (memberWalletIds.length||memberFloor)" @click="clearMember">清除会员权益，重新报价</button>
@@ -27,9 +29,10 @@
           <image class="room__img" :src="absUrl(q.stay.cover) || '/static/media/cover-empty.png'" mode="aspectFill" />
           <view class="k-flex1">
             <view class="k-row k-gap8"><text class="room__name">{{ q.stay.stayName || '' }}</text><k-chip v-if="q.stay.safeCert" tone="green">安心住</k-chip></view>
-            <text class="room__type">{{ q.stay.typeName || '' }}</text>
+            <text class="room__type">{{ q.stay.typeName || '' }}{{ priceUnit ? ' · ' + priceUnit : '' }}</text>
             <text class="room__desc">{{ q.stay.summary || '' }}</text>
-            <view class="k-row room__price"><text class="k-price">¥{{ minNightText }}</text><text class="k-meta">/晚起</text></view>
+            <view v-if="assisted && quoteReady" class="k-row room__price"><text class="k-price">¥{{ yuan(q.payFen) }}</text><text class="k-meta">共{{ nights }}晚</text></view>
+            <view v-else class="k-row room__price"><text class="k-price">¥{{ minNightText }}</text><text class="k-meta">/晚起</text></view>
           </view>
         </view>
       </k-card>
@@ -38,6 +41,7 @@
         <text class="card-title">本店暂未开通在线收款</text>
         <view class="member-choices">
           <text class="k-meta">{{ paymentBlocked ? '使用免费间夜抵清全款后可填写入住信息。' : '免费间夜已抵清本单房费。' }}</text>
+          <text v-if="q.memberNightsSkipped" class="k-meta">所选间夜没有额外优惠，暂不扣券。可继续选券试算。</text>
           <button v-for="v in q.memberVouchers || []" :key="v.walletId" :class="{selected: memberWalletIds.includes(v.walletId)}" @click="chooseMember(v.walletId)">免费间夜 #{{ v.walletId }}</button>
           <button v-if="!experience.account" @click="go(R.login)">登录查看免费间夜</button>
           <text v-else-if="!q.memberVouchers?.length" class="k-meta">当前账号没有可用于此房型的免费间夜。</text>
@@ -52,7 +56,7 @@
           <view class="stay-dates__day"><text class="stay-dates__label">离店日期</text><text class="stay-dates__date">{{ dayText(q.checkOut) }}</text><text class="stay-dates__week">{{ weekText(q.checkOut) }}</text></view>
         </view>
         <!-- 2026-11-03 主人：简化 —— 人数用加减号（原来弹菜单选）；入住人姓名 / 手机号是页面里的输入框（记住上次的照旧自动带出，能改）；到店时间是按钮组。整屏不再弹任何系统输入框 / 菜单 -->
-        <view class="kv"><text class="kv__label">入住人数</text><view class="stepper"><view class="stepper__btn" :class="{ off: guests <= 1 }" hover-class="k-press" @click="changeGuests(-1)"><k-icon name="minus" :size="18" color="ink" /></view><text class="stepper__num">{{ guests }}人</text><view class="stepper__btn" :class="{ off: guests >= guestMax }" hover-class="k-press" @click="changeGuests(1)"><k-icon name="plus" :size="18" color="ink" /></view></view></view>
+        <view class="kv"><text class="kv__label">入住人数</text><text v-if="assisted">{{ guests }}人 · 客服选房方案</text><view v-else class="stepper"><view class="stepper__btn" :class="{ off: guests <= 1 }" hover-class="k-press" @click="changeGuests(-1)"><k-icon name="minus" :size="18" color="ink" /></view><text class="stepper__num">{{ guests }}人</text><view class="stepper__btn" :class="{ off: guests >= guestMax }" hover-class="k-press" @click="changeGuests(1)"><k-icon name="plus" :size="18" color="ink" /></view></view></view>
         <view class="dash" />
         <template v-if="quoteReady && !paymentBlocked">
           <view class="kv kv--field"><text class="kv__label">入住人</text><input v-model="form.guestName" class="kv__field" maxlength="20" placeholder="与证件一致，前台办理入住用" placeholder-class="k-placeholder" @blur="rememberGuest" /></view>
@@ -77,12 +81,18 @@
 
     <!-- 2 确认订单 -->
     <view v-else-if="s === 2" class="k-body k-pad-bottom">
+      <view v-if="promoNotice && quoteReady" class="quote-state" role="status">{{ promoNotice }}</view>
       <view v-if="paymentBlocked" class="quote-state" role="status"><text>本店暂未开通在线收款。请重新选择免费间夜，直至应付为零。</text><button @click="requote">刷新收款状态</button></view>
       <view v-if="quoteLoading || quoteError" class="quote-state" role="status">
         <text>{{ quoteLoading ? '正在查询所选人数的最新报价…' : quoteError }}</text>
         <button v-if="quoteError && (memberWalletIds.length||memberFloor)" @click="clearMember">清除会员权益，重新报价</button>
         <view v-if="quoteError" class="quote-state__retry" role="button" @click="requote">重新查询报价</view>
       </view>
+      <k-card v-if="assisted && quoteReady" :pad="14" class="offer-review">
+        <text class="card-title">{{ q.stay.stayName }} · {{ q.stay.typeName }}</text>
+        <text>{{ q.checkIn }} 入住至 {{ q.checkOut }} 离店</text>
+        <text>{{ nights }}晚 · {{ guests }}人 · {{ q.offerBasis }}</text>
+      </k-card>
       <!-- 2026-10-18 主人：确认页加醒目一条「请带好身份证，小院现场登记」（实名登记由小院前台按当地规定现场办理，平台不收身份证） -->
       <view class="idcard">
         <view class="idcard__icon"><k-icon name="id-card" :size="24" color="red" /></view>
@@ -90,7 +100,7 @@
       </view>
       <k-card v-if="quoteReady" class="k-mt12" pad="14px 14px 12px">
         <text class="card-title">房费明细</text>
-        <view class="fee"><text>房费（{{ nights }}晚）</text><text>¥{{ yuan(q.roomFen) }}</text></view>
+        <view class="fee"><text>房费（{{ nights }}晚{{ q.units > 1 ? ' · ' + q.units + '个床位' : '' }}）</text><text>¥{{ yuan(q.roomFen) }}</text></view>
         <view v-if="(q.addons || []).length" class="fee fee--group"><text>加购活动</text></view>
         <view v-for="a in (q.addons || [])" :key="a.activityId" class="fee"><text>{{ a.name }}（{{ a.qty }}人）</text><text>¥{{ yuan(a.amountFen) }}</text></view>
         <!-- 10-19 复查：平台服务费、共优惠是 0 时不写「¥0」那一行（没有的东西不显示） -->
@@ -101,6 +111,8 @@
         <text class="card-title card-title--sub">优惠与活动</text>
         <view v-if="q.memberFloorAvailable || q.memberVouchers?.length || memberWalletIds.length || memberFloor" class="member-choices">
           <text class="k-meta">会员底价与免费间夜二选一，不与其他折扣叠加</text>
+          <text v-if="q.memberNightsSkipped" class="k-meta">所选间夜没有额外优惠，已保留原优惠，本单不扣券。可继续选券试算。</text>
+          <text v-if="q.memberMode === 'nights'" class="k-meta">本单使用 {{ memberWalletIds.length }} 晚免费间夜。若未到店，所用间夜券将作废，不予退回，并计入年度已用额度。</text>
           <button v-if="q.memberFloorAvailable" :class="{selected:memberFloor}" :disabled="quoteLoading" @click="chooseFloor">{{ memberFloor?'已选择':'使用' }}会员底价</button>
           <button v-for="v in q.memberVouchers||[]" :key="v.walletId" :class="{selected:memberWalletIds.includes(v.walletId)}" :disabled="quoteLoading" @click="chooseMember(v.walletId)"><k-icon v-if="memberWalletIds.includes(v.walletId)" name="check" :size="12" color="red" />{{ memberWalletIds.includes(v.walletId)?'已选':'选择' }}免费间夜 #{{ v.walletId }}</button>
           <button v-if="memberWalletIds.length||memberFloor" @click="clearMember">不使用会员权益</button>
@@ -256,6 +268,7 @@ import { groupChatEnabled } from '@/common/features.js'
 //       倒计时按订单真实截止时间
 //   s=4 结果：只有服务端确认"已支付"才显示支付成功；门店通知是真实写入的站内信
 // ---------------------------------------------------------------------------
+import { roomPriceUnit } from './period-price.js'
 import { absUrl } from '@/common/upload.js'
 import { ref, computed, onUnmounted, nextTick } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
@@ -273,6 +286,8 @@ import R from '@/common/routes.js'
 let params = {}
 const s = useScreen(4, { onLoad: (query) => { params = query || {}; init() } })
 const titles = ['入住人信息', '确认订单', '订单支付', '支付结果']
+const assisted = ref(false)
+const offerParams = () => assisted.value ? { offerMsgId: params.offerMsgId, stayId: params.stayId } : {}
 const entry = ref(null)
 const entryError = computed(() => !!entry.value && !entry.value.valid)
 const q = ref({ stay: {}, policy: {}, agreement: {}, addons: [], roomFen: 0, addonFen: 0, serviceFeeFen: 0, discountFen: 0, payFen: 0 })
@@ -290,6 +305,18 @@ const agreed = ref(false), noticeRead = ref(false)
 function onNoticeRead(value) { noticeRead.value = value; if (!value) agreed.value = false }
 const quoteLoading = ref(true)
 const quoteError = ref('')
+const promoNotice = ref('')
+// 这里只处理后台明确拒绝的早鸟，网络异常或其他错误不改变价格方案。
+function dropInvalidPromo(error) {
+  if (!params.promoId) return false
+  const message = errText(error, '')
+  const reason = /早鸟特价(?:已售罄或已结束|刚刚售罄)/.test(message) ? '早鸟已售罄或结束'
+    : /早鸟特价适用范围/.test(message) ? '所选日期不在早鸟适用期内' : ''
+  if (!reason) return false
+  params = { ...params, promoId: undefined }
+  promoNotice.value = reason + '，已按日常价重新报价，请核对金额和退订规则。'
+  return true
+}
 const advancing = ref(false)
 let quoteSequence = 0
 const quotedKey = ref('')
@@ -300,6 +327,7 @@ async function clearMember(){memberWalletIds.value=[];memberFloor.value=false;aw
 const paymentBlocked = computed(() => q.value.onlinePaymentAvailable === false &&
   !(q.value.payFen === 0 && q.value.memberMode === 'nights' && memberWalletIds.value.length > 0))
 const quoteParams = () => ({
+  ...offerParams(),
   roomTypeId: Number(params.roomTypeId), checkIn: params.checkIn, checkOut: params.checkOut, guests: guests.value,
   promoId: params.promoId ? Number(params.promoId) : undefined, memberWalletIds:memberWalletIds.value,memberFloor:memberFloor.value
 })
@@ -321,13 +349,15 @@ function rememberGuest() {
 async function init() {
   if(!(await refreshFeatures()).stayBookingEnabled) return
   params.orderNo = String(params.orderNo || '').trim()
+  assisted.value = !params.orderNo && !!params.offerMsgId
   if (!params.orderNo) {
     s.value = 1
     entry.value = stayPayEntry(params, todayCn())
     if (entryError.value) { quoteLoading.value = false; return }
     guests.value = entry.value.guests
   }
-  ensureSession().then(restoreGuest).catch(restoreGuest)
+  const session = ensureSession().then(restoreGuest).catch(restoreGuest)
+  if (assisted.value) await session
   if (params.orderNo) {
     activeOrderNo.value = params.orderNo
     s.value = 3
@@ -358,13 +388,27 @@ async function requote() {
     const d = (await apiStayQuote(request)).data
     if (!current()) return false
     if (!d) throw new Error('未取得最新报价，请重新查询')
+    if (assisted.value && String(d.offerMsgId) !== String(params.offerMsgId)) {
+      quoteError.value = '选房方案未确认，请返回原会话联系订房客服'
+      return false
+    }
+    if (d.bookingChannel === 'direct_service') {
+      quoteError.value = '直营房源请在详情页联系订房客服'
+      if (Number(d.stay?.stayId) > 0) uni.redirectTo({ url: R.stayDetail + '?stayId=' + Number(d.stay.stayId) })
+      return false
+    }
     // 报价缺 stay / policy 时模板读 q.stay.xx 会整屏渲染出错，补成空对象
     q.value = { ...d, stay: d.stay || {}, policy: d.policy || {}, agreement: d.agreement || {}, addons: d.addons || [] }
     quotedKey.value = key
     if (!d.bookable) quoteError.value = d.reason || '所选日期或人数暂不可订，请返回调整'
     return !!d.bookable
   } catch (e) {
-    if (current()) quoteError.value = errText(e, '报价加载失败，请重试')
+    if (!current()) return false
+    if (dropInvalidPromo(e)) {
+      toast('早鸟已不可用，正在查询日常价')
+      return requote()
+    }
+    quoteError.value = errText(e, '报价加载失败，请重试')
     return false
   } finally { if (sequence === quoteSequence) quoteLoading.value = false }
 }
@@ -372,6 +416,7 @@ async function requote() {
 // ---------------- s=1 入住人 ----------------
 const nights = computed(() => q.value.nights || nightsBetween(q.value.checkIn, q.value.checkOut))
 const minNight = computed(() => ((q.value.nightly || []).reduce((m, n) => Math.min(m, n.priceFen), Infinity)))
+const priceUnit = computed(() => q.value.offerBasis || roomPriceUnit(q.value.stay))
 const minNightText = computed(() => (quoteReady.value && Number.isFinite(minNight.value) ? yuan(minNight.value) : '--'))
 // 2026-11-03 主人：简化 —— 原来入住人、手机号各弹一个系统输入框、到店时间弹菜单、人数弹菜单（最多 4 个弹窗）；
 // 现在全在页面上：两个输入框、到店时间按钮组、人数加减号，一个弹窗都没有。记住上次的姓名 / 手机号照旧自动带出，离开输入框时记一次
@@ -389,6 +434,7 @@ const guestMax = computed(() => {
   return Math.min(6, cap)
 })
 function changeGuests(delta) {
+  if (assisted.value) return
   const n = guests.value + delta
   if (n < 1 || n > guestMax.value) return
   guests.value = n
@@ -446,12 +492,13 @@ async function toPay() {
       return
     }
     const res = await apiStayCreateOrder({
+      ...offerParams(),
       roomTypeId: Number(params.roomTypeId), checkIn: q.value.checkIn, checkOut: q.value.checkOut, guests: guests.value,
       promoId: q.value.promoId || undefined, guestName: form.value.guestName, guestPhone: form.value.guestPhone,
       arriveTime: form.value.arriveTime, remark: remark.value, expectedPayFen: q.value.payFen,
       expectedPolicyKey: q.value.policy?.key || undefined,
       agreementVersion: (q.value.agreement || {}).version, idemKey, vlogId: params.vlogId ? Number(params.vlogId) : undefined,
-      memberWalletIds:memberWalletIds.value,memberFloor:memberFloor.value,
+      memberWalletIds: q.value.memberNightsSkipped ? [] : memberWalletIds.value, memberFloor: memberFloor.value,
       selectedActivityIds: String(params.acts || '').split(',').map(Number).filter(Boolean)
     })
     if (!res.data?.orderNo) throw new Error('未取得订单号，请到我的行程核对订单')
@@ -461,7 +508,13 @@ async function toPay() {
     s.value = 3
     await loadOrder(activeOrderNo.value, true)
   } catch (e) {
-    if (e && e.code === 409) {
+    if (dropInvalidPromo(e)) {
+      // 原提交已被拒绝，只重新报价。requote 会重置须知和勾选，必须由用户重新确认提交。
+      const ready = await requote()
+      modal('早鸟优惠已不可用', ready && quoteReady.value
+        ? promoNotice.value + '最新应付 ¥' + yuan(q.value.payFen) + '，确认后再提交。'
+        : (quoteError.value || '请重新查询日常价并核对预订信息。'), { showCancel: false })
+    } else if (e && e.code === 409) {
       await requote()
       modal('预订信息已更新', errText(e, '价格、取消规则或预订须知已更新，请确认后重新提交'), { showCancel: false })
     } else {
@@ -679,6 +732,9 @@ watchStayGate(stayBookingEnabled, enabled => { if(enabled) init() })
 </script>
 
 <style scoped lang="scss">
+.offer-review { margin-bottom:12px; }
+.offer-review text { display:block; line-height:1.7; font-size:14px; color:var(--k-ink2); overflow-wrap:anywhere; }
+.offer-review .card-title { font-size:16px; color:var(--k-ink); }
 .entry-empty { min-height: 310px; padding: 40px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; box-sizing: border-box; }
 .entry-empty__icon { width: 64px; height: 64px; margin-bottom: 20px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--k-red-soft); }
 .entry-empty__title { font-size: 19px; font-weight: 600; line-height: 1.5; color: var(--k-ink); }

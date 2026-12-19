@@ -21,7 +21,7 @@ for (const p of ['pages/manage/daily.vue', 'pages/manage/weekly.vue']) {
 test('日报：标题、小节、说明、收件人跟服务端走，旅居账文字兜底', () => {
   const s = read('pages/manage/daily.vue')
   for (const k of ['d.value.title', 'd.sectionTitle', 'd.dataNote', 'd.sourceText', 'd.recipientTitle', 'd.value.recipientNote', 'd.value.recipientEmpty']) assert.ok(s.includes(k), k)
-  for (const k of ['每日经营报表', '系统数据（自动同步）', '发送给换工主理人', '总营收']) assert.ok(s.includes(k), k)
+  for (const k of ['每日经营报表', '系统数据（自动同步）', '发送给城市鼠', '总营收']) assert.ok(s.includes(k), k)
 })
 
 test('日报：瓦片带 direction 时按它开表单，老逻辑（manual + key）还在', () => {

@@ -139,3 +139,6 @@ export const bookingQuery = ({ stayId, roomTypeId, promoId, vlogId }) => {
   if (vlogId) q.push('vlogId=' + vlogId)
   return q.join('&')
 }
+
+// 订房咨询在单独会话中进行，只有后台明确指定的直营房源开放入口。
+export const directReservation = stay => stay?.bookingChannel === 'direct_service'

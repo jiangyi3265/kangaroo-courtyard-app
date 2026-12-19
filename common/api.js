@@ -26,6 +26,9 @@ export const apiPing = () => get('/app/auth/ping', null, { auth: false })
 // 后端一律按未登录算，favorite 恒为 false，收藏状态读不回来也就取消不掉。
 // request.js 是"有令牌才带、没令牌也照常发"，未登录浏览不受影响。
 export const apiJobList = (params) => get('/app/job/list', params)
+export const apiJobCities = params => get('/app/job/cities', params)
+export const apiSearchIntent = data => post('/app/search/intent', data, { timeout: 6500 })
+export const apiSearchRooms = data => post('/app/stay/search-rooms', data)
 
 export const apiJobDetail = (jobId) => get('/app/job/' + jobId)
 
@@ -120,7 +123,7 @@ export const apiMarkAllRead = (mode, bucket, maxId) => post('/app/message/read-a
 
 // ---------------- 员工工作台 ----------------
 
-export const apiStaffStores = () => get('/app/staff/stores')
+export const apiStaffStores = talentSourceStoreId => get('/app/staff/stores', talentSourceStoreId == null ? undefined : { talentSourceStoreId })
 
 export const apiStaffApplications = (params) => get('/app/staff/applications', params)
 
@@ -421,7 +424,22 @@ export const apiFeed = (params) => get('/app/community/feed', params)
 export const apiBuddies = (params) => get('/app/community/buddies', params)
 export const apiPost = (id) => get('/app/community/posts/' + id)
 export const apiPostComments = (id, sort, paging) => get('/app/community/posts/' + id + '/comments', { sort, ...paging })
-export const apiCommentReplies = (id, parent, after) => get('/app/community/posts/' + id + '/comments/' + parent + '/replies', { after })
+export async function apiCommentReplies(id, parent, after) {
+  try {
+    return await get('/app/community/posts/' + id + '/comments/' + parent + '/replies', { after })
+  } catch (error) {
+    // 仅兼容网关没有新版路由的响应。业务端返回的隐藏、删除和权限错误原样交给页面。
+    const missingRoute = error.data?.code == null && (error.code === 404 || error.data?.status === 404)
+    if (!missingRoute) throw error
+    const result = await apiPostComments(id, 'new', { parent, after })
+    if (!Object.prototype.hasOwnProperty.call(result.data, 'authorId')) return result
+    const thread = result.data.rows.find(row => String(row.commentId) === String(parent))
+    if (!thread || !Array.isArray(thread.replies)) throw error
+    const index = after ? thread.replies.findIndex(row => String(row.commentId) === String(after)) : -1
+    if ((after && index < 0) || (after && index === 49)) throw error
+    return { ...result, data: { rows: thread.replies.slice(index + 1), hasMore: thread.hasMoreReplies === true } }
+  }
+}
 export const apiPostComment = (id, content, parentId, images = []) => post('/app/community/posts/' + id + '/comments', { content, parentId, images })
 export const apiCommentLike = (id) => post('/app/community/comments/' + id + '/like')
 export const apiCommentDelete = (id) => request({ url: '/app/community/comments/' + id, method: 'DELETE' })
@@ -591,7 +609,7 @@ export const apiTalentSearch = (filters, countOnly, storeId) => request({ url: '
 export const apiTalentJobs = (storeId) => get('/app/staff/talents/jobs', { storeId })
 export const apiTalent = (userId, storeId) => get('/app/staff/talents/' + userId, { storeId })
 export const apiTalentMark = (userId, payload, storeId) => request({ url: '/app/staff/talents/' + userId + '/mark' + (storeId ? '?storeId=' + storeId : ''), method: 'POST', data: payload })
-export const apiTalentInvite = (userId, jobId, storeId) => request({ url: '/app/staff/talents/' + userId + '/invite' + (storeId ? '?storeId=' + storeId : ''), method: 'POST', data: { jobId } })
+export const apiTalentInvite = (userId, jobId, storeId, destinationStoreId) => request({ url: '/app/staff/talents/' + userId + '/invite' + (storeId ? '?storeId=' + storeId : ''), method: 'POST', data: { jobId, destinationStoreId } })
 export const apiOnlineTasks = (storeId) => get('/app/staff/online/tasks', { storeId })
 export const apiOnlineCreate = (payload, storeId) => request({ url: '/app/staff/online/tasks' + (storeId ? '?storeId=' + storeId : ''), method: 'POST', data: payload })
 export const apiOnlineTask = (jobId, storeId) => get('/app/staff/online/tasks/' + jobId, { storeId })
@@ -639,6 +657,7 @@ export const apiSubmitMerchantApply = (payload) => post('/app/merchant/apply', p
 // 积分与邀请：我的邀请、绑定邀请人、加急投递（花积分）、员工确认换工完成（发积分）
 export const apiMyInvite = () => get('/app/me/invite')
 export const apiBindInviter = (code) => post('/app/me/inviter', { code })
+export const apiStaffChannel = (code, via) => post('/app/me/staff-channel', { code, via })
 export const apiUrgentInfo = (appId) => get('/app/applications/' + appId + '/urgent')
 export const apiUrgentApply = (appId) => post('/app/applications/' + appId + '/urgent')
 export const apiStaffVolunteerDone = (appId, days) => post('/app/staff/applications/' + appId + '/volunteer-done', { days })

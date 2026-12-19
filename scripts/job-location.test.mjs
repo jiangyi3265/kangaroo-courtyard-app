@@ -94,6 +94,151 @@ function jobsHarness(platform = 'MP-WEIXIN', { storeLatitude = null, rows = [] }
   return { ...h, log, ctl, load: async () => { onLoad && onLoad({}); await flush(); await flush() } }
 }
 
+test('签约提醒只针对当前门店换工岗位，更新工作地点不能代替门店详细地址', async t => {
+  const h = jobsHarness()
+  t.after(h.stop)
+  assert.equal(h.run('contractAddressHint.value'), '')
+  const row = { jobId: 15, jobType: 'volunteer', status: 'published', address: '工作地点甲' }
+  const data = { rows: [row], storeAddress: '  ', canEdit: true }
+  h.sandbox.apiStaffJobs = async () => ({ data })
+  await h.load()
+  assert.match(h.run('contractAddressHint.value'), /工作地点.*门店详细地址/)
+  assert.equal(h.run('canFillAddress.value'), false)
+  assert.equal(h.run('showContractAddressHint.value'), true)
+  assert.match(h.template, /form.jobType === 'volunteer' && contractAddressHint/)
+  h.ctl.sheetPick = opts => opts.indexOf('手动填写地址')
+  h.ctl.promptValue = '工作地点乙'
+  await h.run('movePlace(jobList.value[0])')
+  await flush()
+  assert.equal(h.log.posts.length, 1)
+  assert.equal(h.log.posts[0][0], '/app/staff/jobs/15/location')
+  assert.equal(h.run('showContractAddressHint.value'), true)
+  data.rows = [{ ...row, jobType: 'parttime' }]
+  await h.run('loadJobs()')
+  assert.equal(h.run('showContractAddressHint.value'), false)
+  data.rows = [row]
+  data.storeAddress = '登记地址'
+  await h.run('loadJobs()')
+  assert.equal(h.run('contractAddressHint.value'), '')
+  assert.equal(h.run('showContractAddressHint.value'), false)
+  data.storeAddress = ''
+  await h.run('loadJobs()')
+  assert.equal(h.run('showContractAddressHint.value'), true)
+  h.run("currentStaffStore.value.identityKey = 'manager:103'")
+  assert.equal(h.run('contractAddressHint.value'), '')
+})
+
+test('地址齐全仍提示缺签约联系人，切店和旧后台不沿用原店的提醒', async t => {
+  const h = jobsHarness()
+  t.after(h.stop)
+  const data = { rows: [{ jobId: 15, jobType: 'volunteer', status: 'published' }], storeAddress: '已填地址',
+    canEdit: true, missingContractContact: true, missingContractPhone: true }
+  h.sandbox.apiStaffJobs = async () => ({ data })
+  await h.load()
+  assert.equal(h.run('showContractAddressHint.value'), true)
+  assert.equal(h.run('canFillAddress.value'), false)
+  assert.match(h.run('contractAddressHint.value'), /联系人和联系电话/)
+  data.missingContractPhone = false
+  await h.run('loadJobs()')
+  assert.doesNotMatch(h.run('contractAddressHint.value'), /电话|地址/)
+  h.run("currentStaffStore.value.identityKey = 'manager:103'")
+  assert.equal(h.run('contractAddressHint.value'), '')
+  delete data.missingContractContact
+  await h.run('loadJobs()')
+  assert.equal(h.run('showContractAddressHint.value'), false)
+})
+
+test('商家可在首个岗位发布前补地址，确认后保存到当前门店，保留岗位独立工作地点', async t => {
+  const h = jobsHarness()
+  t.after(h.stop)
+  h.run("currentStaffStore.value.roleCode='merchant'; merchantStaff.value=true")
+  h.sandbox.apiStaffJobs = async () => ({ data: { storeName: '甲店', canEdit: true, canFillStoreAddress: true } })
+  await h.load()
+  assert.equal(h.run('showContractAddressHint.value'), true)
+  assert.equal(h.template.match(/@click="fillContractAddress"/g).length, 2)
+  h.run("s.value=2; formOpen.value=true; form.value.address='岗位实际地点'")
+  await h.run('fillContractAddress()')
+  h.ctl.promptValue = '  ' + STORE_ADDRESS + '  '
+  h.ctl.confirmValue = false
+  await h.run('fillContractAddress()')
+  assert.match(h.log.confirms[0][1], /甲店.*102[^]*东湖山庄/)
+  assert.equal(h.log.posts.length, 0)
+  assert.ok(h.log.prompts.every(([,initial]) => !initial))
+  h.ctl.confirmValue = true
+  let count = 0
+  h.sandbox.post = async (url, data, options) => {
+    count++
+    assert.equal(url, '/app/staff/jobs/store-address')
+    assert.equal(options.params.storeId, 102)
+    assert.equal(data.address, STORE_ADDRESS)
+    return { data: { storeId: 102, storeAddress: data.address } }
+  }
+  await h.run('Promise.all([fillContractAddress(),fillContractAddress()])')
+  await h.run('fillContractAddress()')
+  assert.equal(count, 1)
+  assert.equal(h.run('storeAddress.value'), STORE_ADDRESS)
+  assert.equal(h.run('form.value.address'), '岗位实际地点')
+  assert.equal(h.run('showContractAddressHint.value'), false)
+  assert.equal(h.log.created.length, 0)
+})
+
+test('城市鼠门店列表只选本身份有效店，切换后按新门店读取，其他人先保存时刷新且不覆盖', async t => {
+  const h = jobsHarness()
+  t.after(h.stop)
+  const grant = id => ({storeId:id, roleCode:'manager', active:true, storeName:'店'+id})
+  h.sandbox.currentStaffStore.value.members = [grant(102), grant(103), {...grant(104),sharedRecruitment:true}, {...grant(105),active:false}]
+  h.sandbox.currentStaffStoreId = () => h.sandbox.currentStaffStore.value.storeId
+  h.sandbox.selectStaffStore = async scope => {
+    assert.equal(scope.roleCode, 'manager')
+    h.sandbox.currentStaffStore.value.storeId = scope.storeId
+  }
+  let otherAddress = ''
+  h.sandbox.apiStaffJobs = async ({storeId}) => ({data:{storeName:'店'+storeId,canEdit:true,storeAddress:otherAddress,canFillStoreAddress:!otherAddress}})
+  await h.load()
+  h.ctl.sheetPick = 1
+  await h.run('chooseJobsStore()')
+  await flush()
+  assert.equal(h.log.sheets[0].length, 2)
+  assert.match(h.run('contractAddressHint.value'), /店103/)
+  h.ctl.promptValue = STORE_ADDRESS
+  h.sandbox.post = async (url, data, options) => {
+    assert.equal(options.params.storeId, 103)
+    otherAddress = '另一位同事已补好地址'
+    throw { code:409, message:'地址已有，未覆盖' }
+  }
+  await h.run('fillContractAddress()')
+  assert.equal(h.run('storeAddress.value'), '另一位同事已补好地址')
+  assert.match(h.log.alerts[0][1], /未覆盖/)
+  assert.equal(h.run('showContractAddressHint.value'), false)
+})
+
+test('无编辑权限、跨店招聘、切换身份、中途退出时均不能误填，保存失败时可重试', async t => {
+  const h = jobsHarness()
+  t.after(h.stop)
+  const data = { canEdit:false, canFillStoreAddress:true }
+  h.sandbox.apiStaffJobs = async () => ({ data })
+  await h.load()
+  h.ctl.promptValue = STORE_ADDRESS
+  await h.run('fillContractAddress()')
+  data.canEdit = true
+  await h.run('loadJobs()')
+  h.run('currentStaffStore.value.sharedRecruitment = true')
+  await h.run('fillContractAddress()')
+  assert.equal(h.log.prompts.length,0)
+  h.run('currentStaffStore.value.sharedRecruitment = false')
+  h.sandbox.post = async () => {throw new Error('请重试')}
+  await h.run('fillContractAddress()')
+  assert.equal(h.run('canFillAddress.value && !savingAddress.value'),true)
+  assert.equal(h.log.alerts.length,1)
+  h.sandbox.post = async () => { h.log.posts.push('unexpected') }
+  h.sandbox.confirm = async () => { h.run("currentStaffStore.value.identityKey='manager:222'"); return true }
+  await h.run('fillContractAddress()')
+  await h.run('loadJobs()')
+  h.sandbox.confirm = async () => { h.run('pageAlive=false'); return true }
+  await h.run('fillContractAddress()')
+  assert.equal(h.log.posts.length,0)
+})
+
 test('发布页：不选工作地点写「默认：门店地址 …」，提交时地址和坐标都空着（服务端照旧用门店地址）', async (t) => {
   const h = jobsHarness()
   t.after(h.stop)
@@ -151,8 +296,22 @@ test('发布页（小程序）：地图搜索选点 → 名字 + 地址拼成工
   // 提交：address / latitude / longitude 跟着表单发给服务端
   h.run("gen.value = { title: '南舍庄园直播换工', intro: 'a', work: 'b', hope: 'c' }")
   h.run("form.value.images = ['/profile/upload/test/store.jpg']")
+  const binding = runSetup('pages/staff/assisted-store.vue', {
+    defineEmits: () => () => {},
+    defineProps: () => ({ storeId: 102 }),
+    defineExpose: exposed => { h.sandbox.assistedChild = exposed }
+  })
+  t.after(binding.stop)
+  h.run('assistedStore.value = assistedChild')
+  await h.run('submitJob()')
+  assert.equal(h.log.created.length, 0)
+  assert.equal(h.log.toasts.at(-1),'请先输入店家的小程序用户码并绑定')
+  assert.equal(h.run('form.value.address'),'南舍庄园（闽侯县上街镇）')
+  // 组件级的已绑定状态。输入用户码与实际归属另见 tests/steps/city-mouse.cjs。
+  binding.run("account.value = { userId: 107 }; code.value = verifiedCode = '107'")
   await h.run('submitJob()')
   assert.equal(h.log.created.length, 1)
+  assert.equal(h.log.created[0].memberCode, '107')
   assert.equal(h.log.created[0].address, '南舍庄园（闽侯县上街镇）')
   assert.ok('latitude' in h.log.created[0] && h.log.created[0].latitude === null)
 
@@ -221,11 +380,14 @@ test('岗位列表：线下岗位的卡片菜单有「修改工作地点」，�
   }
   const row = { ...job, rawStatus: 'published' }
   // 内测反馈 2.0：多了「换岗位照片」，招聘中 / 暂停的菜单放不下（系统菜单一页最多 6 项），改地点 / 补条件 / 换照片 / 住宿与宠物（R4）收成一项，点了再选
-  const EDIT_MORE = '改地点 / 筛选条件 / 照片 / 住宿…'
+  const EDIT_MORE = '修改帖子'
   assert.ok((await menu(row)).includes(EDIT_MORE))
   assert.ok((await menu({ ...row, rawStatus: 'paused' })).includes(EDIT_MORE))
   // 10-16 跟进：草稿也能「补填筛选条件」（job-conditions-fill.test.mjs）、换照片（job-photos-20261016.test.mjs）
-  assert.deepEqual(await menu({ ...row, rawStatus: 'draft' }), ['修改工作地点', '补填筛选条件', '换岗位照片', '住宿与宠物'], '待审核的草稿也能改地点')
+  assert.deepEqual(await menu({ ...row, rawStatus: 'draft' }), [EDIT_MORE])
+  h.ctl.sheetPick = opts => opts.indexOf(EDIT_MORE)
+  await h.run('jobActions(' + JSON.stringify({ ...row, rawStatus: 'draft' }) + ')')
+  assert.deepEqual(h.log.sheets.at(-1), ['修改工作地点', '补填筛选条件', '换岗位照片', '住宿与宠物'], '待审核的草稿也能改地点')
   assert.ok(!(await menu({ ...row, jobType: 'online' })).includes('修改工作地点'), '线上任务没有工作地点')
   assert.ok(!(await menu({ ...row, jobType: 'online' })).includes(EDIT_MORE), '线上任务没有工作地点')
   const before = h.log.sheets.length
@@ -298,9 +460,14 @@ test('岗位详情：有坐标时「工作地点」整行可点，打开地图�
   // 其他行点了没反应
   h.run("tapRow(overviewRows.value.find(r => r.label === '薪资待遇') || { label: 'x' })")
   assert.equal(h.opened.length, 1)
-  // 模板：整行可点、带「地图」字样和箭头
-  assert.match(h.template, /class="info-row" :class="\{ 'info-row--tap': item\.tap \}" @click="tapRow\(item\)"/)
-  assert.match(h.template, /<text v-if="item\.tap" class="info-row__map">\{\{ mapTag \}\}<\/text>/)
+  // 位置行和地图图标均能打开地图。实际入口在换工、兼职/全职模板，线上任务没有地图。
+  assert.match(h.template, /class="sp-loc__copy"[^>]*@click="openMap"/)
+  assert.match(h.template, /class="sp-map"[^>]*@click="openMap"[^\n]*\{\{ mapTag \}\}/)
+  assert.match(h.template, /<parttime-detail[^>]+@map="openMap"/)
+  const parttime = src('pages/jobs/components/parttime-detail.vue')
+  assert.match(parttime, /class="pt-location__copy"[^>]*@click="emit\('map'\)"/)
+  assert.match(parttime, /class="pt-map"[^>]*@click="emit\('map'\)"[^\n]*m\.mapTag/)
+  assert.doesNotMatch(h.template.split('<parttime-detail')[0], /@click="(?:openMap|tapRow)/)
   assert.equal(h.run('mapTag'), '地图')
   assert.equal(h.copied.length, 0, '小程序不复制地址')
 })

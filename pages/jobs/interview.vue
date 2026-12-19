@@ -9,26 +9,27 @@
     <view v-if="s === 4 && appId && detail" class="interview-messages">
       <k-application-dates v-if="pageVisible && renewalFirst" :app-id="appId" @navigate="leave" @updated="loadDetail(true)" />
       <application-messages :app-id="appId" :store-name="detail.storeName || ''" @navigate="leave" />
+      <safety-share v-if="detail.jobType === 'volunteer'" compact contact-only :app-id="appId" :status="status" :refresh-key="contactRefresh" />
     </view>
-
     <view v-if="s !== 2 && s !== 4 && detail && detail.jobType !== 'online'" class="interview-flow">
       <view class="interview-flow__head"><text>报名流程</text><text v-if="flowCurrent" class="interview-flow__stage">{{ flowCurrent > FLOW_STEPS.length ? '流程已完成' : '第 ' + flowCurrent + ' / ' + FLOW_STEPS.length + ' 步' }}</text></view>
       <job-flow-steps :current="flowCurrent" :arrival-enabled="canOpenArrival" compact @arrival="openArrival" />
       <text class="interview-flow__hint">{{ flowTip }}</text>
     </view>
+    <city-companions v-if="s!==2 && s!==4 && detail" :detail="detail"/>
 
-    <k-order-mediation v-if="s !== 2 && s !== 4 && detail?.jobType === 'volunteer'" order-type="application" :order-id="appId" volunteer-dispute />
+    <k-order-mediation v-if="s !== 2 && detail?.jobType === 'volunteer' && (s !== 4 || ['onboarded','completed','terminated'].includes(status))" order-type="application" :order-id="appId" volunteer-dispute />
 
     <view v-if="s === 1" class="lobby k-pad-safe">
       <view class="countdown"><text>面试将于</text><view><text>{{ countdownText }}</text><text>{{ countdownSuffix }}</text></view><text>{{ lobbyHint }}</text></view>
       <!-- 认出腾讯会议号：一键拉起腾讯会议小程序 + 复制会议号；认不出的旧文字（链接等）照旧显示原文，用下方按钮复制。
            2026-11-03 主人：会议号、密码、入会链接各占一行，点哪行复制哪行；只有腾讯会议链接时「进入」改为复制链接 -->
-      <view v-if="tm" class="card meeting-card"><text class="tm-title">腾讯会议</text><view v-if="tm.code" class="tm-row" @click="copyText(tm.code)"><text>会议号</text><text class="tm-code">{{ tmCode }}</text><text class="tm-copy">复制</text></view><view v-if="tm.pwd" class="tm-row" @click="copyText(tm.pwd)"><text>密码</text><text class="tm-code">{{ tm.pwd }}</text><text class="tm-copy">复制</text></view><view v-if="tm.link" class="tm-row" @click="copyText(tm.link)"><text>链接</text><text class="tm-link">{{ tm.link }}</text><text class="tm-copy">复制</text></view><text v-if="tm.note" class="tm-note">{{ tm.note }}</text><view class="tm-actions"><k-button block icon="video" label="进入腾讯会议" @click="joinMeeting" /><k-button block type="outline" size="md" :label="tm.code ? '复制会议号' : '复制入会链接'" @click="copyCode" /></view><text class="tm-hint">{{ tm.code ? '首次进入需按腾讯会议提示授权手机号' : '复制链接后，用手机浏览器打开，或打开腾讯会议 App 加入' }}</text></view>
-      <view v-else class="card meeting-card meeting-card--plain"><text>{{ meetingInfo || '尚未填写会议信息，请联系门店核对入会方式。' }}</text><text class="tm-hint">{{ meetingInfo ? '这段会议信息里没认出腾讯会议号，请复制后按其中方式入会。' :'面试通过腾讯会议进行，填好会议号后，可在这里一键进入。' }}</text></view>
+      <view v-if="tm" class="card meeting-card"><text class="tm-title">腾讯会议</text><view v-if="tm.code" class="tm-row" @click="copyText(tm.code)"><text>会议号</text><text class="tm-code">{{ tmCode }}</text><text class="tm-copy">复制</text></view><view v-if="tm.pwd" class="tm-row" @click="copyText(tm.pwd)"><text>密码</text><text class="tm-code">{{ tm.pwd }}</text><text class="tm-copy">复制</text></view><view v-if="tm.link" class="tm-row" @click="copyText(tm.link)"><text>链接</text><text class="tm-link">{{ tm.link }}</text><text class="tm-copy">复制</text></view><text v-if="tm.note" class="tm-note">{{ tm.note }}</text><view class="tm-actions"><k-button v-if="tm.code" block icon="video" label="进入腾讯会议" :disabled="meetingRefreshing" @click="joinMeeting" /><k-button v-else-if="miniMeeting" block icon="video" label="打开腾讯会议小程序" :disabled="meetingRefreshing" @click="joinMeeting" /><k-button block type="outline" size="md" :label="tm.code ? '复制会议号' : '复制入会链接'" @click="copyCode" /></view><text class="tm-hint">{{ tm.code ? '微信内将跳转至腾讯会议小程序，按提示加入面试。' : '门店还没补填会议号，暂时不能直达本场。可联系商家，或复制链接到浏览器打开。' }}</text></view>
+      <view v-else-if="!meetingRefreshing && !meetingRefreshError" class="card meeting-card meeting-card--plain"><text>{{ meetingInfo || '尚未填写会议信息，请联系门店核对入会方式。' }}</text><text class="tm-hint">{{ meetingInfo ? '这段会议信息里没认出腾讯会议号，请复制后按其中方式入会。' :'面试通过腾讯会议进行，填好会议号后，可在这里一键进入。' }}</text></view>
       <view v-if="appId" class="meeting-help">
-        <text class="meeting-help__title">在等候室一直进不去？</text>
-        <text class="tm-hint">若你创建了会议，请用创建会议的账号开始会议，在「管理成员 → 等候中」允许对方加入。收到邀请的人点「进入腾讯会议」，或复制入会链接到浏览器打开。</text>
-        <text v-if="meetingRefreshError" class="meeting-help__error">{{ meetingRefreshError }}</text>
+        <text class="meeting-help__title">{{ meetingRefreshing || meetingRefreshError ? '核对会议信息' : tm?.code ? '在等候室一直进不去？' : '如何补全会议号？' }}</text>
+        <text v-if="meetingRefreshing || meetingRefreshError" class="tm-hint">会议号可能已变更，请以刷新后的会议信息为准。</text><text v-else-if="!tm?.code" class="tm-hint">点「联系商家」请门店在面试详情补填会议号，再点「刷新会议信息」。</text><text v-else class="tm-hint">若你创建了会议，请用创建会议的账号开始会议，在「管理成员 → 等候中」允许对方加入。收到邀请的人点「进入腾讯会议」，或复制入会链接到浏览器打开。</text>
+        <text v-if="meetingRefreshError" class="meeting-help__error">如仍无法刷新，请联系商家。</text>
         <view class="meeting-help__actions"><k-button type="outline" size="md" :disabled="meetingRefreshing" :label="meetingRefreshing ? '正在刷新…' : '刷新会议信息'" @click="refreshMeetingInfo(true)" /><k-button type="outline" size="md" label="联系商家" @click="contactStore" /></view>
       </view>
       <text class="section-title">面试岗位</text>
@@ -37,7 +38,7 @@
       <view class="device card"><view v-for="item in devices" :key="item.label"><k-icon :name="item.icon" :size="18" color="muted" /><text>{{ item.label }}</text><view><text>未检测</text><k-icon name="circle-help" :size="14" color="muted" /></view></view></view>
       <text class="section-title">面试准备清单</text>
       <view class="checklist card"><view v-for="item in checklist" :key="item.label"><k-icon :name="item.icon" :size="18" color="muted" /><text>{{ item.label }}</text><view><text>请自行确认</text></view></view></view>
-      <view class="lobby-actions"><k-button v-if="!tm || canFeedback" block :disabled="!canEnterVideo" :label="enterVideoText" @click="enterVideo" /><k-button block type="outline" :label="rescheduleText" @click="reschedule" /></view>
+      <view class="lobby-actions"><k-button v-if="(!tm && meetingInfo) || canFeedback || designMode" block :disabled="!canEnterVideo" :label="enterVideoText" @click="enterVideo" /><k-button block type="outline" :label="rescheduleText" @click="reschedule" /></view>
       <!-- 2026-11-03 主人：简化 —— 申请改期：可选时段做成页面内胶囊，点一个底部出「确认改到 …」按钮（原来弹底部菜单选时段、再弹一个确认框）；
            没有时段时页面内写明并给「联系当地主理人」；撤回报名从菜单里拿出来，单独一行文字钮（撤回是危险操作，仍保留一次确认） -->
       <view v-if="slotPanel" class="card slot-panel">
@@ -56,7 +57,7 @@
       <view v-if="canWithdraw" class="withdraw-link" hover-class="k-press" @click="withdraw"><text>撤回报名</text></view>
       <view class="help" @click="openHelp"><k-icon name="headphones" :size="14" color="muted" /><text>如需帮助，可联系商家或平台客服</text></view>
       <!-- 安全负责人、分享给亲友（2026-10-31）：约完面试后进度页会转到这一页，这里也要找得到。第 2 屏是视频示意、第 3 屏是问卷，不放 -->
-      <safety-share v-if="appId && detail" compact :app-id="appId" :status="status" @ready="onTrip" />
+      <safety-share v-if="appId && detail" compact :app-id="appId" :status="status" :refresh-key="contactRefresh" @ready="onTrip" />
     </view>
 
     <view v-else-if="s === 2" class="video-body">
@@ -116,9 +117,11 @@ import { absUrl } from '@/common/upload.js'
 import { ref, computed, onUnmounted } from 'vue'
 import { onShareAppMessage, onShow, onHide } from '@dcloudio/uni-app'
 import { useScreen, back, go, replace, toast } from '@/common/screen.js'
+import { recruitmentEnabled } from '@/common/features.js'
 import R from '@/common/routes.js'
 import { apiApplicationDetail, apiJobDetail, apiFinishInterview, apiConfirmIntent, apiInterviewSlots, apiRescheduleInterview, apiWithdrawApplication } from '@/common/api.js'
 import { parseTencentMeeting, groupCode, openTencentMeeting } from '@/common/meeting.js'
+import CityCompanions from './components/city-companions.vue'
 import { experience } from '@/common/experience.js'
 import SafetyShare from './components/safety-share.vue'
 import JobFlowSteps from './components/job-flow-steps.vue'
@@ -147,7 +150,7 @@ const explicitScreen = ref(false)
 // 分享给亲友：读到行程发行程卡片，没读到（已结束）右上角转发发岗位详情
 const trip = ref(null)
 const onTrip = (value) => { trip.value = value }
-onShareAppMessage(() => tripShareMessage(trip.value, jobShareFallback(detail.value?.jobId, detail.value?.jobTitle)))
+onShareAppMessage(() => tripShareMessage(trip.value, jobShareFallback(detail.value?.jobId, detail.value?.jobTitle, recruitmentEnabled.value)))
 // idle 没有 appId 不取数 / loading 取数中 / ready 拿到真实报名 / failed 请求失败或未登录
 const loadState = ref('idle')
 const loadError = ref('')
@@ -168,7 +171,7 @@ function focusEndRecord(id) {
   showWorkEnd()
 }
 const flowCurrent = computed(() => flowStepOf(status.value, detail.value?.workEndTime, detail.value?.arrivalStep))
-const flowTip = computed(() => flowHint(detail.value?.workEndTime ? 'completed' : status.value, detail.value?.arrivalStep) || detail.value?.statusLabel || '当前进度以报名状态为准')
+const flowTip = computed(() => status.value === 'interview_booked' && !tm.value?.code ? '面试时间已定，请联系商家补填腾讯会议号' : flowHint(detail.value?.workEndTime ? 'completed' : status.value, detail.value?.arrivalStep) || detail.value?.statusLabel || '当前进度以报名状态为准')
 
 /** 真实报名进本页时落在哪一屏。设计稿 4 屏只覆盖面试及之后的状态 */
 const SCREEN_BY_STATUS = {
@@ -183,14 +186,15 @@ const PROGRESS_PAGE = ['submitted', 'review_passed', 'review_rejected', 'withdra
 
 const loadJob = async () => {
   const jobId = detail.value?.jobId
-  if (!jobId) return
+  // 已预约的面试保留，招聘关闭时直接展示报名记录里的岗位名和门店。
+  if (!jobId || !recruitmentEnabled.value) { job.value = null; return }
   try {
     const res = await apiJobDetail(jobId)
-    job.value = res?.data || null
+    if (detail.value?.jobId === jobId) job.value = recruitmentEnabled.value ? res?.data || null : null
   } catch (e) {
     // 岗位下架后详情接口会直接报错。候场页的岗位卡片是次要信息，
     // 取不到就留空，绝不能退回 DESIGN_JOB —— 那会把别人的岗位显示成用户报名的岗位
-    job.value = null
+    if (detail.value?.jobId === jobId) job.value = null
   }
 }
 
@@ -232,13 +236,14 @@ const loadDetail = async (refreshOnly = false, manual = false) => {
     loadJob()
   } catch (e) {
     if (!current()) return
-    if (refreshOnly && ![401,403,404].includes(e?.code)) {
-      meetingRefreshError.value = '刷新失败，请重试并与主理人核对会议号'
-      return
+    const unavailable = [401,403,404].includes(Number(e?.code))
+    if (refreshOnly && !unavailable) {
+      meetingRefreshError.value = '刷新失败，请点「刷新会议信息」核对最新会议号后再进入'
+      if (detail.value) return
     }
-    if ([401,403,404].includes(e?.code)) { detail.value = null; job.value = null }
+    if (unavailable) { detail.value = null; job.value = null }
     loadState.value = 'failed'
-    loadError.value = e?.message || '面试信息加载失败'
+    loadError.value = meetingRefreshError.value || e?.message || '面试信息加载失败'
     toast(loadError.value)
     // 退回第 1 屏：另外三屏对着空数据只会说与事实不符的话
     if (!detail.value) s.value = 1
@@ -271,7 +276,9 @@ function refreshMeetingInfo(manual = false) {
 }
 // 外部腾讯会议和切后台同样触发刷新，避免继续使用主理人已更换的会议号。
 onHide(() => { pageVisible.value = false; awayToPage = true; detailRequest++; meetingRefreshing.value = false })
+const contactRefresh = ref(0)
 onShow(async () => {
+  contactRefresh.value++
   pageVisible.value = true
   if (!awayToPage || !appId.value) return
   awayToPage = false
@@ -329,9 +336,10 @@ const countdownText = computed(() => {
 })
 const countdownSuffix = computed(() => (interviewStartTs.value && interviewStartTs.value <= now.value ? ' 面试时间已到' : ' 后开始'))
 const lobbyHint = computed(() => {
-  if (loadState.value === 'loading') return '正在读取面试信息…'
+  if (meetingRefreshing.value || loadState.value === 'loading') return '正在读取面试信息…'
+  if (meetingRefreshError.value) return meetingRefreshError.value
   if (loadState.value === 'failed') return loadError.value || '面试信息加载失败'
-  if (detail.value) return interviewStartTs.value ? (tm.value ? '请按预约时间进入腾讯会议参加面试' : '请按预约时间参加面试，会议信息见下方') : '尚未预约面试时间'
+  if (detail.value) return interviewStartTs.value ? (tm.value?.code ? '请按预约时间进入腾讯会议参加面试' : '会议号待补充，门店填好后请刷新') : '尚未预约面试时间'
   return designMode.value ? '设计稿走查，未读取真实面试时间' : '请从消息通知进入才能看到真实面试'
 })
 
@@ -388,17 +396,23 @@ const videoTimeText = computed(() => hms(videoSeconds.value))
 const canFeedback = computed(() => status.value === 'interview_booked' && interviewStartTs.value > 0 && interviewStartTs.value <= now.value)
 // 面试走腾讯会议：认出会议号时入会 / 复制会议号都放在上方会议卡片里，随时一键可用（不因面试开始就藏进二级菜单）；
 // 认不出的旧文字（链接等）照旧走下面这个按钮复制整段
-const meetingInfo = computed(() => detail.value?.interview?.meetingInfo || '')
+// 门店可能刚刚改号。回到候场页核对期间或核对失败时，旧号、密码和复制入口一起收起。
+const meetingInfo = computed(() => meetingRefreshing.value || meetingRefreshError.value ? '' : detail.value?.interview?.meetingInfo || '')
 const tm = computed(() => parseTencentMeeting(meetingInfo.value))
+let miniMeeting = false
+// #ifdef MP-WEIXIN
+miniMeeting = true
+// #endif
 const tmCode = computed(() => (tm.value ? groupCode(tm.value.code) : ''))
 // 昵称只用来在会议里显示名字，取不到就不带，由腾讯会议自己处理
 const joinMeeting = () => {
   if (meetingRefreshing.value) return toast('正在刷新会议信息，请稍后')
+  if (meetingRefreshError.value) return toast(meetingRefreshError.value)
   if (!tm.value) return toast('会议信息尚未填写，请联系商家')
   return openTencentMeeting({ code: tm.value.code, pwd: tm.value.pwd, link: tm.value.link, nickname: experience.account?.nickname })
 }
 // 只有入会链接（没有会议号）时复制链接
-const copyCode = () => uni.setClipboardData({ data: tm.value.code || tm.value.link })
+const copyCode = () => { if (tm.value) uni.setClipboardData({ data: tm.value.code || tm.value.link }) }
 // 微信复制后自己会提示「内容已复制」
 const copyText = (data) => uni.setClipboardData({ data })
 const canEnterVideo = computed(() => designMode.value || !!meetingInfo.value || canFeedback.value)

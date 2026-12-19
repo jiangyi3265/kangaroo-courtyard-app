@@ -32,8 +32,8 @@ test('legacy and refund status never claim successful receipt from queued/closed
   assert.match(refundLabel({status:'closed'}),/未完成/)
   assert.equal(refundLabel({status:'rejected',verifiedDepartureDate:'2026-11-20'}),'可退为零，已结案')
   assert.equal(refundLabel({status:'rejected'}),'未通过审核')
-  assert.equal(refundLabel({status:'pending',departureDate:'2026-11-20',verifiedDepartureDate:'2026-11-20',amountFen:0}),'可退为零，待城市负责人确认')
-  assert.equal(refundLabel({status:'pending',departureDate:'2026-11-20',verifiedDepartureDate:'2026-11-20',amountFen:600}),'待城市负责人退款')
+  assert.equal(refundLabel({status:'pending',departureDate:'2026-11-20',verifiedDepartureDate:'2026-11-20',amountFen:0}),'可退为零，待大区经理确认')
+  assert.equal(refundLabel({status:'pending',departureDate:'2026-11-20',verifiedDepartureDate:'2026-11-20',amountFen:600}),'待大区经理退款')
 })
 test('payment label uses settled refund totals even when the premium receipt remains paid',()=>{
   const receipt={paymentStatus:'paid',amountFen:9000}

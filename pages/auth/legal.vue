@@ -45,8 +45,14 @@ let returning = false
 function finishRead() {
   if (returning || !doc.value.configured) return
   returning = true
-  instance.proxy.getOpenerEventChannel?.().emit('read', { key, version: doc.value.version })
-  uni.navigateBack({ fail: () => { returning = false } })
+  const channel = instance.proxy.getOpenerEventChannel?.()
+  if (typeof channel?.emit === 'function') channel.emit('read', { key, version: doc.value.version })
+  const onFailure = () => { returning = false }
+  if (getCurrentPages().length <= 1) {
+    uni.reLaunch({ url: '/pages/home/index', fail: onFailure })
+  } else {
+    uni.navigateBack({ fail: onFailure })
+  }
 }
 const loadError = ref('')
 let key = 'privacy'

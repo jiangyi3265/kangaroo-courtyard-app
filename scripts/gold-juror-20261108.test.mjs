@@ -22,7 +22,7 @@ function fixture() {
   const context = vm.createContext({
     ref, computed, watch, getMessageScopeKey: () => 'city:7:city_lead',
     onLoad() {}, onShow() {}, onHide() {}, onUnload() {}, states: { ready: '待裁决' }, juryChoices: choices,
-    uni: {}, get: async path => ({ data: path === 'context' ? {} : current }),
+    uni: { pageScrollTo() {}, showModal(opts) { opts.success?.({ confirm: true }) } }, get: async path => ({ data: path === 'context' ? {} : current }),
     post: async (path, data) => { requests.push({ path, data }); return { data: null } }
   })
   vm.runInContext(body, context)

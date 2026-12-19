@@ -3,7 +3,7 @@ import R from './routes.js'
 import {
   apiAccount, apiLogout, apiMarkAllRead, apiMarkRead, apiDeleteMessage, apiMessages, apiUnreadCount, apiWxLogin
 } from './api.js'
-import { clearToken, getToken, setMessageScopeProvider, setForbiddenHandler, setToken, setUnauthorizedHandler, wxLoginCode } from './request.js'
+import { clearToken, getToken, setReportAs, setMessageScopeProvider, setForbiddenHandler, setToken, setUnauthorizedHandler, wxLoginCode } from './request.js'
 import { bindPendingInviter } from './invite.js'
 import { grantKey, groupStaffIdentities, findStaffIdentity } from './staff-identities.js'
 export { staffIdentityLabel } from './staff-identities.js'
@@ -68,18 +68,21 @@ export function staffGrantKey(grant) {
 export const currentStaffStore = computed(() => {
   const list = staffIdentities.value
   const saved = experience.staffStoreId ?? read('staff-store', null)
-  return findStaffIdentity(list, saved) || list[0] || null
+  // 本机没选过时先落到第一家门店：城市授权那一行（没有门店）按授权编号排在展开出的门店前面，落在它上面会显示「本城还没有开通门店」（STF-04）；
+  // 本城真没有门店时只有城市行，照旧用它（跨店招聘的外地门店不算）
+  return findStaffIdentity(list, saved) || list.find(g => g.storeId != null && !g.sharedRecruitment) || list[0] || null
 })
 // 页面自己的列表和分类统计也使用同一版本；同账号同门店的授权刷新不能接回旧身份的数据。
 export function getMessageScopeKey() {
   const grant = experience.mode === 'staff' ? currentStaffStore.value : null
   return JSON.stringify([messageScopeRevision.value, experience.account?.id, experience.mode,
-    grant ? staffGrantKey(grant) : null, grant?.roleCode, getToken()])
+    grant ? staffGrantKey(grant) : null, grant?.roleCode, grant?.storeId, getToken()])
 }
 setMessageScopeProvider(() => {
   const grant = currentStaffStore.value
   if (experience.mode !== 'staff') return 'user'
   if (grant?.scopeKind === 'service-city') return grant.identityKey
+  if (grant?.scopeKind === 'province' && grant.storeId == null) return 'province:' + grant.id + ':city_lead'
   return grant ? `${grant.storeId != null ? 'store:' + grant.storeId : 'city:' + grant.cityId}:${grant.roleCode}` : 'none'
 })
 export const merchantStaff = computed(() => currentStaffStore.value?.roleCode === 'merchant')
@@ -100,9 +103,11 @@ export function setStaffStore(storeId) {
   if (!grant) throw new Error('该门店或城市暂无员工授权，请刷新后重试')
   // 使用授权里的编号，兼容接口或旧缓存中的数字/字符串差异，且不做可能丢精度的 Number 转换。
   const id = staffGrantKey(grant)
-  if (String(staffGrantKey(currentStaffStore.value)) !== String(id) || currentStaffStore.value?.roleCode !== grant.roleCode) invalidateMessageScope()
+  if (String(staffGrantKey(currentStaffStore.value)) !== String(id) || currentStaffStore.value?.roleCode !== grant.roleCode || currentStaffStore.value?.storeId !== grant.storeId) invalidateMessageScope()
   // 旧版只存编号。明确选择同店某个角色时，一并记住角色，避免账号刷新后又选回第一条授权。
-  const selection = storeId?.roleCode && grant.storeId != null && !grant.identityKey ? { identityKey: id, roleCode: grant.roleCode } : id
+  const selection = grant.storeId != null && grant.members && grant.scopeKind !== 'service-city'
+    ? { identityKey:id, roleCode:grant.roleCode, storeId:grant.storeId }
+    : storeId?.roleCode && grant.storeId != null && !grant.identityKey ? { identityKey: id, roleCode: grant.roleCode } : id
   experience.staffStoreId = selection
   try { uni.setStorageSync(key('staff-store'), selection) } catch (e) { /* 存不下只影响下次默认身份 */ }
 }
@@ -115,9 +120,18 @@ export function acceptAuthenticatedAccount(account, { preserveMode = false } = {
   if (!account?.id) throw new Error('登录信息不完整，请重新登录')
   const sameAccount = String(experience.account?.id) === String(account.id)
   const previousMode = experience.mode
-  if (experience.account?.id && !sameAccount) sessionRevision++
+  if (experience.account?.id && !sameAccount) {
+    sessionRevision++
+    resetSessionWork()
+  }
   accountRevision++
-  experience.account = account
+  const grants = account.staffGrants
+  experience.account = Array.isArray(grants) ? {
+    ...account,
+    staffGrants: grants.map(grant => grant?.roleCode === 'manager' && grant.roleName === '换工主理人'
+      ? { ...grant, roleName: '城市鼠' }
+      : grant?.roleCode === 'city_lead' ? { ...grant, roleName:'大区经理' } : grant)
+  } : account
   if (!sameAccount) experience.staffStoreId = null
   // 把旧门店缓存升级为城市身份；其中一家店撤权或排序变化不会丢掉仍有效的城市身份。
   const identity = currentStaffStore.value
@@ -132,6 +146,17 @@ export function acceptAuthenticatedAccount(account, { preserveMode = false } = {
   loadPreferences()
   return hasStaffAccess.value ? R.staff : R.home
 }
+// 不让新账号等上一个账号的请求，也不沿用旧账号的招募日报标记。
+function resetSessionWork() {
+  initialHomePending = false
+  accountRefresh = null
+  accessCheck = null
+  accessUnchangedAt = 0
+  accessNoticeOpen = false
+  restorePromise = null
+  restoreToken = undefined
+  setReportAs('')
+}
 export function logout() {
   sessionRevision++
   accountRevision++
@@ -139,15 +164,16 @@ export function logout() {
   experience.staffStoreId = null
   experience.mode = 'user'
   invalidateMessageScope()
-  // 上一个会话的授权核对状态不能延续到下一个账号
-  accessUnchangedAt = 0
-  accessNoticeOpen = false
+  resetSessionWork()
   clearToken()
   loadPreferences()
 }
 export function switchMode(mode) {
   if (mode === 'staff' && !hasStaffAccess.value) return R.identity
   experience.mode = mode
+  if (experience.account?.id && hasStaffAccess.value) {
+    try { uni.setStorageSync(key('entry-mode'), mode) } catch { /* 本次选择仍然有效 */ }
+  }
   // 身份切换立刻清空列表和红点；即使随后切回同一身份，旧请求也不能重建缓存。
   invalidateMessageScope()
   return mode === 'staff' ? R.staff : R.home
@@ -201,7 +227,7 @@ export const session = reactive({ restoring: false, restored: false, lastError: 
  *
  * 返回 acceptAuthenticatedAccount 给出的落地路由，调用方直接 relaunch 即可。
  */
-export async function loginWithWeixin(profile, { isCurrent = () => true } = {}) {
+export async function loginWithWeixin(profile, { isCurrent = () => true, beforeCommit } = {}) {
   const revision = sessionRevision
   const attempt = ++loginAttempt
   const assertCurrent = () => {
@@ -214,6 +240,11 @@ export async function loginWithWeixin(profile, { isCurrent = () => true } = {}) 
   const res = await apiWxLogin(code, profile)
   assertCurrent()
   if (!res.token || !res.account?.id) throw new Error('登录信息不完整，请重新登录')
+  // 首次登录须先登记用户主动确认的协议。失败时不保存令牌、不切身份、不触发登录后的业务。
+  if (beforeCommit) {
+    await beforeCommit(res.token)
+    assertCurrent()
+  }
   setToken(res.token)
   const route = acceptAuthenticatedAccount(res.account)
   // 游客期选过的兴趣城市，在新账号还没有偏好时迁移过去；首页的「全部城市」开关跟着一起搬，
@@ -276,6 +307,22 @@ export async function restoreSession({ isCurrent = () => true, strictErrors = fa
 
 let restorePromise = null
 let restoreToken
+let initialHomePending = false
+
+// 仅在从默认首页启动时分流一次。分享、消息直达及之后主动返回首页都按原路径打开。
+export function takeHomeLaunch() {
+  const pending = initialHomePending
+  initialHomePending = false
+  return pending
+}
+
+export function resolveHomeLanding() {
+  if (!getToken()) return R.home
+  if (!experience.account) return null // 网络错误时可重试，不能把尚未核实身份当作普通用户
+  if (!hasStaffAccess.value || experience.mode !== 'staff') return R.home
+  // 只记住用户主动选的端。工作身份、门店和相应权限仍来自这次恢复的账号。
+  return read('entry-mode', '') === 'user' ? switchMode('user') : R.staff
+}
 
 /**
  * 保证登录态已恢复完毕，返回同一个 Promise。
@@ -283,8 +330,15 @@ let restoreToken
  * 冷启动时恢复是异步的，而路由守卫是同步判断 hasStaffAccess 的；
  * 不等恢复完成就判断，会把持有有效令牌的员工误踢到身份页。
  */
-export function ensureSession() {
+export function ensureSession(options) {
   const token = getToken()
+  // #ifdef MP-WEIXIN
+  if (options?.launch) {
+    const { path, query } = options.launch
+    initialHomePending = !!token && (!path || String(path).replace(/^\//, '') === R.home.slice(1)) &&
+      !Object.keys(query || {}).length
+  }
+  // #endif
   if (!restorePromise || token !== restoreToken) {
     restoreToken = token
     const pending = restoreSession().then(route => {
@@ -318,10 +372,15 @@ let accountRefresh = null
  * 网络等错误照常抛出，由调用方提示；令牌失效（401）按 restoreSession 的规则回到游客态。
  */
 export function refreshAccount() {
-  if (!accountRefresh) {
-    accountRefresh = restoreSession({ strictErrors: true }).finally(() => { accountRefresh = null })
+  const token = getToken()
+  if (!accountRefresh || accountRefresh.token !== token || accountRefresh.revision !== sessionRevision) {
+    const pending = { token, revision: sessionRevision }
+    pending.promise = restoreSession({ strictErrors: true }).finally(() => {
+      if (accountRefresh === pending) accountRefresh = null
+    })
+    accountRefresh = pending
   }
-  return accountRefresh
+  return accountRefresh.promise
 }
 
 /**
@@ -369,7 +428,7 @@ export function recheckStaffAccess({ storeId = null } = {}) {
   const revision = sessionRevision
   const before = staffStores.value.slice()
   const previous = currentStaffStore.value
-  accessCheck = (async () => {
+  const pending = (async () => {
     await refreshAccount()
     // 核对期间换了账号或已登出：结果属于旧会话，不能拿来改新会话的门店
     if (revision !== sessionRevision || !experience.account) return null
@@ -386,8 +445,9 @@ export function recheckStaffAccess({ storeId = null } = {}) {
     // currentStaffStore 已自动落到第一家仍有效的门店；同时写回本机，冷启动后不会再选回失效的那家
     if (currentLost && to) setStaffStore(to)
     return { kind: currentLost ? 'switched' : 'lost', lost, requestedLost, from: previous, to }
-  })().finally(() => { accessCheck = null })
-  return accessCheck
+  })().finally(() => { if (accessCheck === pending) accessCheck = null })
+  accessCheck = pending
+  return pending
 }
 
 const onStaffPage = () => {
@@ -540,6 +600,8 @@ export async function deleteMessage(id) {
 
 // 令牌失效时统一回到游客态。注册在这里而不是 request.js，避免请求层反向依赖业务状态。
 setUnauthorizedHandler(() => {
+  resetSessionWork()
+  experience.staffStoreId = null
   experience.account = null
   experience.mode = 'user'
   invalidateMessageScope()

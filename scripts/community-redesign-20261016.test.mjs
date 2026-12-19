@@ -75,7 +75,8 @@ test('卡片标题「话题｜标题」，没有话题只显示标题', () => {
 })
 
 test('找搭子分类、没图时的分类图标和日期', () => {
-  assert.deepEqual(BUDDY_CATS, ['全部', '徒步登山', '摄影', '拼饭', '美食分享', '骑行', '跑步', '其他'])
+  assert.deepEqual(BUDDY_CATS, ['全部', '一起做换工', '徒步登山', '摄影', '拼饭', '美食分享', '骑行', '跑步', '其他'])
+  assert.equal(catIcon('一起做换工'), 'users')
   assert.deepEqual(Object.values(CAT_KEY), ['hike', 'photo', 'meal', 'food', 'ride', 'run', 'other'])
   for (const c of BUDDY_CATS.slice(1)) assert.ok(icons[catIcon(c)], c)
   assert.equal(catIcon(undefined), 'users')
@@ -309,8 +310,10 @@ test('后端：改名、jobType、topicLabel、经历放宽、后台选项', () 
   assert.match(postJava, /m\.put\("topicLabel", topicLabel\(r, diaryJobs\)\);/)
   assert.match(postJava, /j\.job_type in \('volunteer','parttime','fulltime'\)/)
   assert.match(postJava, /发布经验分享需要先选择一段已完成的换工、兼职或全职经历/)
-  assert.match(ctlJava, /@RequestParam\(required = false\) String jobType\)/)
-  assert.match(ctlJava, /posts\.feed\(AppUserContext\.currentUserId\(\), kind, city, sort, page, keyword, jobType\)/)
+  assert.match(ctlJava, /@RequestParam\(required = false\) String jobType, @RequestParam\(value = "guideProvince", required = false\) String guideProvince\)/)
+  assert.match(ctlJava, /posts\.feed\(AppUserContext\.currentUserId\(\), kind, city, sort, page, keyword, jobType, guideProvince\)/)
+  assert.match(postJava, /return feed\(me, kind, city, sort, page, keyword, jobType, null\);/)
+  assert.match(postJava, /List<String> guideCities = guideProvince == null \? null : guides\.referenceCities\(city, guideProvince\);/)
   assert.match(moduleJava, /"daily:旅居攻略,buddy:找搭子,diary:经验分享"/)
 })
 
@@ -332,6 +335,47 @@ function runSetup(src, stubs) {
 }
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const plain = (v) => JSON.parse(JSON.stringify(v))
+
+test('关联选择页：关闭招聘时忽略已有岗位、拦截岗位页签，动态关闭时清除岗位并保留其他关联', async t => {
+  const { LINK_TABS, linkView } = await import('../pages/community/post-link.js')
+  const recruitmentEnabled = vue.ref(false)
+  const calls = []
+  const job = { type: 'job', id: 5, title: '前台' }
+  let enter
+  const h = runSetup(await read('../pages/community/link.vue'), {
+    LINK_TABS, linkView, recruitmentEnabled,
+    onLoad: fn => { enter = fn }, linkRequest: () => ({ current: job }),
+    apiPostLinkables: async ({ type }) => { calls.push(type); return { data: { rows: type === 'job' ? [job] : [] } } }
+  })
+  t.after(h.stop)
+  enter({ request: '1' })
+  await flush()
+  assert.deepEqual(plain(h.run('linkTabs.value.map(t => t.key)')), ['place', 'activity', 'post'])
+  assert.deepEqual(plain(h.run('[tab.value, current.value, selected.value]')), ['place', null, null])
+  h.run("setTab('job')")
+  assert.deepEqual(calls, ['place'])
+
+  recruitmentEnabled.value = true
+  await flush()
+  assert.deepEqual(plain(h.run('linkTabs.value.map(t => t.key)')), ['place', 'job', 'activity', 'post'])
+  h.run("setTab('job')")
+  await flush()
+  assert.equal(h.run('rows.value[0].type'), 'job')
+  h.run('current.value = rows.value[0]; choose(rows.value[0])')
+  assert.equal(h.run('selected.value.id'), 5)
+  recruitmentEnabled.value = false
+  await flush()
+  assert.deepEqual(calls, ['place', 'job', 'place'])
+  assert.deepEqual(plain(h.run('[tab.value, current.value, selected.value, rows.value]')), ['place', null, null, []])
+
+  recruitmentEnabled.value = true
+  await flush()
+  h.run("setTab('activity'); choose({type:'activity', id:6, title:'骑行'})")
+  recruitmentEnabled.value = false
+  await flush()
+  assert.deepEqual(plain(h.run('[tab.value, selected.value.type, selected.value.id]')), ['activity', 'activity', 6])
+  assert.deepEqual(calls, ['place', 'job', 'place', 'activity'])
+})
 
 test('桌游菜单进入对应的独立页面，取消或选择玩法都保持现有动态分类', async t => {
   const destinations = [], menus = []

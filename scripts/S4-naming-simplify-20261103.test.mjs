@@ -72,8 +72,8 @@ test('N1 「在线任务」统一叫「线上任务」：员工岗位页页签�
 // ---------------------------------------------------------------- N2 用户只见两个词
 test('N2 报名进度 / 交付 / 面试页：「联系当地主理人 / 联系袋鼠工作人员」，没有「联系主理人 / 联系专员」', () => {
   const progress = shown('pages/jobs/progress.vue')
-  assert.match(progress, /const contactLabel = computed\(\(\) => \(contactSpecialist\.value \? '联系袋鼠工作人员' : '联系当地主理人'\)\)/)
-  assert.match(progress, /label="联系当地主理人" @click="contactOwner"/)
+  assert.match(progress, /const contactLabel = computed\(\(\) => isVolunteer\.value \? '联系门店' : \(contactSpecialist\.value \? '联系袋鼠工作人员' : '联系当地主理人'\)\)/)
+  assert.match(progress, /:label="contactLabel" @click="contactOwner"/)
   assert.match(progress, /t\.text\.replace\('联系当地主理人', contactLabel\.value\)/)
   assert.match(progress, /contactSpecialist \? '袋鼠工作人员' : '当地主理人'\) \+ '审核。'/)
   assert.doesNotMatch(progress, /联系主理人|联系专员|「联系专员」/)
@@ -87,11 +87,11 @@ test('N2 报名进度 / 交付 / 面试页：「联系当地主理人 / 联系�
   assert.doesNotMatch(interview, /联系主理人(?!或)|联系专员/)
 })
 
-test('N2 城市负责人卡片对用户叫「袋鼠工作人员」；房源详情的「小院主理人」叫「当地主理人」', () => {
-  const card = sfc('pages/jobs/components/city-coordinator.vue').template.content
-  assert.match(card, /\{\{ cityName \? cityName \+ '袋鼠工作人员' : '袋鼠工作人员' \}\}/)
-  assert.match(card, /工作人员资料读取失败，点击重试/)
-  assert.doesNotMatch(card, /城市负责人|袋鼠负责人/)
+test('N2 岗位详情展示城市鼠名片，无城市鼠显示官方客服；房源详情的「小院主理人」叫「当地主理人」', () => {
+  const card = shown('pages/jobs/components/city-coordinator.vue')
+  assert.match(card, /城市鼠——/)
+  assert.match(card, /袋鼠官方客服/)
+  assert.doesNotMatch(card, /城市负责人|袋鼠负责人|袋鼠工作人员/)
   const stay = shown('pages/stays/detail.vue')
   assert.match(stay, /<text class="sec-title">当地主理人<\/text><view v-if="host\.storeId"/)
   assert.match(stay, /<text class="sec-title">当地主理人<\/text><\/view><text class="section-pending">当地主理人介绍待补充<\/text>/)
@@ -117,17 +117,22 @@ test('N2 会话里的席位名：报名人 / 接单人那一侧内部岗位名�
   assert.equal(senderLabel({ role: 'user', name: '雪兔子', mine: false }), '接单人 · 雪兔子')
 })
 
-test('N2 安全卡上没昵称时写的角色：内部岗位名换成「当地主理人 / 袋鼠工作人员」', () => {
+test('N2 换工联系卡兼容历史称呼，显示实际城市鼠或大区经理', () => {
   const c = {}
   vm.createContext(c)
   vm.runInContext(`${pick('pages/jobs/components/safety-share.vue', 'userRoleWording')};this.f=userRoleWording;`, c)
-  assert.equal(c.f('换工主理人'), '当地主理人')
+  assert.equal(c.f('换工主理人'), '当地城市鼠')
   assert.equal(c.f('小院主理人'), '当地主理人')
   assert.equal(c.f('线上任务专员'), '袋鼠工作人员')
-  assert.equal(c.f('城市负责人'), '袋鼠工作人员')
+  assert.equal(c.f('城市负责人'), '大区经理')
+  assert.equal(c.f('当地城市鼠'), '当地城市鼠')
+  assert.equal(c.f('城市鼠'), '当地城市鼠')
+  assert.equal(c.f('大区经理'), '大区经理')
   assert.equal(c.f('袋鼠客服'), '袋鼠客服')
   assert.equal(c.f(''), '')
-  assert.match(shown('pages/jobs/components/safety-share.vue'), /safety\.value\.name \|\| userRoleWording\(safety\.value\.roleLabel\) \|\| '门店接待'/)
+  const contact = shown('pages/jobs/components/safety-share.vue')
+  assert.match(contact, /userRoleWording\(safety\.value\.roleLabel\) === '大区经理' \? '大区经理' : '当地城市鼠'/)
+  assert.match(contact, /isService\.value \? '袋鼠平台客服' : safety\.value\.name \|\| contactParty\.value/)
 })
 
 test('N2 用户端页面（jobs / stays / community / profile / messages / home）看得到的文字里没有内部岗位名', () => {
@@ -192,13 +197,20 @@ test('N4 门店任务的「执行人」统一叫「接单人」', () => {
   assert.match(tasksForm.checkConfirmText({ userId: 9, hours: 2, rating: 5, proofs: [], people: [] }), /^给 接单人 记 2 小时/)
 })
 
-test('N4 商家看「我的需求」；换工主理人的审核页叫「商家需求审核」', () => {
+test('N4 商家分开发布、查需求记录，岗位审核与需求审核各走对应入口', () => {
   assert.match(shown('pages/staff/merchant-request.vue'), /return kind\.value \? kind\.value\.title : '我的需求'/)
   const home = shown('pages/staff/components/k-merchant-work.vue')
-  assert.match(home, /<view class="heading"><text>我的需求<\/text>/)
+  assert.match(home, /<view v-if="recruitmentEnabled" class="heading"><text>发布需求<\/text>/)
+  assert.match(home, /<view class="heading"><text>需求记录<\/text>/)
+  assert.match(home, /v-for="r in rows"[^>]*:key="r\.requestId"[^>]*@click="openRequest\(r\)"/)
   assert.doesNotMatch(home, /我发布的/)
-  assert.match(shown('pages/staff/business.vue'), /label: '商家需求审核', icon: 'file-check'/)
-  assert.match(sfc('pages/staff/intake.vue').template.content, /<k-topbar :title="jobsMode \? '商家岗位' : '商家需求审核'" back \/>/)
+  const business = shown('pages/staff/business.vue')
+  assert.match(business, /label: '商家需求审核', icon: 'file-check'.*staffStoreUrl\(INTAKE_PAGE, hub\.value\.storeId\)/)
+  for (const label of ['商家审核', '商家岗位']) {
+    const entry = business.split('\n').find(line => line.includes("label: '" + label + "'"))
+    assert.match(entry, /staffStoreUrl\(INTAKE_PAGE \+ '\?kind=jobs', hub\.value\.storeId\)/)
+  }
+  assert.match(sfc('pages/staff/intake.vue').template.content, /<k-topbar :title="jobsMode \? '商家审核' : '商家需求审核'" back \/>/)
   assert.doesNotMatch(shown('pages/staff/business.vue') + shown('pages/staff/intake.vue'), /线上任务审核/)
 })
 

@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page daily">
+  <view class="k-page staff-surface daily">
     <k-topbar :title="titles[s - 1]" back custom-back @back="onBack" />
 
     <view v-if="s === 1" class="k-body k-pad-tab day-page">
@@ -47,7 +47,7 @@
         <text class="paper__section">{{ isRecruit ? '三、收支汇总' : '三、经营汇总' }}</text><view class="paper-table paper-table--totals"><view class="paper-row paper-row--head"><text>{{ isRecruit ? '总收入' : '总营收' }}</text><text>总支出</text><text>收支结余</text></view><view class="paper-row"><text>{{ totals[0] }}</text><text>{{ totals[1] }}</text><text class="k-green">{{ totals[2] }}</text></view></view>
         <view class="signature"><text>主理人签名：</text><view class="signature__line" /><text>日期：</text><view class="signature__line signature__line--date" /></view><text class="paper__note">备注：本报表由袋鼠全球青年系统生成，仅供内部经营参考。</text>
       </view>
-      <text class="recipient-title">{{ d.recipientTitle || '发送给换工主理人' }}</text>
+      <text class="recipient-title">{{ d.recipientTitle || '发送给城市鼠' }}</text>
       <view class="recipient"><image :src="managerAvatar" mode="aspectFill" /><view class="k-flex1"><text class="recipient__name">{{ managerName }}</text><text class="recipient__wechat">{{ managerNote }}</text></view><k-button v-if="manager" size="sm" type="green" icon="message-circle" @click="sendReport" label="发送" /></view>
       <k-button block size="md" class="download" @click="download" label="下载 Excel" />
     </view>
@@ -150,7 +150,7 @@ const profitTrend = computed(() => trend(d.value.profitDelta, d.value.profitUp))
 // 「系统数据（自动同步）」旁的问号：口径与 KgStats.REVENUE_UNION 一致，说清哪些是系统算的、哪些要手工录
 const explainSystem = () => isRecruit.value ? alert('这本账怎么记', [
   '保险收入、保险支出、其他收入、其他支出都要在「新增明细」里手工录入，系统不会自动同步。',
-  '这本账只有本店的换工主理人能看到，和小院主理人的每日经营报表互不相通，订房、二消也不算进来。',
+  '这本账本店的当地主理人和有该店权限的大区经理能看到，和小院主理人的每日经营报表互不相通，订房、二消也不算进来。',
   `只统计「${d.value.storeName || '当前门店'}」。`
 ].join('\n')) : alert('系统数据怎么来的', [
   '订房收入：本店住宿订单，按支付成功的日期计入当天；发生退款时在退款当天扣减。',
@@ -293,11 +293,11 @@ const totals = computed(() => (d.value.summaries || []).map(x => String(x.amount
 const manager = computed(() => (d.value.managers || [])[0] || null)
 // 没有头像时用全站默认头像（袋鼠），之前用的是设计稿里一位员工的照片，看起来像真人
 const managerAvatar = computed(() => (manager.value && manager.value.avatar ? absUrl(manager.value.avatar) : '/static/media/profile-avatar.jpg'))
-const managerName = computed(() => (manager.value ? manager.value.nickname || '收件人' : (isRecruit.value || d.value.recipientKind === 'none' ? '暂时没有收件人' : '本店还没有换工主理人账号')))
-const managerNote = computed(() => d.value.recipientNote || `站内消息 · 本店换工主理人 ${(d.value.managers || []).length} 人`)
+const managerName = computed(() => (manager.value ? manager.value.nickname || '收件人' : (isRecruit.value || d.value.recipientKind === 'none' ? '暂时没有收件人' : '本店还没有城市鼠账号')))
+const managerNote = computed(() => d.value.recipientNote || `站内消息 · 本店城市鼠 ${(d.value.managers || []).length} 人`)
 async function sendReport() {
   // 切换后的旅居账没有收件人时不拦：recipientKind 是 none、也没有 recipientEmpty，服务端回 sent:0 和说明
-  if (!(d.value.managers || []).length && (d.value.recipientEmpty || d.value.recipientKind !== 'none')) return toast(d.value.recipientEmpty || '本店还没有换工主理人账号')
+  if (!(d.value.managers || []).length && (d.value.recipientEmpty || d.value.recipientKind !== 'none')) return toast(d.value.recipientEmpty || '本店还没有城市鼠账号')
   if (saving) return
   saving = true
   try {
@@ -313,7 +313,8 @@ async function download() {
   // 报表还没加载出来时门店 / 日期是空的，拼成 storeId=null 只会换来一句看不懂的参数错误
   if (!storeId.value || !date.value) return toast('报表还没加载出来，请稍后再试')
   try {
-    await downloadDoc(`/app/manage/daily/report.xlsx?storeId=${encodeURIComponent(storeId.value)}&date=${encodeURIComponent(date.value)}`, 'xlsx', `${d.value.title || '每日经营报表'}-${date.value}.xlsx`)
+    // 招募账（城市负责人从「招募日报」进来）：下载带不上 X-Report-As 请求头，地址带 as=recruit，不然下到的是经营账（STF-02）
+    await downloadDoc(`/app/manage/daily/report.xlsx?storeId=${encodeURIComponent(storeId.value)}&date=${encodeURIComponent(date.value)}${reportAs ? '&as=' + reportAs : ''}`, 'xlsx', `${d.value.title || '每日经营报表'}-${date.value}.xlsx`)
   } catch (e) {
     // downloadDoc 已经把服务端的原因（没有权限、登录失效、日期不对等）放进了错误消息里
     toast(errText(e, '下载失败'))

@@ -50,6 +50,7 @@ function page(stubs = {}) {
   let onLoad = null
   const s = vue.ref(1)
   const h = runSetup(PAGE, {
+    recruitmentEnabled: vue.ref(true),
     R, useScreen: (n, o) => { onLoad = o.onLoad; return s }, ensureSession: async () => {}, currentStaffStoreId: () => 102, onlineStaff: { value: false }, merchantStaff: { value: false },
     todayCn: () => '2026-11-03', shiftDate: (d, n) => '2026-11-10', toast: m => log.toasts.push(m), errText: (e, d) => (e && e.message) || d,
     confirm: async (t, m) => { log.confirms.push(m); return true }, sheet: async (l) => { log.sheets.push(plain(l)); return 0 }, prompt: async (t) => { log.prompts.push(t); return '' }, alert: async (t, m) => { log.alerts.push(t) },
@@ -99,7 +100,16 @@ test('M2 模板：第 2 屏是任务列表（报名 / 待验收）和带接单�
   assert.match(tpl, /<view class="hero__title"><text class="field-text">\{\{ T\.title \|\| '—' \}\}<\/text>/)
   assert.doesNotMatch(tpl, /pickTask|pickAssignment|查看交付（/)
   assert.doesNotMatch(h.script, /pickPaged|function pickTask|function pickAssignment/)
-  assert.match(tpl, /<view v-if="!onlineStaff && !merchantStaff" class="k-row k-gap4" hover-class="k-press" @click="findTalents">/)
+  const find = tpl.match(/<view v-if="([^"]+)" class="k-row k-gap4" hover-class="k-press" @click="findTalents">/)
+  const publish = tpl.match(/<k-button v-if="([^"]+)" size="md" label="去发布线上任务" @click="s = 1"/)
+  assert.ok(find && publish)
+  for (const recruitmentEnabled of [true, false]) {
+    assert.equal(vm.runInNewContext(publish[1], { recruitmentEnabled }), recruitmentEnabled)
+    for (const [onlineStaff, merchantStaff] of [[false, false], [true, false], [false, true]]) {
+      const visible = vm.runInNewContext(find[1], { recruitmentEnabled, onlineStaff, merchantStaff })
+      assert.equal(visible, recruitmentEnabled && !onlineStaff && !merchantStaff)
+    }
+  }
   // 能点的 view 都有 hover-class（老年用户：大块能点，不靠手势）
   const block = tpl.slice(tpl.indexOf('<view v-else-if="s === 2"'), tpl.indexOf('<view v-else-if="s === 3"'))
   assert.deepEqual([...block.matchAll(/<view\b[^>]*@click[^>]*>/g)].map(m => m[0]).filter(x => !x.includes('hover-class')), [])

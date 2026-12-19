@@ -3,7 +3,7 @@ export function workIdentity(account, grant) {
   const name = String(account?.nickname || '').trim()
   return {
     name: name || '姓名待完善',
-    scope: String(grant?.storeName || grant?.city || '').trim(),
-    role: grant?.roleCode === 'merchant' ? '合作商家' : String(grant?.roleName || '当前负责人')
+    scope: String(grant?.scopeName || grant?.storeName || grant?.city || '').trim(),
+    role: grant?.roleCode === 'city_lead' ? '大区经理' : grant?.roleCode === 'merchant' ? '合作商家' : String(grant?.roleName || '当前负责人')
   }
 }

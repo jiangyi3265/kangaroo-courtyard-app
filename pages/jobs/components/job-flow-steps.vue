@@ -3,7 +3,7 @@
        已完成的暖棕实心带对勾，当前这一步深棕、外面一圈浅晕，没到的白底细框；每步名字分两行写（一行挤不下 7 个「约定视频时间」）。
        current：1 起；8 = 全部完成；0 = 已结束（整条不亮） -->
   <view class="jfs">
-    <view v-for="(lines, i) in stepLines" :key="i" class="jfs__item" :class="[stateOf(i + 1), { 'jfs__item--link': (arrivalEnabled && i === 6) || (endEnabled && i === 7) }]" @click="selectStep(i + 1)">
+    <view v-for="(lines, i) in stepLines" :key="i" class="jfs__item" :aria-disabled="!((arrivalEnabled && i === 6) || (endEnabled && i === 7))" :class="[stateOf(i + 1), { 'jfs__item--link': (arrivalEnabled && i === 6) || (endEnabled && i === 7) }]" @click="selectStep(i + 1)">
       <view class="jfs__track">
         <view v-if="i > 0" class="jfs__line jfs__line--l" />
         <view v-if="i < stepLines.length - 1" class="jfs__line jfs__line--r" />

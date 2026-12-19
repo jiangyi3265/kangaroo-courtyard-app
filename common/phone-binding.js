@@ -1,17 +1,32 @@
 import { apiPhoneVerify } from './api.js'
 import { restoreSession, loginWithWeixin, experience, acceptAuthenticatedAccount, getSessionRevision } from './experience.js'
+import { APP_VERSION } from './config.js'
+
+// 仅展示微信实际运行渠道及版本，便于用截图确认是否打开了同一个体验包。
+function phoneClientLabel() {
+  // #ifdef MP-WEIXIN
+  try {
+    const mp = wx.getAccountInfoSync().miniProgram
+    const channel = { develop: '开发版', trial: '体验版', release: '正式版' }[mp.envVersion]
+    const version = mp.version || APP_VERSION
+    if (channel && /^[0-9A-Za-z._-]{1,32}$/.test(version)) return channel + ' ' + version
+  } catch { /* 读不到版本也不影响授权 */ }
+  // #endif
+  return ''
+}
 
 // errno follows WeChat's PublicErrno and getPhoneNumber component contracts.
 // Only the numeric error identifier may be shown; the event can contain a phone credential.
-function phoneAuthorizationError(detail) {
+function phoneAuthorizationError(detail, nativeFailure) {
   const status = String(detail.errMsg || '').trim()
-  const errno = /^-?\d{1,8}$/.test(String(detail.errno)) ? Number(detail.errno) : 0
-  if (typeof detail.code === 'string' && detail.code.trim() && !errno && (!status || /:ok$/i.test(status))) return null
+  const rawError = detail.errno ?? detail.errCode
+  const errno = /^-?\d{1,8}$/.test(String(rawError)) ? Number(rawError) : 0
+  if (!nativeFailure && typeof detail.code === 'string' && detail.code.trim() && !errno && (!status || /:ok$/i.test(status))) return null
 
   const cancelled = errno === 103 || errno === 104 || /\buser\s+(?:authorize\s+)?(?:deny|denied|cancel(?:led|ed)?)\b|:fail\s+cancel$/i.test(status)
   if (cancelled) return Object.assign(new Error('已取消手机号授权，你仍可以先逛逛'), { cancelled: true })
 
-  let message = '微信未返回手机号授权凭证，请再点一次授权'
+  let message = '微信未返回手机号授权凭证。请在微信弹窗中选择本人号码并确认，若仍失败请将此提示发给客服。'
   if (errno === 1400001) {
     message = '小程序的手机号验证次数已用完，请联系客服'
   } else if ([102, 112, 1025, 101100, 101101].includes(errno) || /has no permission|not declared in the privacy agreement|privacy interface is banned/i.test(status)) {
@@ -25,7 +40,8 @@ function phoneAuthorizationError(detail) {
   } else if (errno === 1003) {
     message = '手机号授权过于频繁，请稍后重试'
   }
-  return new Error(errno ? message + '（微信错误码 ' + errno + '）' : message)
+  const diagnostic = [errno ? '微信错误码 ' + errno : '', phoneClientLabel()].filter(Boolean).join(' · ')
+  return new Error(diagnostic ? message + '（' + diagnostic + '）' : message)
 }
 
 // The phone authorization code and wx.login code are different, one-use credentials.
@@ -35,7 +51,7 @@ export function createPhoneBinding({ restore, login, account, verify, accept, re
   return function bind(event, { agreed = false, isCurrent = () => true, beforeVerify } = {}) {
     if (!agreed) return Promise.reject(new Error('请先阅读并同意协议'))
     const detail = event?.detail || {}
-    const authError = phoneAuthorizationError(detail)
+    const authError = phoneAuthorizationError(detail, event?.type === 'error')
     if (authError) return Promise.reject(authError)
     if (inFlight?.isCurrent()) return inFlight.promise
     const expectedRevision = revision()
@@ -46,11 +62,12 @@ export function createPhoneBinding({ restore, login, account, verify, accept, re
     operation.promise = (async () => {
       await restore({ isCurrent: current, strictErrors: true })
       assertCurrent()
-      if (!account()?.id) await login(undefined, { isCurrent: current })
+      const needsLogin = !account()?.id
+      if (needsLogin) await login(undefined, { isCurrent: current, beforeCommit: beforeVerify })
       assertCurrent()
       const expectedId = account()?.id
       if (!expectedId) throw new Error('登录未完成，请重新授权')
-      if (beforeVerify) {
+      if (beforeVerify && !needsLogin) {
         await beforeVerify()
         assertCurrent()
         if (String(account()?.id) !== String(expectedId)) throw new Error('登录账号已变化，请重新授权')

@@ -4,15 +4,41 @@
     <!-- 1 活动列表 -->
     <template v-if="s === 1">
       <k-topbar title="活动" back bg="var(--k-paper)">
-        <template #left><view class="city-select" hover-class="k-press" @click="pickCity"><k-icon name="chevron-down" :size="14" color="ink" /><text>{{ city }}</text><k-icon name="chevron-down" :size="14" color="ink" /></view></template>
-        <view class="search" hover-class="k-press" @click="askSearch"><k-icon name="search" :size="18" color="light" /><text class="search__text">{{ searchText }}</text><view class="search__btn"><text>搜索</text></view></view>
-        <view class="k-tabs activity-tabs"><view v-for="tab in tabs" :key="tab" class="k-tabs__item" :class="{ active: activeTab === tab }" hover-class="k-press" @click="setTab(tab)"><text>{{ tab }}</text></view></view>
+        <template #left><view class="city-select" hover-class="k-press" @click="pickCity"><text>{{ cityLabel }}</text><k-icon name="chevron-down" :size="14" color="ink" /></view></template>
+        <view class="activity-filters">
+          <view class="search" hover-class="k-press" role="button" aria-label="搜索活动" @click="askSearch">
+            <k-icon name="search" :size="16" color="muted" /><text class="search__text">{{ searchText }}</text>
+            <view v-if="keyword" class="clear-term" role="button" aria-label="清除关键词" @click.stop="keyword = ''"><k-icon name="x" :size="14" color="muted"/></view>
+          </view>
+          <view class="source-filter" role="button" :class="{ chosen: filterOpen || activeTab !== '全部' }" :aria-label="'筛选活动来源，当前' + activeTab" :aria-expanded="filterOpen" @click="filterOpen = !filterOpen">
+            <text>{{ activeTab }}</text><k-icon :name="filterOpen ? 'chevron-up' : 'chevron-down'" :size="14" color="red" />
+          </view>
+        </view>
       </k-topbar>
-    <k-subscribe scenes="activity" label="订阅活动提醒" />
       <view class="list-body k-pad-tab">
-        <!-- 之前「为你推荐」这一屏没有任何入口（没有按钮、也没有页面带 ?view=recommend 进来）；现在列表顶部加一行入口 -->
-        <view class="remind-row" hover-class="k-press" @click="openRecommend"><k-icon name="sparkles" :size="16" color="red" /><text>为你推荐</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
-        <view class="remind-row"><k-icon name="calendar-plus" :size="16" color="red" /><text>有新活动提醒我</text><view class="switch" :class="{ on: remind }" :aria-disabled="!listLoaded || remindBusy" @click="toggleRemind"><view class="switch__knob" /></view></view>
+        <view v-if="filterOpen" class="source-panel">
+          <view class="source-options">
+            <button v-for="tab in tabs" :key="tab" class="source-option" :class="{ chosen: activeTab === tab }" hover-class="k-press" @click="setTab(tab)">{{ tab }}</button>
+          </view>
+          <view class="city-subscription" role="switch" :aria-checked="remind" :aria-disabled="!listLoaded || remindBusy" hover-class="k-press" @click="toggleRemind">
+            <text>订阅本市新活动</text><text v-if="allCities" class="choose-city">选择城市 ›</text>
+            <view v-else class="switch" :class="{ on: remind }"><view class="switch-knob"/></view>
+          </view>
+        </view>
+        <view v-show="!filterOpen">
+          <ActivityMap :groups="activityGroups" :city="cityLabel" :region="list.province || ''"
+            :bounds="list.cityBounds" :center="nearbyCenter" :locating="locating" :notice="locationNotice"
+            :refresh="mapRefresh" @nearby="lookNearby" @whole="showWholeCity"
+            :keyword="keyword" :source="SRC[activeTab] || ''" :loaded="listLoaded" :failed="!!listError"
+            @open="open" @city="pickCity" />
+        </view>
+        <view class="agenda-head">
+          <text class="agenda-title">{{ nearbyCenter && !allCities && !list.province ? cityLabel + '近期活动' : '近期活动' }}</text>
+          <view v-if="communityEnabled && activityGroups.length" class="idea-link" role="button" hover-class="k-press" @click="startIdeas">
+            <k-icon name="sparkles" :size="16" color="red" /><text>AI 帮我攒个局</text><k-icon name="chevron-right" :size="14" color="red"/>
+          </view>
+        </view>
+        <text v-if="list.province" class="activity-region">{{ cityLabel }}近期暂无活动，以下为{{ list.province }}内的活动</text>
         <view v-if="listError" class="empty-tip"><text>{{ listError }}</text><k-button type="outline" size="sm" @click="loadList">重新读取活动</k-button></view>
         <text v-else-if="!listLoaded && !landingError" class="empty-tip">正在读取活动…</text>
         <view v-for="group in activityGroups" :key="group.date" class="date-group">
@@ -20,11 +46,22 @@
           <view v-for="item in group.items" :key="item.activityId" class="activity-item" hover-class="k-press-s" @click="open(item)">
             <!-- 10-16 反馈：卡片上直接收藏（右上角的心），收藏的活动在「我的活动 → 收藏」里看报名截止时间 -->
             <view class="activity-item__photo"><image class="activity-item__img" :src="item.img" mode="aspectFill" /><view class="fav-hit" hover-class="press-stop" hover-stop-propagation><view class="fav-dot" hover-class="k-press" @click.stop="toggleFav(item)"><k-icon name="heart" :size="16" :color="item.favorited ? 'red' : 'ink'" :fill="!!item.favorited" /></view></view></view>
-            <view class="activity-item__copy"><text class="activity-item__title">{{ item.title }}</text><view class="meta"><k-icon name="clock" :size="14" color="muted" /><text>{{ item.time }}</text></view><view class="meta"><k-icon name="map-pin" :size="14" color="muted" /><text>集合：{{ item.place }}</text></view><view v-if="item.deadlineLine" class="meta meta--deadline"><k-icon name="calendar-clock" :size="14" color="muted" /><text>{{ item.deadlineLine }}</text></view><view class="item-status"><text class="kind" :class="`kind--${item.tone}`">{{ item.kind }}</text><text class="quota" :class="{ few: item.few && !item.full, full: item.full }">{{ item.full ? '已满可候补' : (item.few ? '名额紧张' : '名额充足') }}</text></view><view class="signup"><view class="avatar-stack"><image v-for="(a, i) in item.avatars" :key="i" class="small-avatar" :src="a" mode="aspectFill" /></view><text>{{ item.count }}人已报名</text></view></view>
+            <view class="activity-item__copy"><text class="activity-item__title">{{ item.title }}</text><view class="meta"><k-icon name="clock" :size="14" color="muted" /><text>{{ item.time }}</text></view><view class="meta"><k-icon name="map-pin" :size="14" color="muted" /><text>集合：{{ item.meetingPlace }}</text></view><view v-if="item.deadlineLine" class="meta meta--deadline"><k-icon name="calendar-clock" :size="14" color="muted" /><text>{{ item.deadlineLine }}</text></view><view class="item-status"><text class="kind" :class="`kind--${item.tone}`">{{ item.kind }}</text><text class="quota" :class="{ few: item.few && !item.full, full: item.full }">{{ item.full ? '已满可候补' : (item.few ? '名额紧张' : '名额充足') }}</text></view><view class="signup"><view class="avatar-stack"><image v-for="(a, i) in item.avatars" :key="i" class="small-avatar" :src="a" mode="aspectFill" /></view><text>{{ item.count }}人已报名</text></view></view>
           </view>
         </view>
-        <!-- 之前没有活动时只有一片空白 -->
-        <view v-if="listLoaded && !activityGroups.length" class="empty-tip"><view class="empty-ico"><k-icon name="calendar" :size="32" color="red" /></view><text class="empty-tip__title">{{ keyword ? '没有搜到相关活动，' : '这里暂时没有活动，' }}</text><text class="empty-tip__sub">{{ keyword ? '换个关键词试试' : '换个城市或页签看看' }}</text></view>
+        <!-- 空列表把发起活动和切换城市放在一起，不再重复地图提示。 -->
+        <view v-if="listLoaded && !activityGroups.length" class="empty-tip activity-empty">
+          <view class="empty-lead">
+            <image class="empty-roo" src="/static/user-icons/travel-roo-color.svg" mode="aspectFit" />
+            <text class="empty-tip__title">{{ keyword ? '没有找到相关活动' : filtered ? cityLabel + '暂无' + activeTab : allCities ? '还没有人攒局' : cityLabel + '近期暂无活动' }}</text>
+          </view>
+          <view class="empty-options">
+            <button v-if="communityEnabled" class="idea-action" hover-class="k-press" @click="startIdeas">
+              <k-icon name="sparkles" :size="16" color="white" /><text>AI 帮我攒个局</text>
+            </button>
+            <button class="activity-empty-action t-M-community-activity-empty" hover-class="k-press" @click="resetActivityFilter">{{ filtered ? '清除筛选' : allCities ? '选择城市' : '看看其他城市' }} ›</button>
+          </view>
+        </view>
       </view>
       <k-tabbar active="community" />
     </template>
@@ -106,24 +143,28 @@
 </template>
 
 <script setup>
+import ActivityMap from './components/activity-map.vue'
+import { meetingPoint, nearbyQuery } from './activity-nearby.js'
+import { confirmedLocation } from '@/common/city-directory.js'
 import { rememberDestination } from '@/common/camp-history.js'
 import { groupChatEnabled } from '@/common/features.js'
 import { communityEnabled } from '@/common/features.js'
 import { publicShare, shareWithCover, timelineShare, showPublicShareMenu } from '@/common/public-share.js'
 import { selectCity } from '@/common/city-picker.js'
+import { activityCityName, mergeActivityGroups } from '@/common/recent-activities.js'
 // ---------------------------------------------------------------------------
 // 活动（用户端）接入情况：
-//   s=1 活动列表：apiActivities（来源页签 / 城市 / 关键词）；「有新活动提醒我」= 订阅该城市新活动
+//   s=1 活动列表：apiActivities（来源筛选 / 城市 / 关键词）
 //   s=2 为你推荐：apiActivityRecommend（按收藏 / 报名过的类目、时间冲突、同城热门的规则推荐，不是 AI）
 //   s=3 活动详情：真实主办方、费用、保障（只有平台确实投保的活动才显示"含保险"）；报名 → 免费直接确认 /
 //       小院活动在线支付（联调为模拟通道）/ 满员进候补
 //   s=4 报名凭证：状态、签到码、集合提醒、活动群、取消报名（在线支付的开始前 24 小时以上可申请退款，人工审核）
 // ---------------------------------------------------------------------------
 import { ref, computed } from 'vue'
-import { onShareAppMessage, onShareTimeline, onShow, onHide } from '@dcloudio/uni-app'
+import { onShareAppMessage, onShareTimeline, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { useScreen, go, back, toast } from '@/common/screen.js'
 import {
-  apiMemberWallet, apiActivities, apiActivityRecommend, apiActivity, apiActivitySignup, apiActivityFavorite, apiActivitySubscribe,
+  apiMemberWallet, apiActivities, apiLocateCity, apiActivityRecommend, apiActivity, apiActivitySignup, apiActivityFavorite, apiActivitySubscribe,
   apiSignup, apiSignupCancel, apiSignupRemind, apiChatOpen, apiActivityCheckinPin
 } from '@/common/api.js'
 import { ensureSession, experience } from '@/common/experience.js'
@@ -152,8 +193,10 @@ const s = useScreen(4, {
     if (Number(q?.signupId)) return openTicket(Number(q.signupId))
     // 登录态恢复后再定一次起步城市（社区城市按账号记在本机）；首页带 ?city= 进来按带来的城市看
     city.value = queryCity(q) || startCity()
+    homeScope = channel.value === 'home' && !!queryCity(q) && city.value !== '全部城市'
     if (q?.view === 'recommend' || s.value === 2) { s.value = 2; recLanding = true; return loadRecommend() }
     loadList()
+    if (s.value === 1) lookNearby()
   }
 })
 const channel = ref('other')
@@ -194,9 +237,76 @@ const queryCity = (q) => {
   return v.slice(0, 32)
 }
 const city = ref(startCity())
+let homeScope = false
+const allCities = computed(() => city.value === '全部城市')
+function startIdeas(){
+  if(!communityEnabled.value)return
+  go(R.activityMine+'?view=create&ideas=1'+(allCities.value?'':'&city='+encodeURIComponent(city.value)))
+}
+const cityLabel = computed(() => activityCityName(city.value) || '全部城市')
+// 地图默认找附近，日期列表始终保留全城场次（包括没有坐标的活动）。
+// 定位结果只在本页有效；只有用户自己选城才写回社区偏好。
+const nearbyCenter = ref(null), locating = ref(false), locationNotice = ref(''), mapRefresh = ref(0)
+let locationSequence = 0, locationTimer
+function stopNearby() {
+  locationSequence++
+  clearTimeout(locationTimer)
+  nearbyCenter.value = null
+  locating.value = false
+  locationNotice.value = ''
+}
+function showWholeCity() {
+  stopNearby()
+  if (allCities.value) return pickCity()
+  homeScope = false
+  return loadList()
+}
+function lookNearby() {
+  if (locating.value || s.value !== 1) return
+  stopNearby()
+  const seq = locationSequence
+  locating.value = true
+  const finish = (message = '') => {
+    if (seq !== locationSequence) return
+    clearTimeout(locationTimer)
+    locating.value = false
+    locationNotice.value = message
+  }
+  const fail = () => finish('未能定位，仍可按城市查看。')
+  locationTimer = setTimeout(() => {
+    finish(nearbyCenter.value ? '暂未确认所在城市，可手动切换。' : '定位超时，可按城市查看。')
+    locationSequence++
+  }, 12000)
+  try {
+    uni.getLocation({ type:'gcj02', fail, success:async r => {
+      if (seq !== locationSequence) return
+      const point = meetingPoint({meetLat:r.latitude,meetLng:r.longitude})
+      if (!point) return fail()
+      nearbyCenter.value = point
+      // 距离在手机上计算，定位城市和查附近一样只发送两位小数，给边界判断留出舍入误差。
+      const {lat,lng} = nearbyQuery(point)
+      let located
+      try {
+        const accuracy = Math.max(0,Number(r.accuracy)||0) + 800
+        const {data} = await apiLocateCity(lat,lng,accuracy,'gcj02')
+        if (confirmedLocation(data)) located = data.name
+      } catch { /* 附近仍能用，不把最近的城市猜成所在城市。 */ }
+      if (seq !== locationSequence) return
+      if (!located) return finish('暂未确认所在城市，可手动切换。')
+      finish()
+      if (city.value === located && !homeScope) return
+      homeScope = false
+      city.value = located
+      loadList()
+    }})
+  } catch { fail() }
+}
+onUnload(() => { stopNearby(); listSequence++ })
 async function pickCity() {
   const value = await selectCity({ value: city.value === '全部城市' ? '' : city.value, allowAll: true })
   if (value === null) return
+  stopNearby()
+  homeScope = false
   city.value = value || '全部城市'
   saveCommunityCity(city.value)
   s.value === 2 ? loadRecommend() : loadList()
@@ -204,12 +314,37 @@ async function pickCity() {
 const tabs = computed(() => ['全部', '小院活动', '商家活动', ...(communityEnabled.value ? ['用户自发'] : [])])
 const SRC = { 小院活动: 'yard', 商家活动: 'merchant', 用户自发: 'user' }
 const activeTab = ref('全部')
-const setTab = (t) => { activeTab.value = t; loadList() }
+const filterOpen = ref(false)
+function setTab(t) {
+  filterOpen.value = false
+  if (!tabs.value.includes(t) || t === activeTab.value) return
+  activeTab.value = t
+  return loadList()
+}
 const keyword = ref('')
-const searchText = computed(() => keyword.value || '想去哪儿，想做什么？')
+const filtered = computed(() => !!keyword.value || activeTab.value !== '全部')
+function resetActivityFilter() {
+  filterOpen.value = false
+  if (filtered.value) {
+    keyword.value = ''
+    if (activeTab.value !== '全部') {
+      activeTab.value = '全部'
+      return loadList()
+    }
+    return
+  }
+  if (allCities.value) return pickCity()
+  // 仅在本页展开其他城市，保留用户在首页和攒局选定的城市。
+  stopNearby()
+  homeScope = false
+  city.value = '全部城市'
+  return loadList()
+}
+const searchText = computed(() => keyword.value || '搜活动、集合地点')
 async function askSearch() {
+  filterOpen.value = false
   const v = await prompt('搜索活动', { value: keyword.value, placeholder: '活动名 / 集合地点' })
-  if (v !== null) keyword.value = v
+  if (v !== null) keyword.value = v.trim()
 }
 const list = ref({ groups: [], subscribed: false })
 const listLoaded = ref(false)
@@ -223,9 +358,26 @@ async function loadList() {
   listError.value = ''
   list.value = { groups: [], subscribed: false }
   try {
-    const { data } = await apiActivities({ source: SRC[activeTab.value], city: city.value })
+    const target = city.value, source = SRC[activeTab.value]
+    const { data } = await apiActivities({ source, city: target, scope: homeScope ? 'home' : undefined })
     if (sequence !== listSequence) return
-    list.value = { groups: data?.groups || [], subscribed: revision === remindRevision ? !!data?.subscribed : remind.value }
+    let allGroups = []
+    if (target !== '全部城市' && !data?.scope) {
+      try {
+        const extra = await apiActivities({ source, city: '全部城市' })
+        allGroups = extra.data?.groups || []
+      } catch (e) {
+        if (sequence !== listSequence) return
+        if (!data?.groups?.length) throw e
+        toast('仅显示本次读取到的本市活动')
+      }
+    }
+    if (sequence !== listSequence) return
+    const province = homeScope && data?.scope === 'province' ? data.province : ''
+    const groups = mergeActivityGroups(province ? '' : target, data?.groups, allGroups)
+    const nearbyEmpty = homeScope && data?.scope === 'city' && !groups.length && !source
+    list.value = { groups, province, nearbyEmpty, cityBounds: province ? null : data?.cityBounds,
+      subscribed: revision === remindRevision ? !!data?.subscribed : remind.value }
     listLoaded.value = true
   } catch (e) {
     if (sequence === listSequence) listError.value = e?.message || '活动加载失败'
@@ -234,7 +386,7 @@ async function loadList() {
 async function toggleRemind() {
   if (!listLoaded.value || remindBusy.value) return
   // 新活动提醒按城市订阅：选的是「全部城市」时先让用户挑一个具体城市（关闭提醒不受影响）
-  if (city.value === '全部城市' && !remind.value) return toast('先在左上角选一个城市，再开启新活动提醒')
+  if (city.value === '全部城市' && !remind.value) return pickCity()
   const targetCity = city.value, owner = experience.account?.id, enabled = !remind.value
   const current = () => city.value === targetCity && experience.account?.id === owner
   remindBusy.value = true
@@ -255,7 +407,11 @@ const kw = (x) => !keyword.value || (x.title + x.place).includes(keyword.value)
 // 报名中且设了截止时间才多一行「截止 10月30日 18:00」（没设截止 = 开始前都能报，不占一行；320 宽一行放得下，不写「报名截止」四个字）
 const deadlineLine = (x) => (x.phase === 'open' && x.deadlineText && x.deadlineText !== '开始前' ? '截止 ' + x.deadlineText : '')
 const activityGroups = computed(() => (list.value.groups || []).map(g => ({
-  date: g.date, items: g.items.filter(kw).map(x => ({ ...x, img: img(x.img), avatars: avatarsOf(x.avatars), deadlineLine: deadlineLine(x) }))
+  date: g.date, items: g.items.filter(kw).map(x => ({
+    ...x, img: img(x.img), avatars: avatarsOf(x.avatars), deadlineLine: deadlineLine(x),
+    meetingPlace: list.value.province && x.city && ![x.city, x.city + '市'].includes(x.place?.trim())
+      ? [x.city, x.place].filter(Boolean).join(' · ') : x.place
+  }))
 })).filter(g => g.items.length))
 // 卡片上的收藏心：改列表里那一条（卡片是 computed 出来的副本），连点时等上一次回来
 let faving = false
@@ -275,7 +431,6 @@ async function toggleFav(item) {
 }
 
 // ---------------- s=2 推荐 ----------------
-const openRecommend = () => { recLanding = false; s.value = 2; loadRecommend() }
 const leaveRecommend = () => (recLanding ? back() : (s.value = 1))
 const rec = ref({ recommended: [], more: [] })
 const recLoaded = ref(false)
@@ -346,7 +501,13 @@ async function openDetail(id, checkin) {
   } finally { checkinBusy.value = false }
 }
 const open = (x) => { fromList = s.value; openDetail(x.activityId) }
-const leaveDetail = () => (fromList ? (s.value = fromList) : back())
+function leaveDetail() {
+  if (!fromList) return back()
+  s.value = fromList
+  fromList = 0
+  if (s.value === 2) loadRecommend()
+  else loadList()
+}
 // 集合地点（10-16 反馈「点集合地点唤不起地图」）：小程序里活动发布时在地图上选过点（meetLat / meetLng）就打开微信地图，可以导航；
 // 没选过点、或在网页版（没有地图 key，打开是一张空白图），就把「城市 + 集合地点」复制下来，去地图 App 里搜
 let mapOk = true
@@ -631,9 +792,19 @@ const pageShareMessage = () => {
 onShareAppMessage((event) => shareWithCover(pageShareMessage(event)))
 onShareTimeline(() => timelineShare(pageShareMessage()))
 let hiddenWithTicket = false
-onHide(() => { hiddenWithTicket = s.value === 4 })
+let hiddenList = 0
+onHide(() => {
+  hiddenWithTicket = s.value === 4
+  hiddenList = s.value === 1 || s.value === 2 ? s.value : 0
+})
 onShow(async () => {
   showPublicShareMenu()
+  const previous = hiddenList
+  hiddenList = 0
+  if (previous && previous === s.value) {
+    if (s.value === 2) loadRecommend()
+    else { mapRefresh.value++; loadList() }
+  }
   const signupId = ticket.value.signupId
   if (!hiddenWithTicket) return
   hiddenWithTicket = false
@@ -654,15 +825,6 @@ onShow(async () => {
 .city-select { margin-left: -4px; display: flex; align-items: center; gap: 5px; font-family: var(--k-serif); font-size: 16px; font-weight: 700; }
 .search { margin: 2px 14px 5px; height: 34px; padding-left: 10px; border: 1px solid var(--k-line2); border-radius: 17px; background: var(--k-paper); display: flex; align-items: center; gap: 8px; }
 .search__text { flex: 1; color: var(--k-light); font-size: 13px; }
-.search__btn { height: 30px; padding: 0 14px; border-radius: 16px; background: var(--k-paper2); display: flex; align-items: center; font-family: var(--k-serif); font-size: 13px; font-weight: 700; }
-.activity-tabs { padding: 0 12px; }
-.activity-tabs .k-tabs__item { font-size: 14px; }
-.list-body { padding: 0 14px 100px; }
-.remind-row { height: 42px; border-bottom: 1px solid var(--k-line); display: flex; align-items: center; justify-content: space-between; font-family: var(--k-serif); font-size: 14px; font-weight: 700; }
-.switch { width: 43px; height: 25px; padding: 2px; border-radius: 15px; background: #BDB8AF; box-sizing: border-box; }
-.switch.on { background: var(--k-green); }
-.switch__knob { width: 21px; height: 21px; border-radius: 50%; background: #fff; transition: transform .15s; }
-.switch.on .switch__knob { transform: translateX(18px); }
 .date-title { display: block; margin: 10px 0 7px; font-family: var(--k-serif); font-size: 16px; font-weight: 700; }
 .activity-item { min-height: 104px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--k-line); display: flex; gap: 10px; }
 .activity-item__img { width: 158px; height: 103px; border-radius: 8px; flex: 0 0 auto; }
@@ -836,28 +998,11 @@ onShow(async () => {
 
   /* ---------- 活动列表 ---------- */
   .city-select { position: relative; margin-left: 0; gap: 2px; font-family: var(--k-sans); font-size: 13px; font-weight: 500; color: var(--k-ink2); } .city-select::before { content: ''; position: absolute; left: 0; right: -8px; top: -10px; bottom: -10px; } /* 字小了，上下各多出 10 的透明可点范围 */
-  .city-select > :deep(.k-icon:first-child) { display: none; }
+  .city-select > text { max-width:19vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .city-select :deep(.k-icon) { width: 12px !important; height: 12px !important; opacity: .7; }
   .search { height: 36px; margin: 0 12px 4px; padding: 0 4px 0 12px; gap: 6px; border: 0; border-radius: 18px; background: var(--k-paper2); }
   .search > :deep(.k-icon) { width: 16px !important; height: 16px !important; }
   .search__text { color: var(--k-muted); font-size: 13px; }
-  .search__btn { height: 28px; padding: 0 13px; border-radius: 14px; background: linear-gradient(135deg, #B5814D, #8E5E33); color: #fff; font-family: var(--k-sans); font-size: 12px; font-weight: 600; }
-  .activity-tabs { padding: 0 12px; border-bottom: 0; background: transparent; }
-  /* 下划线页签：未选 14 / 400 浅灰，选中 14 / 600 深墨 + 16×3 暖棕短条，行高 40 */
-  .activity-tabs .k-tabs__item { height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; box-sizing: border-box; color: var(--k-muted); font-size: 14px; font-weight: 400; }
-  .activity-tabs .k-tabs__item.active { color: var(--k-ink); font-weight: 600; }
-  .activity-tabs .k-tabs__item.active::after { bottom: 4px; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: var(--k-red); }
-  :deep(.subscribe-entry) { padding: 8px 12px 0; }
-  :deep(.subscribe-entry button) { min-height: 36px; border: 0; border-radius: 12px; background: var(--k-paper); color: var(--k-ochre-deep); font-size: 12px; }
-  .list-body { padding: 8px 12px 100px; }
-  /* 「为你推荐」「有新活动提醒我」两行并成一张白卡，中间一道细线 */
-  .remind-row { height: 48px; padding: 0 12px; border-bottom: 0; background: var(--k-paper); font-family: var(--k-sans); font-size: 14px; font-weight: 400; color: var(--k-ink); }
-  .remind-row:first-child { border-radius: 12px 12px 0 0; }
-  .remind-row + .remind-row { border-radius: 0 0 12px 12px; box-shadow: inset 0 .5px 0 var(--k-line); }
-  .switch { position: relative; width: 40px; height: 24px; background: #D9D4CC; } .switch::before { content: ''; position: absolute; left: -8px; right: -8px; top: -10px; bottom: -10px; }
-  .switch.on { background: var(--k-green); }
-  .switch__knob { width: 20px; height: 20px; }
-  .switch.on .switch__knob { transform: translateX(16px); }
   .date-title { margin: 14px 2px 8px; font-family: var(--k-sans); font-size: 14px; line-height: 20px; font-weight: 700; }
   /* 活动卡：左边方图（圆角 8、右上角收藏心），右边标题两行 + 时间 / 集合 / 截止 + 两个小标签 + 报名人数 */
   .activity-item { min-height: 0; margin-bottom: 8px; padding: 12px; gap: 10px; border-bottom: 0; border-radius: 12px; background: var(--k-paper); box-shadow: none; }
@@ -1014,13 +1159,7 @@ onShow(async () => {
    11-18 第三轮精修：搜索钮退成浅棕小胶囊；「订阅活动提醒」并进下面的列表卡当第一行；空状态补图标；报名详情顶部收紧、虚线换发丝线。
    ========================================================================== */
 .k-page.activity-page {
-  .search__btn { height: 28px; padding: 0 12px; border-radius: 14px; background: var(--k-red-soft); color: var(--k-red-deep); font-size: 12px; font-weight: 500; }
-  /* 订阅提醒 + 为你推荐 + 有新活动提醒我：同一张白卡的三行，每行 48 高、左对齐、行间发丝线 */
-  :deep(.subscribe-entry) { padding: 8px 12px 0; }
-  :deep(.subscribe-entry button) { justify-content: flex-start; gap: 8px; height: 48px; min-height: 48px; margin: 0; padding: 0 12px; border-radius: 12px 12px 0 0; background: var(--k-paper); color: var(--k-ink); font-size: 14px; line-height: 48px; }
-  :deep(.subscribe-entry button text) { flex: 1; text-align: left; }
-  .list-body { padding-top: 0; }
-  .remind-row:first-child { border-radius: 0; box-shadow: inset 0 .5px 0 var(--k-line); }
+  .activity-region { display:block; margin:12px 4px 0; font-size:13px; line-height:20px; color:var(--k-ink2); }
   .date-title { margin: 20px 4px 8px; }
   /* 空状态：白卡居中，56 浅棕方块 + 32 图标 + 一句话（14 / 500） */
   .empty-tip { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 8px 0 0; padding: 32px 16px; }
@@ -1042,8 +1181,6 @@ onShow(async () => {
    日期组标题 16/700 对齐卡片外缘；「更多活动」卡和列表卡同一套（96 方图、类型标签在标题下面）；
    报名凭证里「修改提醒」「去签到」挪到说明下面，不再贴着屏幕右边 */
 .k-page.activity-page {
-  .remind-row { justify-content: flex-start; gap: 8px; }
-  .remind-row > text { flex: 1; min-width: 0; }
   .date-title { margin: 20px 0 8px; font-size: 16px; line-height: 22px; font-weight: 700; }
   .activity-item__photo, .activity-item__img { width: 96px; height: 96px; }
   .activity-item__title, .more-title { font-size: 15px; line-height: 21px; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -1152,9 +1289,6 @@ onShow(async () => {
 .k-page.activity-page {
   /* 列表页：白色吸顶区 */
   .search { background: var(--k-fill); }
-  .activity-tabs { box-shadow: inset 0 -.5px 0 var(--k-line); }
-  .search__btn { position: relative; height: 36px; padding: 0 8px 0 12px; border-radius: 0; background: transparent; color: var(--k-red); font-size: 13px; font-weight: 600; }
-  .search__btn::before { content: ''; position: absolute; left: 0; top: 11px; bottom: 11px; width: 1px; transform: scaleX(.5); background: var(--k-line2); }
   .empty-tip { gap: 0; }
   .empty-tip .empty-ico { margin-bottom: 12px; }
   .empty-tip__title { font-size: 14px; font-weight: 500; line-height: 22px; color: var(--k-ink); }
@@ -1223,8 +1357,6 @@ onShow(async () => {
   .empty-tip { margin: 24px 0 0; padding: 24px 16px; border-radius: 0; background: transparent; }
   .empty-tip__title, .empty-tip__sub { max-width: 280px; margin-top: 0; font-size: 14px; font-weight: 500; line-height: 22px; color: var(--k-ink2); }
   .ai-body .empty-tip { margin-top: 0; padding: 16px 16px 8px; }
-  .activity-tabs { justify-content: flex-start; gap: 24px; padding: 0 12px; }
-  .activity-tabs .k-tabs__item { flex: 0 0 auto; }
   .ai-banner { padding: 4px 0 0; }
   .ai-banner__ico { background: transparent; justify-content: flex-end; }
   .bottom-main.is-loading { opacity: 1; }
@@ -1241,5 +1373,51 @@ onShow(async () => {
   .activity-item__copy, .rec-copy { min-width: 0; }
   .activity-item__title, .rec-title { line-height: 1.45; }
   .meta, .quota { font-variant-numeric: tabular-nums; }
+}
+.k-page.activity-page {
+  .activity-filters { display:flex; align-items:center; gap:10px; padding:3px 12px 9px; }
+  .activity-filters .search { flex:1; min-width:0; margin:0; height:40px; border-radius:20px; }
+  .search__text { min-width:0; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+  .clear-term, .source-filter, .idea-link, .empty-options, .idea-action, .empty-lead { display:flex; align-items:center; justify-content:center; gap:6px; }
+  .clear-term { width:36px; height:40px; }
+  .source-filter { height:40px; min-width:48px; padding:0 9px; font-size:14px; font-weight:550; color:var(--k-ink2); }
+  .source-filter.chosen { background:var(--k-red-soft); border-radius:20px; color:var(--k-red-deep); }
+  .source-panel { padding:14px 14px 4px; background:var(--k-paper); border-radius:14px; }
+  .source-options { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:14px; border-bottom:1px solid var(--k-line); }
+  .source-option { flex:auto; margin:0; padding:0 9px; background:var(--k-fill); color:var(--k-ink2); border-radius:18px; font-size:13px; line-height:36px; }
+  .source-option::after { border:none; }
+  .source-option.chosen { background:var(--k-red-soft); color:var(--k-red-deep); font-weight:600; }
+  .city-subscription { display:flex; justify-content:space-between; align-items:center; min-height:48px; color:var(--k-ink2); font-size:14px; }
+  .choose-city { color:var(--k-red-deep); font-size:13px; }
+  .switch { width:40px; padding:2px; box-sizing:border-box; background:var(--k-line2); border-radius:14px; }
+  .switch-knob { height:20px; width:20px; background:var(--k-paper); border-radius:50%; transition:transform .18s; }
+  .switch.on { background:var(--k-green); }
+  .switch.on .switch-knob { transform:translateX(16px); }
+  .list-body { padding:10px 12px calc(74px + var(--k-safe-bottom)); }
+  .agenda-head { display:flex; align-items:center; justify-content:space-between; min-height:52px; padding:2px 4px 0; }
+  .agenda-title { color:var(--k-ink); font-size:17px; font-weight:650; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .idea-link { flex:none; }
+  .idea-link { min-height:42px; font-size:13px; font-weight:500; color:var(--k-red-deep); }
+  .activity-empty { padding:20px 8px; margin:0; border-radius:16px; background:var(--k-paper); }
+  .empty-lead { min-width:0; max-width:100%; gap:9px; }
+  .empty-roo { flex:none; width:34px; height:34px; }
+  .activity-empty .empty-tip__title { min-width:0; font-size:15px; line-height:22px; font-weight:550; color:var(--k-ink2); text-align:left; }
+  .empty-options { width:100%; gap:16px; margin-top:14px; }
+  .idea-action, .activity-empty-action { margin:0; padding:0 5px; border:0; color:var(--k-red-deep); background:transparent; font-size:13px; font-weight:500; line-height:40px; }
+  .idea-action { padding:0 17px; border-radius:20px; color:var(--k-paper); background:var(--k-red-deep); }
+  .idea-action::after, .activity-empty-action::after { border:0; }
+}
+@media (max-width:350px) {
+  .k-page.activity-page .empty-options { gap:8px; }
+  .k-page.activity-page .idea-action { padding:0 10px; }
+}
+@media (max-height:680px) {
+  .k-page.activity-page {
+    .agenda-head { min-height:42px; }
+    .activity-empty { padding:8px; }
+    .empty-options { margin-top:5px; }
+    .empty-roo { width:26px; height:26px; }
+    .list-body { padding-top:6px; }
+  }
 }
 </style>

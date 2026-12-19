@@ -1,9 +1,9 @@
 <template>
-  <view class="k-page reviews-page">
+  <view class="k-page staff-surface reviews-page">
     <template v-if="s===1">
       <k-topbar title="评价管理" back />
-      <view class="review-list k-pad-tab"><view class="review-tabs"><text :class="{ active: tab === 'all' }" @click="setTab('all')">全部 {{ counts.total || 0 }}</text><text :class="{ active: tab === 'pending' }" @click="setTab('pending')">待回复 {{ counts.pending || 0 }}</text><text :class="{ active: tab === 'low' }" @click="setTab('low')">低分 {{ counts.low || 0 }}</text><text :class="{ active: tab === 'featured' }" @click="setTab('featured')">已精选 {{ counts.featured || 0 }}</text></view><view class="review-filters"><button @click="pickSrc"><text>{{ srcText }}</text><k-icon name="chevron-down" :size="12" color="muted" /></button><button @click="pickStars"><text>{{ starsText }}</text><k-icon name="chevron-down" :size="12" color="muted" /></button><button @click="pickDays"><text>{{ daysText }}</text><k-icon name="chevron-down" :size="12" color="muted" /></button><button @click="pickFilter"><k-icon name="list-filter" :size="14" color="ink2" /><text>{{ filter ? '有图' : '筛选' }}</text></button></view><view class="latest"><text>最新评价</text><text @click="batch">批量操作</text></view>
-        <view v-for="(r,i) in reviews" :key="r.reviewId" class="review-card" @click="open(r)"><view class="source-line"><view class="source-dot" :class="r.sourceTone"><k-icon :name="r.sourceIcon" :size="11" color="ink2" /></view><text>{{r.source}}</text><text>{{r.date}}</text></view><view class="user-line"><image :src="r.avatar" mode="aspectFill" /><text>{{r.name}}</text><view class="stars"><text v-for="n in 5" :key="n" :class="{off:n>r.stars}">★</text></view><text>{{r.score}}</text></view><text class="content">{{r.content}}</text><view v-if="r.images || r.videos" class="review-images"><view v-for="vid in (r.videos || [])" :key="vid.url" class="review-video" @click.stop="playReviewVideo(vid)"><image v-if="vid.cover" :src="vid.cover" mode="aspectFill" /><view class="review-video__play"><k-icon name="play" :size="12" color="white" fill /></view></view><image v-for="img in (r.images || [])" :key="img" :src="img" mode="aspectFill" /></view><view class="ai-tags"><text v-if="r.low" class="low">低分</text><text>{{r.sentiment}}</text><text v-if="r.tags && r.tags.length" class="label">关键词</text><text v-for="t in r.tags" :key="t">{{t}}</text></view><view class="review-foot"><text v-if="r.views != null">浏览 {{r.views}}</text><text>回复 {{r.reply}}</text><text v-if="r.likes != null">点赞 {{r.likes}}</text><text :class="r.stateTone">{{r.state}}</text></view></view>
+      <view class="review-list k-pad-tab"><view class="review-tabs"><text :class="{ active: tab === 'all' }" @click="setTab('all')">全部 {{ counts.total || 0 }}</text><text class="t-M-staff-reviews-L5-2" v-if="!isMouse" :class="{ active: tab === 'pending' }" @click="setTab('pending')">待回复 {{ counts.pending || 0 }}</text><text :class="{ active: tab === 'low' }" @click="setTab('low')">低分 {{ counts.low || 0 }}</text><text :class="{ active: tab === 'featured' }" @click="setTab('featured')">已精选 {{ counts.featured || 0 }}</text></view><view class="review-filters"><button @click="pickSrc"><text>{{ srcText }}</text><k-icon name="chevron-down" :size="12" color="muted" /></button><button @click="pickStars"><text>{{ starsText }}</text><k-icon name="chevron-down" :size="12" color="muted" /></button><button @click="pickDays"><text>{{ daysText }}</text><k-icon name="chevron-down" :size="12" color="muted" /></button><button @click="pickFilter"><k-icon name="list-filter" :size="14" color="ink2" /><text>{{ filter ? '有图' : '筛选' }}</text></button></view><view class="latest"><text>最新评价</text><text class="t-M-staff-reviews-L5-9" v-if="!isMouse" @click="batch">批量操作</text></view>
+        <view v-for="(r,i) in reviews" :key="r.reviewId" class="review-card" @click="open(r)"><view class="source-line"><view class="source-dot" :class="r.sourceTone"><k-icon :name="r.sourceIcon" :size="11" color="ink2" /></view><text>{{r.source}}</text><text>{{r.date}}</text></view><view class="user-line"><image :src="r.avatar" mode="aspectFill" /><text>{{r.name}}</text><view class="stars"><text v-for="n in 5" :key="n" :class="{off:n>r.stars}">★</text></view><text>{{r.score}}</text></view><text class="content">{{r.content}}</text><view v-if="r.images || r.videos" class="review-images"><view v-for="vid in (r.videos || [])" :key="vid.url" class="review-video" @click.stop="playReviewVideo(vid)"><image v-if="vid.cover" :src="vid.cover" mode="aspectFill" /><view class="review-video__play"><k-icon name="play" :size="12" color="white" fill /></view></view><image v-for="img in (r.images || [])" :key="img" :src="img" mode="aspectFill" /></view><view class="ai-tags"><text v-if="r.low" class="low">低分</text><text>{{r.sentiment}}</text><text v-if="r.tags && r.tags.length" class="label">关键词</text><text v-for="t in r.tags" :key="t">{{t}}</text></view><view class="review-foot"><text v-if="r.views != null">浏览 {{r.views}}</text><text v-if="!isMouse">回复 {{r.reply}}</text><text v-if="r.likes != null">点赞 {{r.likes}}</text><text v-if="!isMouse || r.state === '已精选'" :class="r.stateTone">{{r.state}}</text></view></view>
       </view><k-tabbar mode="staff" active="work" />
     </template>
     <template v-else-if="s===2">
@@ -11,22 +11,22 @@
       <view class="detail k-pad-tab"><view class="original"><text class="section-title">原评价</text><view class="detail-user"><image :src="detailAvatar" mode="aspectFill" /><view><text>{{ dd.name }}　 <text>{{ ff.verified ? '已核验履约' : '' }}</text></text><view class="stars"><text v-for="n in 5" :key="n" :class="{ off: n > dd.stars }">★</text><text class="score">{{ dd.score }}</text></view></view><text>{{ dd.time }}</text></view><text class="detail-content">{{ dd.hiddenByPlatform ? '（平台已判定违规并隐藏，不再公开）' : (dd.hiddenForReview ? '（待平台复核，暂不公开）' : '') }}{{ dd.content || '（只打了分，没有写文字）' }}</text><view v-if="detailImages.length" class="detail-images"><image v-for="(img, ii) in detailImages.slice(0, 2)" :key="img" :src="img" mode="aspectFill" @click="preview(ii)" /><view @click="preview(0)"><text>共 {{ detailImages.length }} 张</text></view></view><view v-if="detailVideos.length" class="detail-videos"><view v-for="vid in detailVideos" :key="vid.url" class="detail-video" @click="playReviewVideo(vid)"><image v-if="vid.cover" :src="vid.cover" mode="aspectFill" /><view class="review-video__play detail-video__play"><k-icon name="play" :size="18" color="white" fill /></view><text class="detail-video__tag">评价视频</text></view></view></view>
         <view class="detail-card"><view class="card-title"><text>关联订单</text><view class="card-link" hover-class="k-press" @click="openOrder"><text>查看订单</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view><view class="order"><view class="order-icon"><k-icon name="hand" :size="18" color="ink" /></view><text>{{ ff.title || '—' }}</text><text v-if="ff.status">{{ ff.status }}</text></view><view class="order-info"><text>{{ ff.no || '—' }}</text><text>履约时间　{{ ff.period || '—' }}</text><text>{{ ff.placeLabel || '地点' }}　{{ ff.place || '—' }}</text></view><view class="fulfill"><text>真实履约标记</text><view><k-icon :name="ff.verified ? 'circle-check' : 'circle-alert'" :size="16" :color="ff.verified ? 'green' : 'muted'" /><text>{{ ff.verified ? '已核验为真实履约评价　核验时间 ' + ff.verifiedTime : '系统没有找到履约记录' }}</text></view><view class="records"><text v-if="ev[0]">{{ ev[0] }}</text><text v-if="ev[1]">{{ ev[1] }}</text><text v-if="ev[2]">{{ ev[2] }}</text></view><text>核验方式　{{ ff.method }}</text></view></view>
         <view class="detail-card public"><text class="section-title">用户公开信息</text><view><k-icon name="map-pin" :size="14" color="muted" /><text>{{ pubText }}</text><button v-if="false"><text>关注</text></button></view></view>
-        <view class="dual"><view><text class="section-title">举报与风险</text><text class="safe">● {{ dd.reports ? '被举报 ' + dd.reports + ' 次' : '未被举报' }}</text><text>风险等级　 <text class="tag-soft">{{ dd.risk || '低风险' }}</text></text><text v-if="dd.reportResult" class="report-result">本店提请：{{ dd.reportResult }}</text></view><view><text class="section-title">内部备注</text><view class="note" @click="editNote"><text>{{ dd.internalNote || '添加备注（仅内部可见）' }}</text><text>{{ (dd.internalNote || '').length }}/200</text></view></view></view>
-        <view class="detail-actions"><button @click="more"><k-icon name="ellipsis" :size="16" color="ink" /><text>更多操作</text></button><button @click="toFeature"><k-icon name="star" :size="16" color="ink" /><text>{{ dd.featured ? '已精选' : '标记精选' }}</text></button><button @click="openReply"><text>{{ dd.reply ? '修改回复' : '回复评价' }}</text></button></view>
+        <view class="dual"><view><text class="section-title">举报与风险</text><text class="safe">● {{ dd.reports ? '被举报 ' + dd.reports + ' 次' : '未被举报' }}</text><text>风险等级　 <text class="tag-soft">{{ dd.risk || '低风险' }}</text></text><text v-if="dd.reportResult" class="report-result">本店提请：{{ dd.reportResult }}</text></view><view v-if="!isMouse"><text class="section-title">内部备注</text><view class="note" @click="editNote"><text>{{ dd.internalNote || '添加备注（仅内部可见）' }}</text><text>{{ (dd.internalNote || '').length }}/200</text></view></view></view>
+        <view class="detail-actions"><button class="t-M-staff-reviews-L15" v-if="!isMouse" @click="more"><k-icon name="ellipsis" :size="16" color="ink" /><text>更多操作</text></button><button @click="toFeature"><k-icon name="star" :size="16" color="ink" /><text>{{ dd.featured ? '已精选' : '标记精选' }}</text></button><button class="t-M-staff-reviews-L15-3" v-if="!isMouse" @click="openReply"><text>{{ dd.reply ? '修改回复' : '回复评价' }}</text></button></view>
       </view><k-tabbar mode="staff" active="work" />
     </template>
-    <template v-else-if="s===3">
+    <template v-else-if="s===3 && !isMouse">
       <k-topbar :title="'回复草稿'" back custom-back @back="s=2" />
       <view class="reply-page k-pad-tab"><view v-if="showWarn" class="ai-warning"><k-icon name="circle-alert" :size="16" color="ochre" /><text>草稿来自回复模板库（非 AI），请核对修改后再发布</text><k-icon name="x" :size="16" color="muted" @click="showWarn = false" /></view><view class="reply-card"><view class="card-title"><text>基于评价生成的回复（可编辑）</text><text @click="reroll">换一换</text></view><text class="tone-label">语气选择</text><view class="tones"><text class="active" :style="tone === '温和' ? '' : neutralTone" @click="setTone('温和')">温和</text><text :class="{ active: tone === '真诚' }" @click="setTone('真诚')">真诚</text><text :class="{ active: tone === '专业' }" @click="setTone('专业')">专业</text><text :class="{ active: tone === '活泼' }" @click="setTone('活泼')">活泼</text></view><!-- 2026-11-03 主人：简化回复草稿——直接在页面里的文本框改（最多 500 字，右下角计数），不再弹系统输入框；「AI 优化」去掉（点了只说要配置模型） -->
         <view class="reply-text"><textarea v-model="draft" class="reply-area" :maxlength="500" :placeholder="drafting ? '生成中…' : '回复内容，可直接输入表情'" placeholder-class="reply-ph" aria-label="回复内容" /><text class="reply-count">{{ draft.length }}/500</text></view><view class="reply-tools"><text @click="pickPhrase">☑ 插入快捷语</text></view></view>
         <view class="basis"><text class="section-title">生成依据（仅供参考）</text><text>{{ basis[0] || '' }}</text><text>{{ basis[1] || '' }}</text><text>{{ basis[2] || '' }}</text><text>{{ basis[3] || '' }}</text></view><view class="suggest"><text class="section-title">建议补充（可选）</text><view><text @click="appendSuggest(0)">活动推荐</text><text @click="appendSuggest(1)">课程上新</text><text @click="appendSuggest(2)">优惠福利</text><text @click="appendSuggest(3)">到店指引</text></view></view><view class="publish-tip"><k-icon name="lightbulb" :size="16" color="ochre" /><text>发布前请人工确认，内容需真实、合规、友善</text></view><view class="reply-actions"><button @click="previewReply"><text>预览效果</text></button><button @click="publishReply"><text>提交发布</text></button></view>
       </view><k-tabbar mode="staff" active="work" />
     </template>
-    <template v-else>
+    <template v-else-if="s===4">
       <k-topbar title="精选标记" back custom-back @back="s=2" />
       <view class="feature-page k-pad-tab"><view class="preview-card"><view class="card-title"><text>精选展示预览</text><text>实际展示以线上为准</text></view><view class="preview-tabs"><text class="active" :style="previewTab === 'community' ? '' : neutralTab" @click="previewTab = 'community'">社区动态</text><text :class="{ active: previewTab === 'store' }" @click="previewTab = 'store'">商家主页</text></view><view class="community-card"><view class="detail-user"><image :src="detailAvatar" mode="aspectFill" /><view><text>{{ dd.name }}　 <text>{{ ff.verified ? '已核验履约' : '' }}</text></text><view class="stars"><text v-for="n in 5" :key="n" :class="{ off: n > dd.stars }">★</text><text class="score">{{ dd.score }}</text></view></view><text class="featured">♕ 精选</text></view><text class="detail-content">{{ dd.content || '（只打了分，没有写文字）' }}</text><view v-if="detailImages.length" class="detail-images"><image v-for="(img, ii) in detailImages.slice(0, 2)" :key="img" :src="img" mode="aspectFill" @click="preview(ii)" /><view @click="preview(0)"><text>共 {{ detailImages.length }} 张</text></view></view><view class="community-foot"><text>{{ previewTab === 'store' ? '门店主页 · 评价' : '☕ ' + (dd.source || '社区动态') }}</text><text>{{ previewTab === 'store' ? (dd.featured ? '精选置顶中' : '标记后排在最前') : (dd.featured ? '展示中' : '') }}</text></view></view></view>
         <view class="reason-card"><text class="section-title">选择精选理由（可多选）</text><view class="reason-grid"><view v-for="(r,i) in reasons" :key="r" @click="toggleReason(r)"><view class="box" :class="{checked: picked.includes(r)}"><k-icon v-if="picked.includes(r)" name="check" :size="14" color="white" /></view><text>{{r}}</text></view></view></view>
-        <view class="reward"><view><text class="section-title">积分奖励</text><text>{{ rewardDesc }}</text></view><button @click="reward"><text>{{ rewardBtn }}</text></button></view>
+        <view v-if="!isMouse" class="reward"><view><text class="section-title">积分奖励</text><text>{{ rewardDesc }}</text></view><button @click="reward"><text>{{ rewardBtn }}</text></button></view>
         <view class="record"><text class="section-title">操作记录</text><view><text>操作者</text><text>{{ dd.featuredBy || '—' }}</text></view><view><text>操作时间</text><text>{{ dd.featuredTime || '—' }}</text></view><view><text>备注</text><view @click="editFeatureNote"><text>{{ featureNote || '添加备注（可选）' }}</text><text>{{ featureNote.length }}/200</text></view></view></view><view class="feature-actions"><button @click="saveFeature(false)"><text>取消精选</text></button><button @click="saveFeature(true)"><text>标记精选</text></button></view>
       </view><k-tabbar mode="staff" active="work" />
     </template>
@@ -44,12 +44,13 @@
 import { ref, computed, watch } from 'vue'
 import { useScreen, go, toast } from '@/common/screen.js'
 import { apiStaffReviews, apiStaffReview, apiStaffReviewNote, apiStaffReviewDraft, apiStaffReviewReply, apiStaffReviewFeature, apiStaffReviewReport } from '@/common/api.js'
-import { ensureSession, currentStaffStoreId } from '@/common/experience.js'
+import { ensureSession, currentStaffStoreId, currentStaffStore } from '@/common/experience.js'
 import { sheet, prompt, alert, copy, errText } from '@/common/ui.js'
 import { absUrl } from '@/common/upload.js'
 // 评价视频的预览（2026-10-17 R3）：员工分包里的一份，不进主包
 import { previewVideo } from './stay-video.js'
 
+const isMouse = computed(() => currentStaffStore.value?.roleCode === "manager")
 let booting = true
 // 主理人从经营看板点进来会带 ?storeId=，看的是那家门店的评价；保持字符串，不转 Number（大号 ID 会丢精度）
 let viewStoreId = null
@@ -57,13 +58,17 @@ const s = useScreen(4, {
   onLoad: async (q) => {
     await ensureSession()
     if (q?.storeId) viewStoreId = q.storeId
+    if (isMouse.value && s.value === 3) s.value = 1
     if (Number(q?.reviewId)) await open({ reviewId: Number(q.reviewId) })
     // 评价打不开（已删除 / 不属于当前门店）时之前停在没加载过的列表上，显示「暂无评价」；现在照常加载列表
     if (s.value === 1) await load()
     booting = false
   }
 })
-watch(s, (v) => { if (!booting && v === 1) load() })
+watch([s, isMouse], ([screen, mouse]) => {
+  if (mouse && screen === 3) { s.value = d.value ? 2 : 1; return }
+  if (!booting && screen === 1) load()
+})
 
 // ---------------- s=1 ----------------
 const tab = ref('all')
@@ -206,6 +211,7 @@ async function loadDraft() {
   }
 }
 async function openReply() {
+  if (isMouse.value) return
   s.value = 3
   if (dd.value.reply) {
     draft.value = dd.value.reply
@@ -226,6 +232,7 @@ const SUGGEST = ['近期有新的活动，欢迎关注门店动态参加～', '�
 const appendSuggest = (i) => { draft.value = (draft.value + '\n' + SUGGEST[i]).slice(0, 500) }
 const previewReply = () => alert('回复预览', draft.value || '（空）')
 async function publishReply() {
+  if (isMouse.value) return
   if (!draft.value.trim()) return toast('回复内容不能为空')
   await once(async () => {
     try {

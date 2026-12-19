@@ -23,7 +23,7 @@ export const ONLINE_DAILY_API = '/app/staff/daily/online'
 // 小院主理人开了「兼任商家服务人」时显示的角色文字
 export const ALSO_SERVICE_ROLE = '小院主理人 + 商家服务人'
 /** 门店切换页、工作台的角色文字：兼任的写两个，其余用服务端给的 roleName */
-export const roleTextOf = (g) => (g && g.alsoService === true ? ALSO_SERVICE_ROLE : (g && g.roleName) || '')
+export const roleTextOf = (g) => (g && g.alsoService === true ? ALSO_SERVICE_ROLE : (g?.roleCode || g?.role) === 'city_lead' ? '大区经理' : (g?.roleCode || g?.role) === 'manager' ? '城市鼠' : (g && g.roleName) || '')
 
 export const INTAKE_TABS = [
   { status: 'pending_verify', label: '待核实' }, { status: 'forwarded', label: '已转发' }, { status: 'accepted', label: '处理中' },
@@ -98,7 +98,7 @@ export function serviceWorkbench(c = {}, first = {}) {
   const sub = (r) => (r ? [r.storeName, r.title && r.title !== [r.typeLabel, r.storeName].filter(Boolean).join(' · ') ? r.title : ''].filter(Boolean).join(' · ') : '')
   const priority = []
   for (const k of REQUEST_KINDS) {
-    if (n(k.type)) priority.push({ key: k.type, icon: k.icon, tone: 'red', num: n(k.type), title: '条' + k.name + '待接手', sub: sub(first[k.type]) || '本城换工主理人核实后转来' })
+    if (n(k.type)) priority.push({ key: k.type, icon: k.icon, tone: 'red', num: n(k.type), title: '条' + k.name + '待接手', sub: sub(first[k.type]) || '本城城市鼠核实后转来' })
   }
   if (n('toReview')) priority.push({ key: 'manage', icon: 'file-pen', tone: 'ochre', num: n('toReview'), title: '份线上任务报名待审核', sub: '在「线上任务管理」里接单' })
   if (n('toAccept')) priority.push({ key: 'manage', icon: 'clipboard-check', tone: 'ochre', num: n('toAccept'), title: '份线上任务成果待验收', sub: '在「线上任务管理」里验收、登记付款' })
@@ -117,9 +117,9 @@ export const shortStatus = (r) => (r && r.status === 'returned' ? '已退回' : 
 // 代运营、抖音卖房没写标题时，标题就是「代运营 · 店名」（服务端拼的），这一行不再重复，改写是谁提交的
 export const requestMeta = (r) => {
   const meta = [r && r.typeLabel, r && r.storeName].filter(Boolean).join(' · ')
-  return r && r.title === meta ? (r.source === 'manager' ? '换工主理人代商家提交' : '商家提交') : meta
+  return r && r.title === meta ? (r.source === 'manager' ? '城市鼠代商家提交' : '商家提交') : meta
 }
-export const sourceText = (r) => (r && r.source === 'manager' ? '换工主理人代商家提交' : '商家提交')
+export const sourceText = (r) => (r && r.source === 'manager' ? '城市鼠代商家提交' : '商家提交')
 
 const yuanText = (fen) => {
   const n = Math.round(Number(fen) || 0)

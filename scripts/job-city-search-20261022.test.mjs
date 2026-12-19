@@ -24,6 +24,13 @@ test('有岗位城市优先，同名不重复，景区匹配到所属城市', ()
   assert.ok(rows.find(r => r.name === '大理古城').scenic)
   assert.equal(citySuggestions(directory, [], '大理', 1).length, 1)
 })
+test('问句联想匹配岗位城市，不把“做义工”带进地名',()=>{
+  for(const text of ['我想去平潭做义工','去平潭换工','我想在平潭找兼职','到平潭当志愿者！']){
+    const cities=citySuggestions(directory,[{name:'平潭',count:3}],text)
+    assert.equal(cities[0]?.name,'平潭')
+    assert.equal(cities[0].count,3)
+  }
+})
 test('面板始终避开顶部胶囊和底部安全区，城市标签多少不影响按钮位置', () => {
   for (const windowHeight of [568, 640, 844]) {
     const layout = panelLayout({ windowHeight, navBottom: 88, chipsTop: 350, chipsBottom: 390, safeBottom: 34 })

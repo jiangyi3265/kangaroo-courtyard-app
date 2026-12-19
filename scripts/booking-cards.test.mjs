@@ -41,7 +41,7 @@ test('床型筛选只列真正填了的床型，「—」不算；选了床型�
     { roomTypeId: 3, typeName: '标间', bedDesc: null, capacity: 2, unitLabel: '间', priceFromFen: 20000, features: [] },
     { roomTypeId: 4, typeName: '亲子房', bedDesc: '1.8米大床', capacity: 3, unitLabel: '间', priceFromFen: 30000, features: [] },
   ])
-  const m = new Function('roomRows', 'yuan', 'ref', 'computed', 'bookingPriceDisplay', code + '; return { allRoomTypes, bedOptions, roomTypes, bedName }')(roomRows, yuan, ref, computed, bookingPriceDisplay)
+  const m = new Function('roomRows', 'yuan', 'ref', 'computed', 'bookingPriceDisplay', 'state', code + '; return { allRoomTypes, bedOptions, roomTypes, bedName }')(roomRows, yuan, ref, computed, bookingPriceDisplay, { guests: 1 })
   // 卡片上没填床型的仍显示「—」
   assert.deepEqual(m.allRoomTypes.value.map(r => r.bed), ['—', '1.8米大床', '—', '1.8米大床'])
   assert.deepEqual(m.bedOptions.value, ['1.8米大床'])

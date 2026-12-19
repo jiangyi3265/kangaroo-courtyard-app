@@ -19,7 +19,7 @@
     <scroll-view scroll-y enhanced :show-scrollbar="false" class="picker-results" :scroll-top="scrollTop" :lower-threshold="180" @scrolltolower="limit += 60">
       <button v-if="options.allowLocation !== false && !scoped && requestId" class="picker-location" :disabled="locating" @click="locate"><k-icon name="locate-fixed" :size="18" color="red"/><text>{{ locating ? '正在定位…' : '使用当前位置' }}</text></button>
       <view v-if="loading" class="picker-state picker-state--loading"><text>正在加载城市…</text></view>
-      <view v-else-if="error" class="picker-state"><view class="picker-state__icon"><k-icon name="map-pin" :size="32" color="red" /></view><text class="picker-state__title">{{ error }}</text><text class="picker-hint">{{ error.includes('原页面') ? '入口已失效，回上一页再点一次即可' : '检查网络后再试一次' }}</text><button class="picker-retry" @click="load">重新加载</button></view>
+      <view v-else-if="error" class="picker-state"><view class="picker-state__icon"><k-icon name="map-pin" :size="32" color="red" /></view><text class="picker-state__title">{{ error }}</text><text class="picker-hint">{{ error.includes('原页面') ? '入口已失效，回上一页再点一次即可' : '检查网络后再试一次' }}</text><button class="picker-retry" @click="retry">{{ error.includes('原页面') ? '返回上一页' : '重新加载' }}</button></view>
       <template v-else>
         <view v-if="options.allowAll && !keyword.trim()" class="picker-card picker-card--all"><button class="picker-row picker-row--all" @click="close([''])"><k-icon name="globe" :size="18" color="ink2" /><text class="k-flex1">全部城市</text><k-icon v-if="!options.value" name="check" :size="18" color="red" /></button></view>
         <template v-if="!keyword.trim() && hot.length">
@@ -80,6 +80,12 @@ onLoad(query => {
   load()
 })
 onUnload(() => { disposed=true; finishCityPicker(requestId, result) })
+// 入口失效（网页版刷新了这一页，来源页的请求已经没了）时重新加载什么也做不了：回上一页重新点，没有上一页就回首页
+function retry() {
+  if (cityPickerRequest(requestId)) return load()
+  if (getCurrentPages().length > 1) uni.navigateBack()
+  else uni.reLaunch({ url: '/pages/home/index' })
+}
 async function load() {
   if (!cityPickerRequest(requestId)) return
   loading.value = true; error.value = ''

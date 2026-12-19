@@ -1,15 +1,39 @@
 import { shallowRef } from 'vue'
 import { apiSubscribeAccept, apiSubscribePrepare } from './api.js'
 import { currentStaffStore, experience, getSessionRevision, staffGrantKey } from './experience.js'
-import { createVisitSubscriptions } from './subscription-core.js'
+import { createRefillPolicy, createVisitSubscriptions } from './subscription-core.js'
 import { go } from './screen.js'
 
 export const subscriptionState = shallowRef({ groups: [], remaining: 0 })
+export const refillState = shallowRef({ enabled: true, remembered: {}, selected: [], paused: [] })
+export const refill = createRefillPolicy({
+  account: () => experience.account?.id,
+  read: id => uni.getStorageSync('kangaroo:wx-refill:' + id),
+  write: (id, value) => uni.setStorageSync('kangaroo:wx-refill:' + id, value),
+  settings: () => new Promise(resolve => {
+    // #ifdef MP-WEIXIN
+    wx.getSetting({ withSubscriptions: true, success: res => resolve(res.subscriptionsSetting), fail: () => resolve(null) })
+    // #endif
+    // #ifndef MP-WEIXIN
+    resolve(null)
+    // #endif
+  }),
+  changed: state => { refillState.value = state }
+})
 const surface = () => experience.account?.id + ':' + (experience.mode === 'staff' ? currentStaffStore.value?.roleCode || 'staff' : 'user')
 export const subscriptionScope = () => {
   if (!experience.account || experience.account.preview) return ''
   const grant = experience.mode === 'staff' && currentStaffStore.value
   return JSON.stringify([surface(), getSessionRevision(), grant ? staffGrantKey(grant) : null])
+}
+
+// 只保留当前登录会话最近打开的咨询。订阅页仍须向服务端核对会话归属。
+let latestReply
+export function noteReplyTarget(target) {
+  latestReply = { scope: subscriptionScope(), target }
+}
+export function currentReplyTarget() {
+  return latestReply?.scope === subscriptionScope() ? latestReply.target : ''
 }
 
 function forCurrentSurface(response) {
@@ -19,7 +43,7 @@ function forCurrentSurface(response) {
 }
 
 export const visitSubscriptions = createVisitSubscriptions({
-  scope: subscriptionScope, surface,
+  scope: subscriptionScope, surface, refill,
   prepare: async () => forCurrentSurface(await apiSubscribePrepare()),
   accept: async body => forCurrentSurface(await apiSubscribeAccept(body)),
   request: options => {
@@ -41,7 +65,7 @@ export const visitSubscriptions = createVisitSubscriptions({
 
 export function askOnVisit() {
   // #ifdef MP-WEIXIN
-  visitSubscriptions.ask()
+  if (experience.account && refillState.value.selected.length) visitSubscriptions.ask()
   // #endif
 }
 

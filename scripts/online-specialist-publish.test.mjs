@@ -67,8 +67,8 @@ test('专员能打开发布页（?s=1）并提交，「按技能找人」仍不�
   const init = onlineJobs.slice(onlineJobs.indexOf('async function initTask()'), onlineJobs.indexOf('const T = computed'))
   assert.match(init, /else \{ toast\('暂无线上任务'\); s\.value = 1 \}/)
   assert.doesNotMatch(init, /redirectTo/)
-  // 2026-11-03 简化：合作商家也没有人才库权限，一起藏
-  assert.match(onlineJobs, /<view v-if="!onlineStaff && !merchantStaff" class="k-row k-gap4" hover-class="k-press" @click="findTalents">/)
+  // 招聘关闭时所有人都隐藏人才库，开启后专员和合作商家仍无此入口。
+  assert.match(onlineJobs, /<view v-if="recruitmentEnabled && !onlineStaff && !merchantStaff" class="k-row k-gap4" hover-class="k-press" @click="findTalents">/)
   // 专员仍看不到结算登记
   assert.match(onlineJobs, /<view v-if="!onlineStaff" class="payment">/)
 })
@@ -88,7 +88,7 @@ test('线上任务工作台挪进 staff 分包，两个页面显式引入，主�
   assert.ok(!existsSync(join(ROOT, 'components/k-online-work')), '主包 components/ 下不能再有 k-online-work（easycom 会把它打进主包）')
   for (const src of [staffIndex, business]) {
     assert.match(src, /import KOnlineWork from '\.\/components\/k-online-work\.vue'/)
-    assert.match(src, /^<template>\n {2}<k-staff-pending v-if="pendingScope" \/>\n {2}<k-online-work v-else-if="onlineStaff" \/>/)
+    assert.match(src, /^<template>\n {2}<k-staff-pending v-if="pendingScope && !isMouse" \/>\n {2}<k-online-work v-else-if="onlineStaff" \/>/)
   }
   // staff 是分包，组件文件在它的根目录下
   const staffPack = pagesJson.subPackages.find(p => p.root === 'pages/staff')
@@ -163,7 +163,7 @@ test('专员发布后通知本店有线上任务付款权限的人员，点开�
 
 test('线上任务的平台审核结果点开去任务详情，消息中心对专员只放行这一类 job 通知', () => {
   const n = method(jobImpl, 'notifyStaffJob')
-  assert.match(n, /boolean online = JobType\.ONLINE\.equals\(KgJdbc\.asStr\(j\.get\("jobType"\)\)\);\s*String route = online \? "\/pages\/staff\/online-jobs\?jobId=" \+ jobId \+ "&storeId=" \+ storeId : "\/pages\/staff\/jobs"/)
+  assert.match(n, /boolean online = JobType\.ONLINE\.equals\(KgJdbc\.asStr\(j\.get\("jobType"\)\)\);\s*String route = online \? "\/pages\/staff\/online-jobs\?jobId=" \+ jobId \+ "&storeId=" \+ storeId : "\/pages\/staff\/jobs\?storeId=" \+ storeId/)
   // 专员进不了岗位管理：线上任务通过的文字说去线上任务里看，线下岗位文字不变
   assert.match(n, /ok \? \(online \? "已上线，可以在线上任务里查看和分享" : "已上架，可以在岗位管理里分享招募"\)/)
   const start = mapper.indexOf('<sql id="currentChatReception">')

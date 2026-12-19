@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page dash">
+  <view class="k-page staff-surface dash">
     <k-topbar :title="titles[s - 1]" back custom-back @back="onBack">
       <view v-if="s === 1" class="ptabs">
         <view v-for="t in periods" :key="t" class="ptabs__item" :class="{ active: period === t }" @click="period = t"><text>{{ t }}</text></view>

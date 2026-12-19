@@ -95,10 +95,10 @@ function runSetup(stubs) {
   return { run: code => vm.runInContext(code, sandbox), json: code => plain(vm.runInContext(code, sandbox)), stop: () => scope.stop() }
 }
 
-async function openDetail(detail, extras = {}) {
+async function openDetail(detail, extras = {}, roleCode = 'manager') {
   const s = vue.ref(1)
   let boot = null, mounted = null
-  const grants = [{ storeId: 102, roleCode: 'manager', storeName: '海边小院', active: true }]
+  const grants = [{ storeId: 102, roleCode, storeName: '海边小院', active: true }]
   const h = runSetup({
     useScreen: (n, o) => { boot = o.onLoad; return s }, onMounted: (fn) => { mounted = fn }, R: { staffApplications: '/pages/staff/applications' },
     experience: { account: { id: 1 } }, ensureSession: async () => {}, hasStaffAccess: { value: true }, currentStaffStore: { value: grants[0] }, currentStaffStoreId: () => 102, staffStores: { value: grants },
@@ -147,6 +147,110 @@ test('页面：简历卡按「标签 + 内容」列出，没填的项不出', as
   assert.equal(h.run('stepClass(5)'), 'current')
   assert.equal(h.json('stage.value').label, '已签约，待到岗后标记入职')
   assert.equal(h.run('pointsRule.value'), '')
+})
+
+test('#409 商家查看三类报名默认仅显示查看简历，展开后展示完整自我介绍、技能、经历和作品，切换报名自动收起', async t => {
+  const skill = '烘焙'.repeat(300)
+  const desc = '摄影'.repeat(100)
+  const resume = { city:'青岛', intro:'我喜欢海边', hobbies:'徒步', personality:'开朗', background:'做过前台', skillText:skill,
+    links:'https://example.com/works', lifePhotoUrl:'/img/a.jpg', media:[{ key:'p1', kind:'image', url:'/img/p.jpg' }],
+    exps:Array.from({length:11}, (_,i) => ({ key:i, date:'2026.12', role:'前台（兼职）', place:'大理', desc })) }
+  for (const jobType of ['volunteer','parttime','fulltime']) {
+    const h = await openDetail({ jobType, realName:'测试', age:23, gender:'女', phone:'138****0000', contactMasked:true,
+      note:'可尽快到岗', canViewRecruitmentDetails:true, canNotifyRecruitManager:true }, { resume }, 'merchant')
+    t.after(h.stop)
+    assert.equal(h.run('merchantResume.value'), true)
+    assert.equal(h.run('showProfile.value'), false)
+    h.run('toggleResume()')
+    assert.equal(h.run('showProfile.value'), true)
+    assert.equal(h.run('privatePortrait.value'), false)
+    assert.equal(h.run('canShareResume.value'), false)
+    const rows = h.json('profileFields.value')
+    assert.equal(rows[0].value,'测试 · 23岁 · 女 · 青岛 · 138****0000')
+    assert.equal(rows.filter(r => r.key.startsWith('exp-')).length,11)
+    for (const item of ['我喜欢海边','徒步','开朗','做过前台',skill,'https://example.com/works','可尽快到岗','大理\n'+desc]) {
+      assert(rows.some(r => r.value === item))
+    }
+    h.run('toggleResume()')
+    assert.equal(h.run('showProfile.value'),false)
+    h.run('toggleResume()')
+    await h.run('openDetail({ appId: 902 })')
+    assert.equal(h.run('showProfile.value'),false)
+  }
+  const page = src(PAGE)
+  assert.match(page,/resumeExpanded \? '收起简历' : '查看简历'[^]*?@click="toggleResume"/)
+  assert.match(page,/showProfile && extras\?\.resume[^]*?!privatePortrait && extras.resume.lifePhotoUrl[^]*?!privatePortrait && extras.resume.media/)
+})
+
+test('#409 线上任务和仅履约门店无简历按钮，城市鼠沿用原脱敏展示，资料读取失败可直接重试', async t => {
+  for (const [jobType,granted] of [['online',true],['volunteer',false]]) {
+    const h = await openDetail({jobType,canViewRecruitmentDetails:granted}, {resume:{intro:'不可见'}}, 'merchant')
+    t.after(h.stop)
+    h.run('toggleResume()')
+    assert.equal(h.run('resumeExpanded.value'),false)
+    assert.equal(h.run('showProfile.value'),false)
+    assert.equal(h.run('extras.value'),null)
+  }
+  const city = await openDetail({canViewRecruitmentDetails:true}, {resume:{intro:'未下发',personality:'温柔'}})
+  t.after(city.stop)
+  assert.equal(city.run('showProfile.value'),true)
+  assert.equal(city.run('privatePortrait.value'),true)
+  assert.deepEqual(city.json('profileFields.value'),[{key:'personality',label:'性格',value:'温柔'}])
+  const h = await openDetail({canViewRecruitmentDetails:true},{}, 'merchant')
+  t.after(h.stop)
+  h.run('toggleResume()')
+  assert.equal(h.run('extrasState.value'),'failed')
+  h.run("get=async()=>({data:{resume:{intro:'重试成功'}}}); retryResume()")
+  await flush()
+  assert.equal(h.run('extrasState.value'),'')
+  assert.equal(h.run('showProfile.value'),true)
+  assert.equal(h.run('profileFields.value.some(r=>r.value==="重试成功")'),true)
+})
+
+test('#434 报名消息打开商家详情，工作台身份不同也能在面试区上方展开和收起完整简历', async t => {
+  const page = src(PAGE)
+  const button = page.slice(page.indexOf('<view v-if="merchantResume"'), page.indexOf('id="interview-offers"'))
+  const [, label, click] = button.match(/<k-button [^>]*:label="([^"]+)" @click="(\w+)"/)
+  const resume = { intro:'欢迎看我的作品', skillText:'手冲咖啡', personality:'开朗',
+    lifePhotoUrl:'/life.jpg', media:[{ key:'v', kind:'video', url:'/work.mp4' }],
+    exps:[{ key:1, date:'2025', role:'调饮师', place:'大理', desc:'负责饮品制作' }] }
+  for (const extras of [{merchantResume:true, resume}, {resume}]) {
+    const h = await openDetail({ status:'review_passed', interviewOfferRole:'merchant', merchantCanOffer:true,
+      canViewRecruitmentDetails:true, canNotifyRecruitManager:true, contactMasked:true,
+      arrivalDate:'2026-12-23', stayDays:30, skills:'会烘焙、13812345678' }, extras, 'keeper')
+    t.after(h.stop)
+    assert.equal(h.run('merchantResume.value'),true)
+    assert.equal(h.run('showProfile.value'),false)
+    assert.equal(h.run(label.replace('resumeExpanded','resumeExpanded.value')),'查看简历')
+    h.run(click + '()')
+    assert.equal(h.run('showProfile.value'),true)
+    assert.equal(h.run('privatePortrait.value'),false)
+    assert.equal(h.run(label.replace('resumeExpanded','resumeExpanded.value')),'收起简历')
+    const values = h.json('profileFields.value.map(f=>f.value)')
+    for (const value of ['最快 12月23日 可到岗，可停留 30 天','手冲咖啡','会烘焙','欢迎看我的作品','大理\n负责饮品制作']) {
+      assert.ok(values.includes(value), value)
+    }
+    assert.doesNotMatch(values.join(''), /13812345678/)
+    h.run(click + '()')
+    assert.equal(h.run('showProfile.value'),false)
+  }
+})
+
+test('#434 简历实际类型优先于工作台身份，不能据工作台或通知标记越过招聘权限', async t => {
+  const h = await openDetail({canViewRecruitmentDetails:true}, {merchantResume:true, resume:{intro:'自我介绍'}}, 'keeper')
+  t.after(h.stop)
+  assert.equal(h.run('merchantResume.value'),true)
+  const restricted = await openDetail({canViewRecruitmentDetails:true, canNotifyRecruitManager:true},
+    {merchantResume:false, resume:{intro:'不应显示', hobbies:'健身'}}, 'merchant')
+  t.after(restricted.stop)
+  assert.equal(restricted.run('merchantResume.value'),false)
+  assert.deepEqual(restricted.json('profileFields.value.map(f=>f.value)'),['健身'])
+  const denied = await openDetail({canViewRecruitmentDetails:false, canNotifyRecruitManager:true},
+    {merchantResume:true, resume:{intro:'不可见'}}, 'merchant')
+  t.after(denied.stop)
+  denied.run('toggleResume()')
+  assert.equal(denied.run('extras.value'),null)
+  assert.equal(denied.run('showProfile.value'),false)
 })
 
 test('模板：状态条在步骤上面，步骤按三种画法上色，模板能编译', () => {

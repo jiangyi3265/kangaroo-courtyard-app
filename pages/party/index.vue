@@ -52,7 +52,7 @@
    <view v-if="room.mode==='monopoly' && room.phase!=='waiting'" class="board"><view v-for="t in room.board" :key="t.index" class="tile" :class="{owned:t.ownerSeat}" :style="tileStyle(t.index)"><text>{{t.name}}</text><text>{{t.ownerSeat?t.ownerSeat+'号地产':t.price?'金币 '+t.price:'旅途驿站'}}</text><view class="pawns"><text v-for="p in room.players.filter(x=>!x.out&&x.position===t.index)" :key="p.seat">{{p.seat}}</text></view></view><view class="board-center"><text>袋鼠旅行棋</text><text>第 {{room.round}} 轮</text><text>经过起点 +200</text><text>租金为地价的20%</text></view></view>
    <view v-if="room.phase==='playing'" class="turn-panel"><text class="title">{{room.currentSeat}}号 · {{room.players[room.currentSeat-1]?.name}} 的回合</text><text class="countdown">{{seconds}}秒</text><view class="dice"><view v-for="(d,i) in room.dice" :key="i" :aria-label="d+'点'"><k-icon name="dice-5" :art="Number(d) === 5 ? 'dice-5' : 'die-' + d" :size="44" /></view><text v-if="!room.dice.length">等待掷骰</text></view><k-button v-if="room.canRoll" block :disabled="busy" @click="act('roll')">{{busy?'正在掷骰…':'摇骰子'}}</k-button><k-button v-if="room.canBuy" block :disabled="busy" type="green" @click="act('buy')">购买当前地产</k-button><k-button v-if="room.canEnd" block :disabled="busy" type="outline" @click="act('end')">结束回合 / 跳过购买</k-button><text v-if="!room.canRoll&&!room.canEnd" class="note">{{room.me?.out?'你已离场，可观看本局结果':'等待其他玩家，结果自动同步'}}</text></view>
    <view v-if="room.phase==='finished'" class="result"><text class="title">本局结算</text><view v-for="(p,i) in ranking" :key="p.seat" class="rank"><text>{{i+1}}. {{p.name}}</text><text>{{room.mode==='dice'?p.score+'点':p.assets+'金币'}}{{p.out?' · 已离场':''}}</text></view><k-button v-if="room.me?.host" block @click="act('replay')" :disabled="busy">再来一局</k-button></view>
-   <view class="rules"><text class="title">玩法说明</text><text>{{room.mode==='dice'?'依次掷骰，累计点数公开同步。房主可结束并查看排名。':'初始1500金币；空地产可购买，经过别人的地产支付20%租金。金币不足付租或费用时破产，地产回到公共库存。最后存活者获胜；最多80轮后按剩余金币与地产总值排名。'}}每回合45秒，超时自动结束。只使用游戏金币，无充值、提现或现金交易。</text></view>
+   <view class="rules"><text class="title">玩法说明</text><text>{{room.mode==='dice'?'依次掷骰，累计点数公开同步。房主可结束并查看排名。':'初始1500金币；空地产可购买，停在别人的地产上支付20%租金。金币不足付租或费用时破产，地产回到公共库存。最后存活者获胜；最多80轮后按剩余金币与地产总值排名。'}}每回合45秒，超时自动结束。只使用游戏金币，无充值、提现或现金交易。</text></view>
    <view v-if="room.events.length" class="logs"><text class="title">本局记录</text><text v-for="(e,i) in room.events.slice(-25).reverse()" :key="i">{{e}}</text></view>
    <button v-if="room.me?.host && room.phase==='playing'" class="small" :disabled="busy" @click="endGame">结束本局并结算</button>
    <button v-if="room.me" class="exit" :disabled="busy" @click="leave">退出房间</button>
@@ -66,7 +66,7 @@ import {ref,computed,watch} from 'vue'
 import {onLoad,onShow,onHide,onUnload,onShareAppMessage} from '@dcloudio/uni-app'
 import {useGameRoom} from '@/common/use-game-room.js'
 import {experience,ensureSession} from '@/common/experience.js'
-import {go,toast} from '@/common/screen.js'
+import {go,toast,backToLobby} from '@/common/screen.js'
 import {confirm,copy} from '@/common/ui.js'
 import {publicShare,showPublicShareMenu} from '@/common/public-share.js'
 import {partyCode} from '@/common/party-code.js'
@@ -141,7 +141,7 @@ async function joinSeat(){
 }
 const copyCode=()=>copy(code.value,'房间号已复制')
 function shareHint(){/* #ifdef H5 */ toast('复制房间号发给朋友，即可在桌游大厅加入'); /* #endif */}
-function lobby(){stop();uni.redirectTo({url:api.path()})}
+function lobby(){stop();backToLobby(api.path())}
 async function leave(){if(!await confirm('退出房间',room.value.phase==='playing'?'退出后本局按离场处理，其他朋友可以继续。':'确认退出房间？'))return;const r=await act('leave');if(r)lobby()}
 async function endGame(){if(await confirm('结束本局','结束后按当前累计结果结算，所有玩家都会看到结果。'))act('finish')}
 function tileStyle(i){let row,col;if(i<6){row=1;col=i+1}else if(i<11){row=i-4;col=6}else if(i<16){row=6;col=16-i}else{row=21-i;col=1}return {gridRow:String(row),gridColumn:String(col)}}

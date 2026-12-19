@@ -274,10 +274,24 @@ test('发布页：「岗位照片」最多 9 张，用现成的上传接口逐�
   assert.deepEqual(h.log.sheets.at(-1), ['看大图', '删掉这张'])
   h.run('removePhoto(form.value.images, 8)')
   assert.equal(h.run('form.value.images.length'), 8)
-  // 提交：照片跟着表单一起发
+  // 城市鼠提交时使用绑定组件实际暴露的 payload。未绑定时必须拦下，照片保留。
+  const binding = runSetup('pages/staff/assisted-store.vue', {
+    defineEmits: () => () => {},
+    defineProps: () => ({ storeId: 107 }),
+    defineExpose: exposed => { h.sandbox.assistedChild = exposed }
+  })
+  t.after(binding.stop)
+  h.run('assistedStore.value = assistedChild')
   h.run("gen.value = { title: '海边青旅前台换工', intro: 'a', work: 'b', hope: 'c' }")
   await h.run('submitJob()')
+  assert.equal(h.log.created.length, 0)
+  assert.equal(h.log.toasts.at(-1), '请先输入店家的小程序用户码并绑定')
+  assert.equal(h.run('form.value.images.length'), 8)
+  // 已绑定后的组件状态。完整的用户码查询与门店归属由 tests/steps/city-mouse.cjs 连接测试后端验证。
+  binding.run("account.value = { userId: 107 }; code.value = verifiedCode = '107'")
+  await h.run('submitJob()')
   assert.equal(h.log.created.length, 1)
+  assert.equal(h.log.created[0].memberCode, '107')
   assert.equal(h.log.created[0].images.length, 8)
   assert.equal(h.log.created[0].images[0], '/profile/upload/2026/10/16/u3.jpg')
   assert.deepEqual(plain(h.run('form.value.images')), [], '提交后清空')
@@ -308,15 +322,17 @@ test('已发岗位：卡片菜单「换岗位照片」和「补填筛选条件�
   const h = staffHarness()
   t.after(h.stop)
   await h.load()
-  // 草稿菜单项少：直接列出来，挨着「补填筛选条件」
+  // 草稿和在招岗位都通过修改帖子进入同一组编辑选项。
+  h.ctl.sheetPick = opts => opts.indexOf('修改帖子')
   await h.run('jobActions(' + JSON.stringify(jobRow(h, 15058)) + ')')
+  assert.deepEqual(h.log.sheets.at(-2), ['修改帖子'])
   assert.deepEqual(h.log.sheets.at(-1), ['修改工作地点', '补填筛选条件', '换岗位照片', '住宿与宠物'])
-  // 招聘中的菜单放不下 6 项：收进「改地点 / 筛选条件 / 照片 / 住宿…」
-  h.ctl.sheetPick = (opts) => opts.indexOf(opts.includes('换岗位照片') ? '换岗位照片' : '改地点 / 筛选条件 / 照片 / 住宿…')
+  h.ctl.sheetPick = (opts) => opts.indexOf(opts.includes('换岗位照片') ? '换岗位照片' : '修改帖子')
   await h.run('jobActions(' + JSON.stringify(jobRow(h, 15057)) + ')')
   const main = h.log.sheets.at(-2)
   assert.ok(main.length <= 6, JSON.stringify(main))
-  assert.deepEqual(main, ['分享与追踪', '暂停招聘', '改地点 / 筛选条件 / 照片 / 住宿…', '调整名额 / 紧急招募', '查看岗位详情'])
+  assert.deepEqual(main, ['近期数据', '暂停招聘', '修改帖子', '调整名额', '置顶店铺优先招募', '查看岗位详情'])
+  assert.deepEqual(h.log.sheets.at(-1), ['修改工作地点', '补填筛选条件', '换岗位照片', '住宿与宠物'])
   assert.deepEqual(plain(h.run('photoSheet.value')), { jobId: 15057, title: '古城咖啡馆帮手', draft: [A, B], before: [A, B] })
   // 线上任务、已关闭的没有
   h.ctl.sheetPick = -1

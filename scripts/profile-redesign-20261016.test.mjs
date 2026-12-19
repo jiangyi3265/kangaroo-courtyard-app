@@ -135,7 +135,7 @@ const harness = (online, enabled = true) => runSetup({
   useScreen: () => vue.ref(1),
   experience: vue.reactive({ account: { id: 7, nickname: '小院同学' }, mode: 'user' }),
   hasStaffAccess: vue.computed(() => false), onlineStaff: vue.computed(() => online), unreadCount: vue.ref(120),
-  R: { orders: '/o', trip: '/t', activityMine: '/a', resume: '/r', opportunities: '/op', tasks: '/tk', myIncome: '/i', myFollows: '/f', invite: '/iv', reminders: '/rm', assistant: '/as', myPosts: '/mp', merchant: '/m', community: '/c', wishMine: '/pages/wish/mine' },
+  R: { orders: '/o', trip: '/t', activityMine: '/a', resume: '/r', opportunities: '/op', tasks: '/tk', myIncome: '/i', myFollows: '/f', invite: '/iv', reminders: '/rm', assistant: '/as', myPosts: '/mp', merchant: '/m', community: '/c', cityGuide: '/pages/stays/city-guide', wishMine: '/pages/wish/mine' },
   profileIcon: (name) => 'icon:' + name, levelMascot: (level) => 'mascot:' + level, levelBadge: (level) => 'badge:' + level
 })
 
@@ -143,6 +143,13 @@ test('分组入口复用原页面；线上专员不出现门店任务；会员�
   const h = harness(false)
   t.after(h.stop)
   const groups = JSON.parse(h.run('JSON.stringify(groups.value)'))
+  h.run('const visited=[]; go = url => visited.push(url); open(groups.value[1].items[2])')
+  assert.equal(h.run('groupInviteOpen.value'), false)
+  h.run('closeGroupInvite(); enterCamp()')
+  assert.equal(h.run('visited.length'), 1)
+  h.run('enterCamp(); enterCamp()')
+  assert.equal(h.run('groupInviteOpen.value'), false)
+  assert.equal(h.run('visited.join()'), '/pages/camp/index')
   assert.deepEqual(groups.map(g => g.title), ['订单与行程', '工作与成长', '内容与关注', '更多服务'])
   assert.deepEqual(groups.map(g => g.items.map(it => it.label)), [
     ['我的行程', '我的评价', '我的收入'], ['简历与机会', '创办活动', '进入袋鼠群聊', '大众评审'],
@@ -150,7 +157,7 @@ test('分组入口复用原页面；线上专员不出现门店任务；会员�
   ])
   assert.deepEqual(groups.map(g => g.items.map(it => it.url || '')), [
     ['/o?cat=stay', '/o?s=2', '/i'], ['/r', '/a?view=create', '/pages/camp/index', '/pages/governance/jury'],
-    ['', '/pages/wish/mine', '/f?mode=fav', '/c?tab=guide&all=1'], ['/iv', '', '/m', '']
+    ['', '/pages/wish/mine', '/f?mode=fav', '/pages/stays/city-guide'], ['/iv', '', '/m', '']
   ])
   for (const g of groups) for (const it of g.items) assert.ok(h.run('CELL_LINE[' + JSON.stringify(it.label) + ']'), it.label)
   const restricted = harness(true, false)

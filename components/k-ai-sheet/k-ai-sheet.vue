@@ -23,7 +23,7 @@
           <view v-if="order" class="k-ai__order"><view class="k-ai__grow"><text class="k-ai__otitle">{{ orderTitle }}</text><text class="k-ai__meta">{{ orderDates }}</text></view><text class="k-ai__ostatus">{{ order.statusLabel }}</text></view>
           <view v-for="msgItem in msgs" :id="'kam-' + msgItem.key" :key="msgItem.key" class="k-ai__msg" :class="'k-ai__msg--' + msgItem.from">
             <!-- 灰色小字：「以上是之前的聊天记录」、游客的「登录后聊天记录会保存」（点了去登录） -->
-            <text v-if="msgItem.from === 'tip'" class="k-ai__tip" :class="{ 'is-link': msgItem.url }" @click="msgItem.url && openLink(msgItem)">{{ msgItem.text }}</text>
+            <text v-if="msgItem.from === 'tip' && msgItem.url" class="k-ai__tip is-link" aria-role="link" @click="openLink(msgItem)">{{ msgItem.text }}</text><text v-else-if="msgItem.from === 'tip'" class="k-ai__tip">{{ msgItem.text }}</text>
             <image v-if="msgItem.from === 'bot'" class="k-ai__ava" :src="botLogo" mode="aspectFit" />
             <view v-if="msgItem.from !== 'tip'" class="k-ai__bubble">
               <text class="k-ai__text">{{ msgItem.text }}</text>

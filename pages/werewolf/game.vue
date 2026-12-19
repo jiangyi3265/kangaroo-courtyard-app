@@ -101,7 +101,7 @@
 				<view v-if="revealed && inspections.length" class="private-note inspect-note">
 					<k-icon name="eye" :size="14" :color="night ? 'white' : 'green'" />
 					<view v-for="check in inspections" :key="check[0]" class="inspect-item">
-						<text>{{ check[0] }}号 · </text><text class="inspect-tag" :class="check[1] === '狼人' ? 'inspect-tag--wolf' : 'inspect-tag--good'">{{ check[1] }}</text><text>　</text>
+						<text>{{ check[0] }}号 · </text><text class="inspect-tag" :class="check[1] === '狼人阵营' ? 'inspect-tag--wolf' : 'inspect-tag--good'">{{ check[1] }}</text><text>　</text>
 					</view>
 				</view>
 				<view v-if="revealed && room.me.role === 'guard'" class="private-note">上一晚守护：{{ room.me.lastGuard ? room.me.lastGuard + '号，本晚不能连续守护' : '未守护任何人' }}</view>
@@ -115,7 +115,9 @@
 						{{
 							room.me.victim
 								? '今晚 ' + room.me.victim + '号被狼人选中'
-								: '今晚无人需要救助'
+								: !room.me.antidote
+									? '解药已用完，看不到今晚被袭击的玩家'
+									: '今晚无人需要救助'
 						}}
 					</text>
 					<view class="ww-tabs">
@@ -247,6 +249,7 @@ import { useRoom } from './use-room.js'
 import WwSound from './components/ww-sound.vue'
 import { nightProgress, clockText } from './night-progress.js'
 import { useGameCues } from './use-game-cues.js'
+import { backToLobby } from '@/common/screen.js'
 const code = ref('')
 const revealed = ref(false)
 const target = ref(0)
@@ -271,9 +274,13 @@ onLoad((q) => {
 onHide(() => {
 	revealed.value = false
 })
+// 回到前台时房间数据会先清空再重新拉，空值不算换阶段：同一阶段里选好的目标、药水留着
+let shownPhase = ''
 watch(
 	() => room.value?.phaseToken,
-	() => {
+	(token) => {
+		if (!token || token === shownPhase) return
+		shownPhase = token
 		target.value = 0
 		potion.value = 'poison'
 	}
@@ -420,7 +427,7 @@ const send = (text) => act('message', { text })
 function back() {
 	moving = true
 	stop()
-	uni.redirectTo({ url: '/pages/werewolf/index' })
+	backToLobby('/pages/werewolf/index')
 }
 </script>
 <style lang="scss">

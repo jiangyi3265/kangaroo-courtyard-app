@@ -4,18 +4,25 @@
     <k-topbar title="进入袋鼠群聊" back />
     <view class="camp-body">
       <view class="camp-cover"><view class="camp-cover__art"><k-icon name="tent" :size="22" color="red" /></view>
-      <text class="eyebrow">在这里，遇见旅途同伴</text>
-      <text class="camp-title">{{ '一座城的日常，\n下一站的期待。' }}</text>
-      <text class="intro">找到身边的朋友，也提前认识下一站的同行者。</text></view>
+      <text class="eyebrow">现在去哪，都有人等你。</text>
+      <text class="camp-title">主人，别一个人待着啦～</text>
+      <text class="intro">点我进群！先钻进你此刻所在的城，马上有人陪你唠；再提前混进下一站想去的群，到了就有自己人接应。</text></view>
       <view class="city-box"><view class="city-line"><k-icon name="map-pin" :size="16" color="red" /><text>{{ locating ? '正在识别当前城市…' : (current ? '当前城市：' + current : '尚未获取当前城市') }}</text><button :disabled="locating" @click="locate">重新定位</button></view>
       <text v-if="locationHint" class="hint city-hint">{{ locationHint }}</text></view>
       <view v-if="loading" class="loading" role="status"><view class="camp-skel"><view class="camp-skel__head" /><view class="camp-skel__card"><view class="camp-skel__icon" /><view class="camp-skel__lines"><view /><view /><text>正在读取社群信息…</text></view></view></view><view class="camp-skel"><view class="camp-skel__head" /><view class="camp-skel__card"><view class="camp-skel__icon" /><view class="camp-skel__lines"><view /><view /></view></view></view></view>
-      <view v-else-if="error" class="load-error"><text>{{ error }}</text><button @click="loadGroups">重新加载</button></view>
+      <view v-else-if="error" class="load-error"><text>{{ error }}</text><button @click="loadGroups">重新加载</button><button @click="openSupport">联系平台客服</button></view>
       <template v-else>
         <view v-for="item in cards" :key="item.kind" class="group-section">
           <view class="group-heading"><text>{{ item.kind === 'current' ? '此刻所在' : '下一站想去' }}</text><button @click="choose(item.kind)">选择城市<k-icon name="chevron-right" :size="12" color="muted" /></button></view>
           <button class="group-card" :class="'group-card--' + item.kind" @click="openGroup(item.kind)">
-            <view class="group-card__icon"><k-icon :name="item.kind === 'current' ? 'users-round' : 'map'" :size="24" color="red" /></view><view class="group-card__text"><text class="group-name">{{ item.city ? item.name : (item.kind === 'current' ? '找到你的同城群' : '找到你的目的地群') }}</text><text class="group-desc">{{ item.city ? (item.kind === 'current' ? '约一场活动，分享身边的新鲜事' : '出发前先聊聊，让陌生的城市熟悉起来') : '选择一座城市，看看有哪些旅途同伴' }}</text><view class="group-status" :class="{ 'group-status--off': item.city && item.state !== 'ready', 'group-status--pick': !item.city }"><text>{{ !item.city ? '选择城市' : item.state === 'ready' ? '查看入群活码' : '社群暂未开放' }}</text><k-icon name="chevron-right" :size="12" :color="item.city && item.state !== 'ready' ? 'light' : 'red'" /></view></view>
+            <view class="group-card__icon"><k-icon :name="item.kind === 'current' ? 'users-round' : 'map'" :size="24" color="red" /></view>
+            <view class="group-card__text">
+              <text class="group-name">{{ item.city ? item.name : (item.kind === 'current' ? '找到你的同城群' : '找到你的目的地群') }}</text>
+              <text class="group-desc">{{ item.city ? (item.kind === 'current' ? '约一场活动，分享身边的新鲜事' : '出发前先聊聊，让陌生的城市熟悉起来') : '选择一座城市，看看有哪些旅途同伴' }}</text>
+              <view class="group-status" :class="{ 'group-status--off': item.unavailable, 'group-status--pick': !item.city }">
+                <text>{{ item.action }}</text><k-icon name="chevron-right" :size="12" :color="item.unavailable ? 'light' : 'red'" />
+              </view>
+            </view>
           </button>
           <text v-if="item.kind === 'destination' && item.city" class="hint">{{ data.destinationSource === 'signup' ? '根据你最近报名的城市推荐' : destinationManual ? '你选择的目的地' : '根据你最近浏览的城市推荐' }}</text>
         </view>
@@ -23,45 +30,117 @@
       <view class="camp-footer" hover-class="k-press" @click="go('/pages/camp/handbook')"><view class="camp-footer__icon"><k-icon name="book-open" :size="20" color="red" /></view><text>第一次来？翻开袋鼠使用手册</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
     </view>
     <view v-if="activeKind" class="qr-mask" @click="closeGroup" @touchmove.stop.prevent>
-      <view class="qr-dialog" role="dialog" aria-modal="true" :aria-label="activeGroup?.name || '入群活码'" @click.stop>
+      <view class="qr-dialog" role="dialog" aria-modal="true" :aria-label="activeGroup?.name || '入群二维码'" @click.stop>
         <button class="qr-close" aria-label="关闭" @click="closeGroup"><k-icon name="x" :size="18" color="muted" /></button>
-        <text class="qr-title">{{ activeGroup?.name || '入群活码' }}</text>
-        <text v-if="qrLoading" class="qr-state">正在获取最新活码…</text>
-        <template v-else-if="activeGroup?.state === 'ready' && !qrError">
-          <image class="qr-image" :src="absUrl(activeGroup.qrUrl)" mode="aspectFit" show-menu-by-longpress @error="qrError = '活码图片加载失败，请重新获取'" />
-          <text class="qr-instruction">长按识别加入</text><text class="hint">企业微信群 · 入群后请遵守群内约定</text>
+        <text class="qr-title">{{ activeGroup?.name || '入群二维码' }}</text>
+        <text v-if="qrLoading" class="qr-state">正在获取最新群码…</text>
+        <template v-else-if="activeReady && !qrError">
+          <image class="qr-image" :src="absUrl(activeGroup.qrUrl)" mode="aspectFit" show-menu-by-longpress @error="qrError = '群码图片加载失败，请重新获取'" />
+          <text class="qr-instruction">长按识别加入</text>
+          <text v-if="activeGroup.source === 'region'" class="hint">群码有效期至 {{ activeGroup.expireDate }}（北京时间）</text>
+          <text v-else class="hint">企业微信群 · 入群后请遵守群内约定</text>
         </template>
-        <template v-else><text class="qr-state">{{ qrError || '本城市社群暂未开放，请稍后再来' }}</text><button class="qr-retry" @click="openGroup(activeKind)">重新获取</button></template>
+        <template v-else-if="activeGroup?.state === 'login_required'">
+          <text class="qr-state">请登录后查看这座城市的群码。</text>
+          <button class="qr-retry" @click="loginForGroup(activeKind)">登录后查看群码</button>
+        </template>
+        <template v-else>
+          <text class="qr-state">{{ qrError || (activeGroup?.state === 'expired' ? '地区群码已过期，请联系平台客服获取新码。' : '这个群暂未配置入群二维码，可联系平台客服咨询入群方式。') }}</text>
+          <!-- #ifdef MP-WEIXIN -->
+          <button class="qr-retry" open-type="contact" :session-from="contactFrom" @error="openSupport">联系平台客服</button>
+          <!-- #endif -->
+          <!-- #ifndef MP-WEIXIN -->
+          <button class="qr-retry" @click="openSupport">联系平台客服</button>
+          <!-- #endif -->
+          <button class="qr-retry qr-refresh" @click="openGroup(activeKind)">重新获取</button>
+        </template>
       </view>
     </view>
   </view>
   </k-feature-gate>
 </template>
 <script setup>
-import { ref, computed } from 'vue'
-import { refreshFeatures } from '@/common/features.js'
-import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { ref, computed, watch } from 'vue'
+import { groupChatEnabled, refreshFeatures } from '@/common/features.js'
+import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { apiCampGroups } from '@/common/api.js'
-import { experience, ensureSession } from '@/common/experience.js'
+import { experience, ensureSession, getSessionRevision, refreshAccount } from '@/common/experience.js'
+import { getToken } from '@/common/request.js'
 import { recentDestination } from '@/common/camp-history.js'
 import { locateCity } from '@/common/locate.js'
 import { selectCity } from '@/common/city-picker.js'
 import { absUrl } from '@/common/upload.js'
 import { go } from '@/common/screen.js'
-import { errText } from '@/common/ui.js'
+import { R } from '@/common/routes.js'
+import { errText, serverTs } from '@/common/ui.js'
+
 const current = ref(''), destination = ref(''), visitedAt = ref(0), destinationManual = ref(false)
 const locating = ref(false), locationHint = ref(''), loading = ref(true), error = ref(''), data = ref({})
 const activeKind = ref(''), activeGroup = ref(null), qrLoading = ref(false), qrError = ref('')
-let requestId = 0, qrRequest = 0, locationRequest = 0, owner = null, disposed = false
-const cards = computed(() => ['current','destination'].map(kind => ({ kind, ...(data.value[kind] || {}) })))
+let requestId = 0, qrRequest = 0, locationRequest = 0, disposed = false, visible = false
+let pendingLogin = null, expiryTimer, pageCycle = 0
+const accountId = () => experience.account?.id || null
+const activeReady = computed(() => !!accountId() && activeGroup.value?.state === 'ready' && !!activeGroup.value.qrUrl)
+const contactFrom = computed(() => String(accountId() || 'guest') + '|support-city')
+const openSupport = () => go('/pages/notice/support?ctx=city')
 const params = () => ({ current: current.value, destination: destination.value, visitedAt: visitedAt.value })
+function sessionGuard() {
+  const owner = accountId(), revision = getSessionRevision(), token = getToken()
+  return () => visible && !disposed && accountId() === owner && getSessionRevision() === revision && getToken() === token
+}
+
+// 列表只保存展示信息。二维码只从点击后的最新应答中取，不放进卡片或游客数据。
+function groupInfo(raw = {}) {
+  const { city, source, expireDate } = raw
+  const region = source === 'region'
+  const name = region && city ? (raw.regionCity || city) + '地区换工群' : raw.name
+  if (!accountId() || raw.state === 'login_required') return { city, name, state: 'login_required' }
+  let state = raw.state
+  const until = region && expireDate ? serverTs(expireDate + ' 00:00:00') + 86400000 : 0
+  if (state === 'ready' && region && until <= Date.now()) state = 'expired'
+  if (state === 'ready' && !String(raw.qrUrl || '').trim()) state = 'unavailable'
+  return { city, name, source, expireDate, until, state }
+}
+const cards = computed(() => ['current', 'destination'].map(kind => {
+  const { city, name, state, source } = data.value[kind] || {}
+  const action = !city ? '选择城市' : state === 'login_required' ? '登录后查看群码'
+    : state === 'ready' ? (source === 'region' ? '查看地区群码' : '查看入群活码')
+      : state === 'expired' ? '群码已过期，点此咨询' : '暂无群码，点此咨询'
+  return { kind, city, name, action, unavailable: !!city && state !== 'ready' && state !== 'login_required' }
+}))
+
+// 有效期当天仍可扫，跨过北京时间零点后立即撤下已打开的旧码。
+function checkExpiry() {
+  clearTimeout(expiryTimer)
+  let delay = Infinity
+  const now = Date.now()
+  for (const item of [data.value.current, data.value.destination, activeGroup.value]) {
+    if (item?.state !== 'ready' || !item.until) continue
+    if (item.until <= now) {
+      item.state = 'expired'
+      if (item === activeGroup.value) item.qrUrl = ''
+    } else delay = Math.min(delay, item.until - now)
+  }
+  if (delay < Infinity) expiryTimer = setTimeout(checkExpiry, Math.min(delay, 2147483647))
+}
 async function loadGroups() {
-  if (!(await refreshFeatures()).groupChatEnabled) return
-  const id = ++requestId
+  if (!visible || disposed) return
+  const id = ++requestId, valid = sessionGuard()
+  if (!(await refreshFeatures()).groupChatEnabled || id !== requestId || !valid()) return
   loading.value = true; error.value = ''
-  try { const res = await apiCampGroups(params()); if (id === requestId && !disposed) data.value = res.data || {} }
-  catch(e) { if(id === requestId) error.value = errText(e, '社群信息加载失败，请重试') }
-  finally { if(id === requestId) loading.value = false }
+  try {
+    const res = await apiCampGroups(params())
+    if (id !== requestId || !valid()) return
+    const result = res.data || {}
+    data.value = { current: groupInfo(result.current), destination: groupInfo(result.destination), destinationSource: result.destinationSource }
+    checkExpiry()
+    if (pendingLogin && accountId()) {
+      const { kind, city } = pendingLogin
+      pendingLogin = null
+      if (data.value[kind].city === city && data.value[kind].state !== 'login_required') openGroup(kind)
+    }
+  } catch(e) { if (id === requestId && valid()) error.value = errText(e, '社群信息加载失败，请重试') }
+  finally { if (id === requestId) loading.value = false }
 }
 async function locate() {
   const id = ++locationRequest
@@ -69,33 +148,102 @@ async function locate() {
   const result = await locateCity({ onFailure: message => { if(id === locationRequest) locationHint.value = message } })
   if(id !== locationRequest || disposed) return
   locating.value = false
-  if(result) { current.value = result.name; loadGroups() }
+  if(result) {
+    if(activeKind.value === 'current' && current.value !== result.name) closeGroup()
+    current.value = result.name; loadGroups()
+  }
 }
 async function choose(kind) {
+  const owner = accountId()
   const city = await selectCity({ value: kind === 'current' ? current.value : destination.value })
-  if(!city || disposed) return
+  if(!city || disposed || owner !== accountId()) return
+  pendingLogin = null
   if(kind === 'current') { ++locationRequest; locating.value=false; current.value=city; locationHint.value='已手动选择城市，可重新定位更新' }
   else { destination.value=city; visitedAt.value=Date.now(); destinationManual.value=true }
   loadGroups()
 }
-async function openGroup(kind) {
-  if(!data.value[kind]?.city) return choose(kind)
-  activeKind.value=kind; activeGroup.value=data.value[kind]; qrLoading.value=true; qrError.value=''
-  const id = ++qrRequest
-  try { const res = await apiCampGroups(params()); if(id === qrRequest) { data.value=res.data || {}; activeGroup.value=data.value[kind] } }
-  catch(e) { if(id === qrRequest) qrError.value=errText(e, '活码读取失败，请重试') }
-  finally { if(id === qrRequest) qrLoading.value=false }
+async function loginForGroup(kind) {
+  const city = data.value[kind]?.city
+  const cycle = pageCycle
+  closeGroup()
+  // 游客接口不一定回应 401，已登录却要求登录时先核验一次本机会话。
+  if (accountId()) {
+    const owner = accountId()
+    try { await refreshAccount() }
+    catch(e) { if (visible && owner === accountId()) uni.showToast({ title: errText(e, '请重新加载'), icon: 'none' }); return }
+    if (!visible || disposed || cycle !== pageCycle) return
+    if (accountId()) return loadGroups()
+  }
+  pendingLogin = { kind, city }
+  go(R.login)
 }
-function closeGroup() { ++qrRequest; activeKind.value=''; activeGroup.value=null }
-onLoad(async () => { if((await refreshFeatures()).groupChatEnabled) locate() })
+async function openGroup(kind) {
+  const info = data.value[kind], city = info?.city
+  if (!city) return choose(kind)
+  if (!accountId() || info.state === 'login_required') return loginForGroup(kind)
+  activeKind.value = kind; activeGroup.value = { ...info }; qrLoading.value = true; qrError.value = ''
+  const id = ++qrRequest, valid = sessionGuard()
+  try {
+    const res = await apiCampGroups(params())
+    if (id !== qrRequest || !valid()) return
+    const fresh = res.data?.[kind]
+    if (fresh?.city !== city) {
+      closeGroup()
+      loadGroups()
+      uni.showToast({ title: '城市信息已更新，请重新选择', icon: 'none' })
+      return
+    }
+    const card = groupInfo(fresh)
+    data.value = { ...data.value, [kind]: card }
+    activeGroup.value = { ...card, qrUrl: card.state === 'ready' ? fresh.qrUrl : '' }
+    checkExpiry()
+  }
+  catch(e) { if (id === qrRequest && valid()) qrError.value = errText(e, '群码读取失败，请重试') }
+  finally { if (id === qrRequest) qrLoading.value = false }
+}
+function closeGroup() { ++qrRequest; activeKind.value=''; activeGroup.value=null; qrLoading.value=false; qrError.value='' }
+function clearGroups() {
+  ++requestId
+  clearTimeout(expiryTimer)
+  closeGroup()
+  data.value = {}; loading.value = true; error.value = ''
+}
+function restoreDestination() {
+  if (destinationManual.value) return
+  const recent = recentDestination(accountId())
+  destination.value = recent.city; visitedAt.value = recent.at
+}
+watch(accountId, (next, previous) => {
+  clearGroups()
+  if (previous || !pendingLogin) {
+    pendingLogin = null; destinationManual.value = false
+    if (previous) {
+      ++locationRequest; locating.value = false; current.value = ''; locationHint.value = ''
+    }
+  }
+  restoreDestination()
+  if (visible) loadGroups()
+}, { flush: 'sync' })
+watch(groupChatEnabled, enabled => {
+  if (!enabled) clearGroups()
+  else if (visible) loadGroups()
+}, { flush: 'sync' })
+onLoad(async () => { if ((await refreshFeatures()).groupChatEnabled && !disposed && !current.value) locate() })
 onShow(async () => {
+  const cycle = ++pageCycle
   await ensureSession()
-  const nextOwner = experience.account?.id || 'guest'
-  if(owner !== nextOwner) { owner=nextOwner; destinationManual.value=false; closeGroup(); data.value={} }
-  if(!destinationManual.value) { const recent=recentDestination(experience.account?.id); destination.value=recent.city; visitedAt.value=recent.at }
+  if (disposed || cycle !== pageCycle) return
+  visible = true
+  if (!accountId()) pendingLogin = null
+  if (pendingLogin?.kind === 'current' && !current.value) current.value = pendingLogin.city
+  if (pendingLogin?.kind === 'destination') {
+    destination.value = pendingLogin.city; visitedAt.value = Date.now(); destinationManual.value = true
+  }
+  restoreDestination()
   loadGroups()
 })
-onUnload(() => { disposed=true; ++requestId; ++qrRequest; ++locationRequest })
+onHide(() => { visible = false; ++pageCycle; clearGroups() })
+onUnload(() => { visible = false; disposed = true; ++locationRequest; clearGroups() })
 </script>
 <style scoped>
 /* 2026-11-17 改版「小而精」：浅灰底；标题 20、说明 12；定位行和手册入口是白底 12 圆角的细行；两张社群卡是很浅的绿 / 暖色、12 圆角，状态收成白色小胶囊；活码弹层 16 圆角。重新定位、选择城市、活码、手册入口都在。 */
@@ -130,11 +278,12 @@ onUnload(() => { disposed=true; ++requestId; ++qrRequest; ++locationRequest })
 .qr-mask { position:fixed; inset:0; z-index:200; background:rgba(20,14,10,.5); display:flex; align-items:center; justify-content:center; padding:24px; }
 .qr-dialog { position:relative; width:100%; max-width:320px; box-sizing:border-box; background:var(--k-paper); padding:32px 20px 20px; border-radius:16px; text-align:center; }
 .qr-close { position:absolute; right:2px; top:2px; display:flex; align-items:center; justify-content:center; width:44px; height:44px; padding:0; background:transparent; }
-.qr-title { display:block; font-size:16px; font-weight:700; color:var(--k-ink); }
+.qr-title { display:block; margin:0 20px; font-size:16px; font-weight:700; color:var(--k-ink); overflow-wrap:anywhere; }
 .qr-image { width:100%; height:220px; margin:16px 0 12px; }
 .qr-instruction { display:block; font-size:14px; font-weight:600; color:var(--k-green); }
 .qr-state { display:block; padding:32px 0; font-size:13px; color:var(--k-muted); }
 .qr-retry { height:40px; border-radius:20px; background:linear-gradient(135deg,#B5814D,#8E5E33); color:var(--k-paper); font-size:14px; font-weight:600; line-height:40px; }
+.qr-refresh { margin-top:10px; background:var(--k-fill); color:var(--k-red-deep); }
 /* 2026-11-18 第三轮逐页精修：营地整页强调色从绿色换回全站暖棕（绿色只留给成功 / 安心）；页边距 16；
    标题区留白放大（眉题 11 → 标题 22 → 说明 13）；定位行 52 高、定位钉 16 暖棕；两张社群卡改成白卡：左边 48 的浅棕方块 + 24 号线性图标（同城 = 人群、目的地 = 地图），
    中间群名 16/700、说明 12、状态小胶囊，右边小箭头；区块标题 16/700，「选择城市」跟在标题后；手册入口左边也放一个 36 的浅棕小方块，和社群卡同一套做法。 */
@@ -181,7 +330,7 @@ onUnload(() => { disposed=true; ++requestId; ++qrRequest; ++locationRequest })
 .camp-cover { position:relative; padding:20px 16px; border-radius:12px; background:linear-gradient(160deg,var(--k-red-soft) 0%,var(--k-paper) 100%); }
 .camp-cover__art { position:absolute; right:16px; top:16px; display:flex; align-items:center; justify-content:center; width:56px; height:56px; border-radius:50%; background:var(--k-paper); }
 .camp-cover .eyebrow { padding-right:64px; }
-.camp-cover .camp-title { margin:8px 0; padding-right:64px; font-size:22px; line-height:1.35; }
+.camp-cover .camp-title { margin:8px 0; padding-right:58px; font-size:min(5.35vw,20px); line-height:1.35; }
 .camp-cover .intro { margin:0; }
 .group-card__icon { flex:0 0 44px; width:44px; height:44px; border-radius:14px; }
 .camp-footer__icon { border-radius:10px; }

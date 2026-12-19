@@ -148,7 +148,8 @@ test('各页「AI袋鼠 / 联系客服」都在本页弹出：放一个 k-ai-she
   for (const [rel, [ctx, rest]] of Object.entries(HOSTS)) {
     const src = read(rel)
     assert.ok(src.includes(`<k-ai-sheet :show="aiOpen" ctx="${ctx}" ${rest} />`), rel)
-    assert.ok(src.startsWith(`<template>\n  <!-- #ifdef MP-WEIXIN -->\n  <page-meta :page-style="aiOpen ? 'overflow: hidden' : ''" />`), rel + ' 的 page-meta 是第一个节点、只在小程序里')
+    const lock = rel.endsWith('messages/index.vue') ? '(aiOpen || messagePreview)' : rel === 'pages/profile/index.vue' ? 'aiOpen || groupInviteOpen' : 'aiOpen'
+    assert.ok(src.startsWith(`<template>\n  <!-- #ifdef MP-WEIXIN -->\n  <page-meta :page-style="${lock} ? 'overflow: hidden' : ''" />`), rel + ' 的 page-meta 是第一个节点、只在小程序里')
     assert.match(src, /const aiOpen = ref\(false\)/, rel)
   }
 })
@@ -160,8 +161,7 @@ test('不再有问问题跳去客服页 / 城市页客服屏的入口（整页�
   for (const rel of pages) {
     const src = read(rel)
     // 例外（2026-10-30 主人）：商家端的「体验反馈」要能转人工，直接去整页客服
-    // 地区群没有可用二维码时，明确联系平台人工客服；这不是提问入口改成整页 AI。
-    if (rel === 'pages/staff/components/k-merchant-work.vue' || rel === 'pages/profile/index.vue' || rel === 'pages/jobs/components/region-group-card.vue') {
+    if (rel === 'pages/staff/components/k-merchant-work.vue' || rel === 'pages/profile/index.vue') {
       assert.doesNotMatch(src, /R\.assistant \+ '\?ctx|R\.city \+ '\?s=3'/, rel)
       continue
     }
@@ -173,13 +173,13 @@ test('不再有问问题跳去客服页 / 城市页客服屏的入口（整页�
   // 消息页：底部「联系袋鼠小院客服」、落地页是客服中心（?s=4）的消息都在本页弹出；老链接 ?s=4 直接打开的仍转整页客服
   const msg = read('pages/messages/index.vue')
   assert.match(msg, /<view class="help" hover-class="k-press" @click="aiOpen = true">[\s\S]*?<text>联系袋鼠全球青年客服<\/text>[\s\S]*?<\/view>/)
-  assert.match(msg, /else if \(\/\[\?&\]s=4\(&\|\$\)\/\.test\(m\.route\)\) aiOpen\.value = true/)
+  assert.match(msg, /if \(\/\[\?&\]s=4\(&\|\$\)\/\.test\(m\.route\)\) aiOpen\.value = true/)
   assert.match(msg, /: q\.s === '4' \? R\.support : q\.s === '2' \? R\.inbox/)
   // 面试页：点了回答里的按钮跳走的，回来时刷新进度
   assert.match(read('pages/jobs/interview.vue'), /const closeAi = \(why\) => \{ aiOpen\.value = false; if \(why === 'nav'\) awayToPage = true \}/)
 })
 
-test('地区群：正常群码只预览实际图片，缺码 / 过期 / 加载失败才提供明确的人工客服兜底', () => {
+test('地区群只预览实际图片，群码不可用时指向卡片下方常驻的报名求助入口', () => {
   const src = read('pages/jobs/components/region-group-card.vue')
   const ready = src.slice(src.indexOf('<template v-else-if="group.state'), src.indexOf('<template v-else>'))
   const fallback = src.slice(src.indexOf('<template v-else>'), src.indexOf('</template>', src.indexOf('<template v-else>')))
@@ -189,7 +189,13 @@ test('地区群：正常群码只预览实际图片，缺码 / 过期 / 加载�
   assert.match(fallback, /二维码暂未配置/)
   assert.match(fallback, /二维码已过期/)
   assert.match(fallback, /群码图片加载失败/)
-  assert.match(fallback, /label="联系平台客服获取入群方式" @click="go\(R\.support\)"/)
+  assert.match(fallback, /可在下方咨询入群方式/)
+  assert.doesNotMatch(src, /联系平台客服获取入群方式|go\(R\.support\)/)
+  const contract = read('pages/jobs/contract.vue')
+  assert.match(contract, /<region-group-card [^>]*\/>\s*<safety-share [^>]*arrival-help /)
+  assert.match(contract, /到店遇到问题？<\/text>\s*<safety-share [^>]*arrival-help /)
+  assert.match(contract, /label="联系门店确认到店" @click="contactStore"/)
+  assert.doesNotMatch(contract, /到店前有疑问可找客服/)
   assert.match(src, /if \(await load\(\) && group\.value\.state === 'ready' && group\.value\.qrUrl\)/, '预览前重新校验群码状态')
   assert.doesNotMatch(src, /已加入|已入群/, '预览群码不能宣称已入群')
 })

@@ -67,8 +67,8 @@ test('岗位列表：技能选项都在后端技能词典里，食宿 / 排班 /
   assert.deepEqual(boards, ['all', 'room', 'meal', 'self'])
   for (const b of boards) assert.match(tabJava, new RegExp(`b\\.put\\("${b}", `), b)
   assert.match(jobCtl, /String b = com\.ruoyi\.kangaroo\.domain\.JobTabFilters\.board\(board\);/)
-  assert.deepEqual(literal(filters, 'REST_OPTS').map(o => o[1]), ['1-1', '4-3', '2-1', '5-2', '3-2', '3-1', '6-1'])
-  assert.deepEqual(literal(filters, 'ROOM_OPTS').map(o => o[1]), ['single', 'double', 'triple', 'multi'])
+  assert.deepEqual(literal(filters, 'REST_OPTS').map(o => o[1]), ['1-2', '1-1', '2-1', '3-1', '4-1', '5-2', '6-1', '4-3', '3-2'])
+  assert.deepEqual(literal(filters, 'ROOM_OPTS').map(o => o[1]), ['single', 'double', 'triple', 'quad', 'multi'])
   for (const p of ['salaryMin', 'salaryMax', 'board', 'skill', 'minStay', 'train', 'cities', 'gender', 'restModes', 'roomTypes', 'skills', 'assured', 'payDay', 'payMonthMin', 'payMonthMax', 'categories']) assert.match(jobCtl, new RegExp(`@RequestParam\\(required = false\\) \\w+ ${p}\\b`), p)
 })
 

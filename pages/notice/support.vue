@@ -16,7 +16,7 @@
       <view v-if="order" class="sp-order" hover-class="k-press" @click="go(R.stayOrder + '?orderNo=' + encodeURIComponent(orderNo))"><view class="k-flex1"><text class="sp-order__title">{{ orderTitle }}</text><text class="sp-order__meta">{{ orderDates }}</text></view><text class="sp-order__status">{{ order.statusLabel }}</text></view>
       <view v-for="m in msgs" :id="'spm-' + m.key" :key="m.key" class="sp-msg" :class="'sp-msg--' + m.from">
         <!-- 灰色小字：「以上是之前的聊天记录」分隔线、游客的「登录后聊天记录会保存」（点了去登录） -->
-        <text v-if="m.from === 'tip'" class="sp-tip" :class="{ 'is-link': m.url }" @click="m.url && openLink(m)">{{ m.text }}</text>
+        <text v-if="m.from === 'tip' && m.url" class="sp-tip is-link" aria-role="link" @click="openLink(m)">{{ m.text }}</text><text v-else-if="m.from === 'tip'" class="sp-tip">{{ m.text }}</text>
         <image v-if="m.from === 'bot'" class="sp-avatar" src="/pages/notice/static/cs-kangaroo.jpg" mode="aspectFill" />
         <view v-if="m.from !== 'tip'" class="sp-bubble" :class="{ 'sp-bubble--wide': (m.faqs && m.faqs.length) || (m.cards && m.cards.length) }">
           <text class="sp-text">{{ m.text }}</text>

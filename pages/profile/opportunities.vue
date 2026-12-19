@@ -43,13 +43,13 @@
     <view v-else-if="s === 2" class="k-body k-pad-tab">
       <view class="hero">
         <view class="k-flex1 k-col">
-          <text class="k-text hero__text">根据你的技能画像，找到适合你的机会</text>
+          <text class="k-text hero__text">{{ matchHeading }}</text>
           <view class="hero__kg hero__ic"><k-icon name="sparkles" :size="18" color="red" /></view>
         </view>
         <image class="hero__stamp" src="/pages/profile/static/opp-stamp.jpg" mode="aspectFit" />
       </view>
 
-      <!-- 10-19 复查：没有技能标签时不列「xx%匹配」的机会（百分比没有依据），换成请他去简历里写技能 -->
+      <view v-if="jobsError" class="empty"><text>{{ jobsError }}</text><k-button type="secondary" size="sm" label="重新匹配" @click="loadJobs" /></view>
       <view v-for="job in (skillBased ? jobs : [])" :key="job.jobId" class="card job k-mt12">
         <view class="job__top">
           <image class="job__img" :src="job.img" mode="aspectFill" />
@@ -122,7 +122,8 @@
         <view v-if="daysError" class="k-between k-mt10"><view class="k-row k-gap8"><view class="alert__bullet" /><text class="k-text">{{ daysError }}</text></view><view class="k-dot" /></view>
       </view>
 
-      <k-button block class="k-mt12 btn-serif" :disabled="submitting || !legalRead || !agreed" :label="submitting ? '提交中…' : '一键报名'" @click="submit" />
+      <k-button v-if="resumeError" block class="k-mt12 btn-serif" label="重新加载简历" @click="loadResume" />
+      <k-button v-else block class="k-mt12 btn-serif" :disabled="submitting || !resumeReady || !legalRead || !agreed" :label="submitting ? '提交中…' : '一键报名'" @click="submit" />
       <view class="agree k-mt12" hover-class="k-press" @click="toggleAgreement">
         <view class="k-check" :class="{ checked: agreed }"><k-icon v-if="agreed" name="check" :size="12" color="white" /></view>
         <text class="k-small k-muted">已阅读并同意</text><text class="k-small agree__link" @click.stop="showTerms('用户协议')">《用户协议》</text><text class="k-small agree__link" @click.stop="showTerms('隐私政策')">《隐私政策》</text>
@@ -135,6 +136,10 @@
         <view class="cert-head">
           <view class="k-row"><text class="k-title">{{ certTitle }}</text><text class="k-text k-muted">{{ cert ? '（' + (cert.level || '已认证') + '）' : '' }}</text></view>
           <view class="k-row k-gap2" hover-class="k-press" @click="showCert"><text class="ob k-small">查看详情</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
+        </view>
+        <view class="training-plan">
+          <text>店长、管家线上技能培训计划开放</text>
+          <text>学完后可参加免费岗位直推活动。开放时间和参与方式请留意小程序消息。</text>
         </view>
         <view class="flow">
           <view v-for="(f, i) in flow" :key="f.label" class="flow__wrap">
@@ -214,30 +219,35 @@ import { displayWording } from '@/common/display-wording.js'
 // ---------------------------------------------------------------------------
 // 技能画像与机会接入情况：
 //   s=1 技能标签：把简历技能描述按关键词词典归到标签（不是 AI），每个标签能看到原文出处
-//   s=2 技能匹配机会：apiOpportunities（按技能重合 + 城市 / 时间 / 食宿打分）
+//   s=2 技能匹配机会：先展示直接命中，后展示模型补充的相近技能岗位。
 //   s=3 一键报名：复用简历（称呼 / 年龄 / 电话 / 技能）+ 选到岗日期、填可停留天数，真实提交报名（与报名页同一接口）；
 //       简历里的经历不进报名表，门店审核时在报名详情里按报名人读简历（/app/staff/applications/{appId}/extras）
 //   s=4 认证：平台考核后在后台登记的证书；没有证书就如实显示；推荐机会同 s=2
 // ---------------------------------------------------------------------------
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useScreen, go, back, toast } from '@/common/screen.js'
 import { apiResume, apiOpportunities, apiSubmitApplication, apiLegal } from '@/common/api.js'
 import { loadLegalVersions } from '@/common/legal-state.js'
-import { experience, ensureSession } from '@/common/experience.js'
+import { experience, ensureSession, getSessionRevision } from '@/common/experience.js'
 import { alert, confirm, shiftDate, todayCn, errText } from '@/common/ui.js'
 import { absUrl } from '@/common/upload.js'
 import R from '@/common/routes.js'
 
 let landing = 1
 let ready = false
+let disposed = false
+const captureScope = () => ({ id: experience.account?.id, revision: getSessionRevision() })
+let owner = captureScope()
+const current = scope => !disposed && !!scope.id && scope === owner && scope.id === experience.account?.id && scope.revision === getSessionRevision()
 const s = useScreen(4, {
   onLoad: async () => {
     landing = s.value
     await ensureSession()
-    await loadResume()
+    if (disposed) return
+    syncOwner()
     ready = true
-    if (s.value >= 2) loadJobs()
+    await refreshPage()
   }
 })
 const titles = ['技能标签云', '技能匹配机会', '一键报名', '认证与赚钱机会']
@@ -247,13 +257,31 @@ const onBack = () => { if (s.value === 3 && landing !== 3) s.value = 2; else if 
 // 之前：只在进页时读一次简历。一键报名提示「简历还不完整」去补充、或去改技能 / 经历后回来，
 // 这里仍拿旧简历判断，补完了还是一直提示不完整，报不了名。现在回到本页时重新读简历（不动已选岗位和到岗日期）
 let shown = false
-onShow(() => { if (shown && ready) loadResume(); shown = true })
+onShow(() => {
+  if (!syncOwner() && shown && ready) refreshPage()
+  shown = true
+})
 const toneColor = { green: '#4A6E3A', ochre: '#9A6A22', indigo: '#40576B', gray: '#6F6A65' }
-const rd = ref({ resume: {}, tags: [], exps: [], certs: [] })
+const emptyResume = () => ({ resume: {}, tags: [], exps: [], certs: [] })
+const rd = ref(emptyResume())
+const resumeReady = ref(false)
+const resumeError = ref(false)
+let resumeRequest = 0
 async function loadResume() {
+  const scope = owner, request = ++resumeRequest
+  if (!current(scope)) return
+  resumeReady.value = false
+  resumeError.value = false
   try {
-    rd.value = (await apiResume()).data || rd.value
+    const response = await apiResume()
+    if (!current(scope) || request !== resumeRequest) return
+    if (!response?.data?.resume) throw new Error('简历加载失败')
+    rd.value = response.data
+    resumeReady.value = true
   } catch (e) {
+    if (!current(scope) || request !== resumeRequest) return
+    rd.value = emptyResume()
+    resumeError.value = true
     toast(errText(e, '简历加载失败'))
   }
 }
@@ -269,26 +297,45 @@ const explain = () => alert('技能标签怎么来的', '按关键词把你写�
 // ---------------- s=2 ----------------
 const opp = ref({ jobs: [] })
 const jobsLoaded = ref(false)
+const jobsError = ref('')
+let matchRequest = 0
+const matchHeading = computed(() => {
+  if (jobsError.value || (jobsLoaded.value && !skillBased.value)) return '依据你的技能特长匹配岗位'
+  if (!jobsLoaded.value) return '正在匹配在招岗位…'
+  const nearby = (opp.value.jobs || []).filter(job => job.matchKind === 'related').length
+  return nearby ? `技能吻合的岗位优先，AI 补充了 ${nearby} 个相近岗位` : '已按你的技能标签匹配在招岗位'
+})
 async function loadJobs() {
+  const request = ++matchRequest, scope = owner
+  if (!current(scope)) return
+  opp.value = { jobs: [] }
+  jobsLoaded.value = false
+  jobsError.value = ''
   try {
-    opp.value = (await apiOpportunities()).data || opp.value
+    const response = await apiOpportunities()
+    if (!current(scope) || request !== matchRequest) return
+    opp.value = response.data || { jobs: [] }
     jobsLoaded.value = true
   } catch (e) {
-    toast(errText(e, '机会加载失败'))
+    if (current(scope) && request === matchRequest) jobsError.value = '匹配暂时没加载出来，请再试一次'
   }
 }
 const openJobs = () => { s.value = 2; loadJobs() }
-// 匹配按简历技能标签算（服务端 opportunities 回的 skills）：一个标签都没有时，分数里技能那一项是默认值，百分比没有依据
+// 认证页仍有普通推荐，不能把普通推荐当成技能匹配展示。
 const skillBased = computed(() => (opp.value.skills || []).length > 0)
 const TONES = ['ochre', 'indigo', 'green', 'gray']
 const IMGS = '/static/media/cover-empty.png'
-const jobs = computed(() => (opp.value.jobs || []).map((j, i) => ({
-  ...j, img: j.cover ? absUrl(j.cover) : IMGS, type: j.typeLabel, match: (j.score || 0) + '%', place: [j.storeName, j.city].filter(Boolean).join(' · '),
+const jobs = computed(() => (skillBased.value ? opp.value.jobs || [] : opp.value.recommendations || []).map((j, i) => ({
+  ...j, img: j.cover ? absUrl(j.cover) : IMGS, type: j.typeLabel, match: j.matchKind === 'related' ? '相近技能' : '技能', place: [j.storeName, j.city].filter(Boolean).join(' · '),
   chips: (j.tags || []).slice(0, 3).map((t, k) => ({ t, tone: TONES[k % 4] }))
 })))
 const openDetail = (j) => go(R.jobDetail + '?jobId=' + j.jobId)
 const picked = ref(null)
-const toApply = (j) => { picked.value = j; date.value = ''; dateError.value = false; days.value = ''; daysError.value = ''; s.value = 3 }
+const toApply = (j) => {
+  const activeJob = jobs.value.find(item => item.jobId === j?.jobId)
+  if (!current(owner) || !skillBased.value || !activeJob || submitting.value) return
+  picked.value = activeJob; date.value = ''; dateError.value = false; days.value = ''; daysError.value = ''; s.value = 3
+}
 
 // ---------------- s=3 ----------------
 const date = ref('')
@@ -322,21 +369,48 @@ function confirmDate(v) {
 let idemKey = ''
 // 提交成功后 0.6 秒才跳到进度页：这段时间和请求途中都锁着按钮，连点不会再报一次名；失败才放开
 const submitting = ref(false)
+function refreshPage() {
+  if (!current(owner)) return
+  if (s.value === 2 || s.value === 4) loadJobs()
+  return loadResume()
+}
+function syncOwner() {
+  const next = captureScope()
+  if (next.id === owner.id && next.revision === owner.revision) return false
+  owner = next
+  resumeRequest++; matchRequest++
+  rd.value = emptyResume(); resumeReady.value = false; resumeError.value = false
+  opp.value = { jobs: [] }; jobsLoaded.value = false; jobsError.value = ''
+  picked.value = null; date.value = ''; dateOpen.value = false; dateError.value = false
+  days.value = ''; daysError.value = ''; readVersions.value = {}; agreed.value = false
+  submitting.value = false; idemKey = ''
+  if (s.value === 3) s.value = 2
+  if (landing === 3) landing = 2
+  if (ready) refreshPage()
+  return true
+}
+watch(() => [experience.account?.id, getSessionRevision()], syncOwner, { flush: 'sync' })
+onUnmounted(() => { disposed = true })
 async function submit() {
-  const j = picked.value
-  if (!j || submitting.value) return
+  const scope = owner, j = picked.value, request = resumeRequest
+  if (!current(scope) || !j || !resumeReady.value || submitting.value) return
   if (!date.value) { dateError.value = true; return toast('请选择到岗日期') }
   if (!/^\d+$/.test(days.value) || Number(days.value) < 1 || Number(days.value) > 365) { daysError.value = '请填写 1 至 365 天的可停留天数'; return toast(daysError.value) }
   if (!legalRead.value || !agreed.value) return toast('请先阅读并同意协议')
   const r = rd.value.resume || {}
   if (!r.name || !r.age || !r.phone) {
-    if (await confirm('简历还不完整', '一键报名需要简历里的称呼、年龄和联系电话，现在去补充？')) go(R.resume + '?s=2')
+    if (await confirm('简历还不完整', '一键报名需要简历里的称呼、年龄和联系电话，现在去补充？') && current(scope)) go(R.resume + '?s=2')
     return
   }
   if (!idemKey) idemKey = `${j.jobId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   submitting.value = true
   try {
     const versions = await loadLegalVersions(apiLegal)
+    if (!current(scope)) return
+    if (s.value !== 3 || picked.value !== j || !agreed.value || !resumeReady.value || request !== resumeRequest) {
+      submitting.value = false
+      return
+    }
     if (['terms', 'privacy'].some(key => readVersions.value[key] !== versions[key + 'Version'])) {
       readVersions.value = {}; agreed.value = false
       throw new Error('协议已更新，请重新阅读并同意')
@@ -345,11 +419,17 @@ async function submit() {
       jobId: j.jobId, name: r.name, age: Number(r.age), phone: r.phone, skills: String(r.skillText || '').slice(0, 200),
       arrival: date.value, days: Number(days.value), note: '通过「技能匹配机会」一键报名', idemKey
     })
+    if (!current(scope)) return
     idemKey = ''
     toast('报名已提交')
     const appId = res && res.data && res.data.appId
-    setTimeout(() => { submitting.value = false; go(appId ? R.jobProgress + '?appId=' + appId : R.jobProgress) }, 600)
+    setTimeout(() => {
+      if (!current(scope)) return
+      submitting.value = false
+      go(appId ? R.jobProgress + '?appId=' + appId : R.jobProgress)
+    }, 600)
   } catch (e) {
+    if (!current(scope)) return
     submitting.value = false
     toast(errText(e, '报名失败'))
   }
@@ -357,9 +437,10 @@ async function submit() {
 // 之前点《用户协议》《隐私政策》只弹一段摘要，还让去「我的 → 设置 → 协议与隐私」找全文，可那里没有这个入口；
 // 现在和登录页一样打开后台发布的协议全文页
 function showTerms(name) {
+  const scope = owner
   const key = name === '用户协议' ? 'terms' : 'privacy'
   uni.navigateTo({ url: R.legal + '?key=' + key, events: { read: value => {
-    if (value?.key === key && value.version) { readVersions.value = { ...readVersions.value, [key]: value.version }; agreed.value = false }
+    if (current(scope) && value?.key === key && value.version) { readVersions.value = { ...readVersions.value, [key]: value.version }; agreed.value = false }
   } } })
 }
 
@@ -830,6 +911,9 @@ const learn = () => go(R.activity)
 .opp .exp-list .exp > text { flex: 1; min-width: 0; }
 .opp :deep(.k-button.is-disabled.is-primary) { opacity: 1; background: var(--k-red-soft) !important; color: var(--k-muted) !important; box-shadow: none; }
 /* 4 认证与赚钱机会：三块都用卡外 16 / 700 分区标题（成长认证 / 已通过证书 / 为你推荐的赚钱机会），卡里只放内容；证书行不再框套框 */
+.training-plan{margin:12px 0;padding:12px 14px;border-radius:12px;background:var(--k-paper2);color:var(--k-muted);font-size:13px;line-height:1.65}
+.training-plan text{display:block}
+.training-plan text:first-child{margin-bottom:4px;font-weight:600;color:var(--k-ink)}
 .opp .cert-main { background: transparent; box-shadow: none; }
 .opp .cert-main .cert-head { min-height: 22px; margin-bottom: 10px; padding: 0; }
 .opp .cert-main .cert-head::after { display: none; }

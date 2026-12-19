@@ -94,7 +94,9 @@ test('转给门店同事：非线上岗位的报名不算线上任务专员；�
   assert.match(share, /roles = RolePhase.isNew\(\) \? Arrays.asList\("manager", "keeper"\) : Arrays.asList\("manager", "keeper", "staff"\)/)
   assert.match(share, /g\.role_code in \(:roles\)/)
   assert.match(share, /ids\.removeAll\(Arrays\.asList\(sender, applicant, null\)\)/)
-  assert.match(share, /Recipients eligible = recipients\(after, c\.uid\(\), applicant\)/)
+  assert.match(share, /Recipients eligible = recipients\(c\.storeId, after, c\.uid\(\), applicant, managerStores\)/)
+  assert.match(share, /recipients\(c\.storeId, target, c\.uid\(\), KgJdbc\.asLong\(subject\.get\("appUserId"\)\), new HashMap<>\(\)\)\.selected\(leadOnly\)/)
+  assert.match(share, /managerStores\.computeIfAbsent\(user, support::recruitmentStores\);\s*if \(!allowed\.contains\(source\) \|\| !allowed\.contains\(target\)\) continue;/)
 })
 
 test('我的评价：举报成立隐藏的显示「已被平台隐藏」', () => {

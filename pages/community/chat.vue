@@ -20,7 +20,7 @@
         <view id="conversation-end" class="conversation-end" />
       </view>
       </scroll-view>
-      <view v-if="messageError" class="conversation-error"><text>{{ messageError }}</text><button @click="loadMessages(false)">重新加载</button></view>
+      <view v-if="messageError" class="conversation-error"><text>{{ messageError }}</text><button class="t-M-community-chat-L23" @click="retryMessages">{{ conv.convId || retryRead ? '重新加载' : '返回消息' }}</button></view>
       <view class="message-composer" :class="{ 'keyboard-open': keyboardHeight > 0 }">
         <view v-if="showContactBar" class="contact-bar"><k-icon name="shield-check" :size="16" color="green" /><text class="contact-bar__text">{{ contactText }}</text><button class="contact-bar__btn" :class="{ 'is-primary': contactPrimary }" :disabled="contactBusy" @click="toggleContact">{{ contactBtn }}</button></view>
         <text v-if="sendError || unavailableReason" class="composer-error" :class="{ 'composer-error--soft': !sendError && !conv.convId }">{{ sendError || unavailableReason }}</text>
@@ -49,7 +49,7 @@
         <view class="safety group-safety"><text>安全提醒：请勿发布或索要私人联系方式、住宿地址等敏感信息\n谨防诈骗，如遇不适，请举报管理员。</text></view>
       </view>
       <view id="group-end" class="conversation-end" /></scroll-view>
-      <view v-if="messageError" class="conversation-error"><text>{{ messageError }}</text><button @click="loadMessages(false)">重新加载</button></view>
+      <view v-if="messageError" class="conversation-error"><text>{{ messageError }}</text><button class="t-M-community-chat-L52" @click="retryMessages">{{ conv.convId || retryRead ? '重新加载' : '返回消息' }}</button></view>
       <button v-if="groupHasNew" class="group-new" @click="scrollToLatest({ force: true })">有新消息 · 回到底部</button>
       <view class="message-composer"><view class="composer-row"><button class="composer-photo" aria-label="添加聊天内容" :disabled="!!unavailableReason || sending || imageSending" @click="groupAttachments"><k-icon name="plus" :size="22" color="muted" /></button><!-- 之前这里有个画成按钮的「语音」图标，点了没有任何反应（本期没有语音消息），已去掉 --><view class="chat-input"><input :value="draft" @input="syncDraft" :maxlength="CHAT_TEXT_MAX" confirm-type="send" placeholder="发消息…" placeholder-class="placeholder" @blur="draftBlurred" @focus="focusGroupDraft" @keyboardheightchange="keyboardChanged" :adjust-position="false" @confirm="sendGroup" /></view><button class="composer-tool" :aria-label="emojiOpen ? '收起表情' : '选择表情'" :aria-expanded="emojiOpen" :disabled="!!unavailableReason || sending || imageSending || fileSending" @click="toggleEmoji"><k-icon :name="emojiOpen ? 'x' : 'smile'" :size="22" color="muted" /></button><button v-if="draft.trim()" class="composer-send" :disabled="!canSend" @click="sendGroup">发送</button></view><view v-if="emojiOpen" class="emoji-grid" aria-label="聊天表情"><button v-for="emoji in emojis" :key="emoji" :aria-label="'添加表情 ' + emoji" @click="addEmoji(emoji)">{{ emoji }}</button></view></view>
     </template>
@@ -82,7 +82,7 @@
         <view class="step-title"><text>2</text><text>选择主要活动</text><text class="step-note">（可多选）</text></view><view class="activity-grid"><view v-for="a in tripActivities" :key="a" :class="{ active: selectedActivities.includes(a) }" hover-class="k-press" @click="toggleActivity(a)"><text>{{ a }}</text><view v-if="selectedActivities.includes(a)" class="picked"><k-icon name="check" :size="12" color="white" /></view></view></view>
         <view class="step-title"><text>3</text><text>隐私设置</text></view><view class="privacy-card"><view><view><text>隐藏精确住宿信息</text><text>仅展示所在区域，不显示具体地址</text></view><view class="switch on" @click="privacyTip"><view /></view></view><view><view><text>隐藏交通出行信息</text><text>不展示交通方式与具体班次/车次</text></view><view class="switch on" @click="privacyTip"><view /></view></view></view>
         <view class="step-title"><text>4</text><text>预览社区卡片</text></view><view class="trip-preview"><image src="/static/media/cover-empty.png" mode="aspectFill" /><view class="trip-preview-copy"><view class="k-between"><text class="trip-preview-title">{{ previewTitle }}</text><text class="public">公开</text></view><view class="preview-tags"><text v-for="t in selectedActivities.slice(0, 3)" :key="t">{{ t }}</text></view><view class="preview-line"><k-icon name="calendar" :size="12" color="muted" /><text>{{ previewDays }}</text></view><view class="k-between"><view class="preview-line preview-line--city"><k-icon name="map-pin" :size="12" color="muted" /><text @click="pickCity">{{ plan.city }}（点此换城市）</text></view><view class="preview-more"><text>查看详情</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view></view></view>
-        <k-button size="lg" block @click="publishPlan">发布到找搭子</k-button><text class="agreement" @click="showRules">发布即代表同意《社区公约》与《隐私政策》</text><view class="k-home-indicator" />
+        <k-button size="lg" block @click="publishPlan">发布到找搭子</k-button><text class="agreement" @click="showRules">查看《社区公约》</text><view class="k-home-indicator" />
       </view>
       <k-date-picker v-if="dateOpen" :title="dateOpen === 'start' ? '选择开始日期' : '选择结束日期'" :value="dateOpen === 'start' ? plan.start : plan.end" :min-date="dateOpen === 'start' ? todayCn() : plan.start" :max-date="shiftDate(dateOpen === 'start' ? todayCn() : plan.start, 59)" @cancel="dateOpen = ''" @confirm="confirmPlanDate" />
     </template>
@@ -163,6 +163,15 @@ const emojiOpen = ref(false)
 const sending = ref(false)
 const sendError = ref('')
 const messageError = ref('')
+const retryRead = ref(null)
+function retryMessages() {
+  if (conv.value.convId) return loadMessages(false)
+  if (!retryRead.value) return replace(R.messages)
+  const query = retryRead.value
+  retryRead.value = null
+  messageError.value = ''
+  return openConversation(query)
+}
 const messagesReady = ref(false)
 const keyboardHeight = ref(0)
 const inputHeight = ref(26)
@@ -268,7 +277,7 @@ async function openConversation(q) {
     try {
       let res = null
       if (Number(q?.convId)) res = await apiChat(Number(q.convId))
-      else if (Number(q?.appId)) res = await apiChatOpen({ type: q.contact === 'lead' ? 'volunteer_lead' : 'store', appId: Number(q.appId) })
+      else if (Number(q?.appId)) res = await apiChatOpen({ type: q.contact === 'urgent' ? 'volunteer_help' : q.contact === 'lead' ? 'volunteer_lead' : 'store', appId: Number(q.appId) })
       else if (Number(q?.activityId)) res = await apiChatOpen({ type: 'activity', activityId: Number(q.activityId) })
       else if (Number(q?.postId)) res = await gated(() => apiChatOpen({ type: 'private', postId: Number(q.postId) }))
       else if (Number(q?.planId)) res = await gated(() => apiChatOpen({ type: 'private', planId: Number(q.planId) }))
@@ -280,6 +289,8 @@ async function openConversation(q) {
       }
       if (!chatScope.current(scope)) return
       conv.value = res.data
+      retryRead.value = null
+      messageError.value = ''
       opened = true
       s.value = conv.value.type === 'group' ? (q?.view === 'detail' ? 3 : 2) : 1
       if (s.value === 3) loadDetail()
@@ -287,6 +298,12 @@ async function openConversation(q) {
     } catch (e) {
       if(!chatScope.current(scope))return
       if(handleClosedChat(e))return
+      // 已有会话读失败时只重试 GET。创建会话的请求和失效授权不能自动重放。
+      if (Number(q?.convId) > 0 && (Number(e.code) >= 500 || Number(e.code) <= 0)) {
+        retryRead.value = { convId: q.convId, view: q.view }
+        messageError.value = e.message || '会话暂时无法打开，请重试'
+        return
+      }
       fail(e, '会话打开失败')
       setTimeout(back, 1500)
     }
@@ -302,11 +319,14 @@ function releaseImages() {
   mediaResources.clear(); mediaLoading.clear(); mediaUrls.value = {}; mediaErrors.value = {}
 }
 function clearPrivateState() {
+  retryRead.value = null
   ++choosing;chatScope.invalidate(); releaseImages(); imageDraft.value=null;imageSending.value=false;imageSaving.value=false;imageSendError.value=''
   msgs.value=[];lastId=0;pendingSend=null;draft.value='';sending.value=false;messagesReady.value=false;resetChatScroll()
 }
 watch(() => JSON.stringify([experience.account?.id,experience.mode,experience.staffStoreId,experience.account?.staffGrants || [],getToken()]), () => {
-  clearPrivateState();conv.value={};messageError.value='身份或授权已变化，请重新进入会话'
+  const hadConversation = !!(opened || conv.value.convId || openQuery)
+  clearPrivateState();conv.value={};openQuery=null
+  messageError.value=hadConversation ? '身份或授权已变化，请重新进入会话' : ''
 }, {flush:'sync'})
 function closeImagePreview() { ++previewSequence;if(imagePreview.value)imagePreview.value.release();imagePreview.value=null;imageSaveError.value='' }
 function imageLease(msgId) {
@@ -615,7 +635,7 @@ function senderLabel(x) {
   if (x.mine) return ''
   if (x.role === 'store') {
     let seat = x.seatLabel || '接待'
-    if (conv.value.myRole !== 'store') seat = seat.replace(/换工主理人|小院主理人/g, '当地主理人').replace(/线上任务专员|线上专员|城市负责人|商家服务人|专员/g, '袋鼠工作人员')
+    if (conv.value.myRole !== 'store') seat = seat.replace(/换工主理人|城市鼠|小院主理人/g, '当地主理人').replace(/线上任务专员|线上专员|城市负责人|大区经理|商家服务人|专员/g, '袋鼠工作人员')
     return seat + ' · ' + x.name
   }
   if (x.role === 'user' && conv.value.type === 'store' && conv.value.myRole === 'store') return (conv.value.sourceLabel === '线上任务' ? '接单人' : '报名人') + ' · ' + x.name

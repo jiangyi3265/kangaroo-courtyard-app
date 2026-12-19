@@ -3,15 +3,15 @@
   <view class="k-page link-page" :class="$userSurface">
     <k-topbar title="关联帖子" back />
     <view class="link-body">
-      <view class="intro"><text class="intro__title">为这条动态关联内容</text><text class="intro__sub">选择小院、门店、岗位、活动或自己的帖子</text></view>
+      <view class="intro"><text class="intro__title">为这条动态关联内容</text><text class="intro__sub">{{ recruitmentEnabled ? '选择小院、门店、岗位、活动或自己的帖子' : '选择小院、门店、活动或自己的帖子' }}</text></view>
       <view class="search">
         <k-icon name="search" :size="16" color="muted" />
-        <input v-model="kwDraft" class="search__input" confirm-type="search" maxlength="30" :placeholder="tab === 'post' ? '搜索我的帖子标题' : '搜索小院、门店、岗位或活动'" placeholder-class="link-search-ph" @confirm="runSearch" />
+        <input v-model="kwDraft" class="search__input" confirm-type="search" maxlength="30" :placeholder="tab === 'post' ? '搜索我的帖子标题' : recruitmentEnabled ? '搜索小院、门店、岗位或活动' : '搜索小院、门店或活动'" placeholder-class="link-search-ph" @confirm="runSearch" />
         <view v-if="kwDraft" class="search__clear" hover-class="k-press" @click="clearSearch"><k-icon name="x" :size="14" color="muted" /></view>
         <view class="search__btn" hover-class="k-press" aria-role="button" aria-label="搜索关联内容" @click="runSearch"><text>搜索</text></view>
       </view>
       <view class="tabs">
-        <view v-for="t in LINK_TABS" :key="t.key" class="tab" :class="{ on: tab === t.key }" hover-class="k-press" @click="setTab(t.key)"><text>{{ t.label }}</text></view>
+        <view v-for="t in linkTabs" :key="t.key" class="tab" :class="{ on: tab === t.key }" hover-class="k-press" @click="setTab(t.key)"><text>{{ t.label }}</text></view>
       </view>
       <text class="hint">{{ hintText }}</text>
       <!-- 11-18 第三轮：同一页签的选项收进一张白卡，行间发丝线（每一行能点、能选都没变） -->
@@ -30,11 +30,11 @@
       <view v-if="failed && !rows.length" class="state state--card"><view class="empty-ico empty-ico--alert"><k-icon name="alert-circle" :size="32" color="alert" /></view><text class="state__title">没加载出来</text><view class="state__retry" hover-class="k-press" @click="load()"><text>重新加载</text></view></view>
       <view v-else-if="loaded && !rows.length" class="state state--card"><view class="empty-ico"><k-icon :name="iconOf(tab === 'place' ? 'stay' : tab)" :size="32" color="red" /></view><text class="state__title">{{ keyword ? '没有搜到，换个关键词试试' : emptyText }}</text></view>
       <view v-else-if="!loaded" class="state"><text class="state__sub">正在加载…</text></view>
-      <view v-else-if="hasMore" class="state"><view class="state__retry" hover-class="k-press" @click="load(true)"><text>{{ paging ? '加载中…' : '加载更多' }}</text></view></view>
-      <text v-else-if="rows.length" class="end">已显示全部内容</text>
+      <text v-else-if="paging" class="end">正在加载更多内容…</text>
+      <text v-else-if="rows.length && !hasMore" class="end">已显示全部内容</text>
     </view>
     <view class="selection-bar">
-      <view class="selection-bar__summary"><text class="selection-bar__label">{{ selected ? '已选' : '未选择' }}</text><text class="selection-bar__title">{{ selected ? selected.title : '关联为选填，也可以直接返回' }}</text></view>
+      <view class="selection-bar__summary"><text class="selection-bar__label">{{ selected ? '已选' : '未选择' }}</text><text class="selection-bar__title">{{ selected ? selected.title : '关联为选填，也可以直接返回' }}</text><button v-if="hasMore" class="selection-bar__more t-M-community-link-L33" :disabled="paging" @click="load(true)">{{ paging ? '加载中…' : '加载更多' }}</button></view>
       <view class="selection-bar__actions">
         <view class="selection-bar__clear" hover-class="k-press" aria-role="button" @click="choose('none')"><text>{{ current ? '取消关联' : '暂不关联' }}</text></view>
         <view class="selection-bar__confirm" :class="{ 'is-disabled': !selected }" hover-class="k-press" aria-role="button" :aria-disabled="!selected" @click="confirmSelection"><text>确认关联</text></view>
@@ -53,7 +53,8 @@
 //   发布页选的城市排在前面（不过滤，别的城市也能关联）。支持小院 / 门店、岗位、活动，以及自己已公开的帖子。
 // 新页面放在 community 分包里（主包只剩约 183KB）。
 // ---------------------------------------------------------------------------
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { recruitmentEnabled } from '@/common/features.js'
 import { onLoad, onUnload, onReachBottom } from '@dcloudio/uni-app'
 import { apiPostLinkables } from '@/common/api.js'
 import { back } from '@/common/screen.js'
@@ -61,6 +62,7 @@ import { absUrl } from '@/common/upload.js'
 import { errText } from '@/common/ui.js'
 import { LINK_TABS, linkView, linkRequest, finishLinkPicker } from './post-link.js'
 
+const linkTabs = computed(() => LINK_TABS.filter(item => item.key !== 'job' || recruitmentEnabled.value))
 let requestId = ''
 let closed = false
 const city = ref('')
@@ -71,6 +73,7 @@ onLoad((q) => {
   const o = linkRequest(requestId)
   city.value = (o && o.city) || ''
   current.value = linkView(o && o.current)
+  if (!recruitmentEnabled.value && current.value?.type === 'job') current.value = null
   selected.value = current.value
   tab.value = ['job', 'activity', 'post'].includes(current.value?.type) ? current.value.type : 'place'
   load()
@@ -125,9 +128,15 @@ async function load(more) {
     if (my === seq) paging.value = false
   }
 }
+watch(recruitmentEnabled, enabled => {
+  if (enabled) return
+  if (selected.value?.type === 'job') selected.value = null
+  if (current.value?.type === 'job') current.value = null
+  if (tab.value === 'job') setTab('place')
+})
 onReachBottom(() => load(true))
 function setTab(key) {
-  if (tab.value === key) return
+  if (tab.value === key || (key === 'job' && !recruitmentEnabled.value)) return
   tab.value = key
   rows.value = []
   load()
@@ -201,6 +210,8 @@ function completeSelection(it) {
 .selection-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; padding: 12px 16px calc(12px + var(--k-safe-bottom)); background: var(--k-paper); border-top: 1px solid var(--k-line); }
 .selection-bar__summary { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
 .selection-bar__label { flex: 0 0 auto; font-size: 12px; color: var(--k-muted); }
+.selection-bar__more { flex: 0 0 auto; margin: 0; padding: 4px 8px; border: 0; background: transparent; color: var(--k-red-deep); font-size: 13px; line-height: 24px; }
+.selection-bar__more::after { border: 0; }
 .selection-bar__title { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; color: var(--k-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .selection-bar__actions { display: flex; gap: 12px; }
 .selection-bar__clear, .selection-bar__confirm { height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 14px; font-size: 15px; }

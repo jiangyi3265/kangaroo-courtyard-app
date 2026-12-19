@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import * as vue from 'vue'
 import { parse, babelParse } from '@vue/compiler-sfc'
+import { activityCityName, mergeActivityGroups } from '../common/recent-activities.js'
 
 function page(name, api = {}) {
   const source = readFileSync(new URL('../pages/community/' + name + '.vue', import.meta.url), 'utf8')
@@ -13,11 +14,12 @@ function page(name, api = {}) {
   for (const node of nodes.filter(node=>node.type === 'ImportDeclaration'))
     for (const item of node.specifiers) env[item.local.name] = () => {}
   Object.assign(env, vue, {
+    setTimeout, clearTimeout,
     experience: vue.reactive({account:{id:7},cities:['大理']}),
     uni: { getStorageSync:()=>'' }, communityEnabled:vue.ref(true),
     useScreen:(_, options)=>{hooks.load=options.onLoad; return vue.ref(1)},
     onShow:fn=>{hooks.show=fn}, onHide:fn=>{hooks.hide=fn}, onUnload:fn=>{hooks.unload=fn},
-    currentCity:()=>'大理', ...api
+    currentCity:()=>'大理', activityCityName, mergeActivityGroups, ...api
   })
   const context=vm.createContext(env)
   const run=js=>vm.runInContext(js,context)
@@ -30,7 +32,52 @@ function delayed(){
   const promise=new Promise((yes,no)=>{resolve=yes;reject=no})
   return {resolve,reject,promise}
 }
-const result=title=>({data:{groups:[{date:'周末',items:[{activityId:1,title}]}],subscribed:false}})
+const result=(title,city='大理')=>({data:{groups:[{date:'周末',items:[{activityId:1,city,title}]}],subscribed:false}})
+
+test('从首页查看更多活动，按原城市查同省、按原城市订阅，手动切城后恢复本市筛选', async()=>{
+  const calls=[]
+  const subscriptions=[]
+  const h=page('activity',{
+    apiActivities:async({city,scope})=>{
+      calls.push([city,scope])
+      return {data:{scope:'province',province:'黑龙江省',groups:[{date:'周末',items:[{activityId:3,city:'大庆',place:'广场'}]}]}}
+    },
+    selectCity:async()=>'长春', gated:fn=>fn(),
+    apiActivitySubscribe:async(city,on)=>{subscriptions.push([city,on]);return {data:{subscribed:on}}}
+  })
+  await h.hooks.load({city:encodeURIComponent('哈尔滨'),channel:'home'})
+  await settle()
+  assert.deepEqual(calls,[['哈尔滨','home']])
+  assert.equal(h.run('city.value'),'哈尔滨')
+  assert.equal(h.run('list.value.province'),'黑龙江省')
+  assert.equal(h.run('activityGroups.value[0].items[0].meetingPlace'),'大庆 · 广场')
+  await h.run('toggleRemind()')
+  assert.deepEqual(subscriptions,[['哈尔滨',true]])
+  await h.run('pickCity()')
+  await settle()
+  assert.deepEqual(calls.at(-1),['长春',undefined])
+  assert.equal(h.run('activityGroups.value.length'),0)
+})
+
+test('首页点周边活动，同省也为空时不自动转全国，手动切城后取消周边提示', async()=>{
+  const calls=[]
+  const h=page('activity',{
+    apiActivities:async({city,scope})=>{
+      calls.push([city,scope])
+      return {data:{scope:'city',groups:[]}}
+    },
+    selectCity:async()=>'成都'
+  })
+  await h.hooks.load({city:'阿坝藏族羌族自治州',channel:'home'})
+  await settle()
+  assert.deepEqual(calls,[['阿坝藏族羌族自治州','home']])
+  assert.equal(h.run('list.value.nearbyEmpty'),true)
+  assert.equal(h.run('activityGroups.value.length'),0)
+  await h.run('pickCity()')
+  await settle()
+  assert.equal(h.run('list.value.nearbyEmpty'),false)
+  assert.deepEqual(calls.at(-1),['成都',undefined])
+})
 
 test('活动列表快速换分类，迟到的旧列表不覆盖当前分类',async()=>{
   const old=delayed()
@@ -38,6 +85,21 @@ test('活动列表快速换分类，迟到的旧列表不覆盖当前分类',asy
   h.run("setTab('小院活动');setTab('商家活动')")
   await settle()
   old.resolve(result('小院读书')); await settle()
+  assert.equal(h.run('activityGroups.value[0].items[0].title'),'商家露营')
+})
+test('同城和全国列表合并时去重，切换分类后忽略上个分类晚到的全国结果',async()=>{
+  const slow=delayed()
+  const h=page('activity',{apiActivities:async({source,city})=>{
+    if(source==='yard' && city==='全部城市')return slow.promise
+    return result(source==='yard'?'小院读书':'商家露营','大理白族自治州')
+  }})
+  h.run("setTab('小院活动')")
+  await settle()
+  h.run("setTab('商家活动')")
+  await settle()
+  slow.resolve(result('旧分类的活动')); await settle()
+  assert.equal(h.run('activityGroups.value.length'),1)
+  assert.equal(h.run('activityGroups.value[0].items.length'),1)
   assert.equal(h.run('activityGroups.value[0].items[0].title'),'商家露营')
 })
 test('切换城市时旧城市的订阅回执不会改动新城市的开关',async()=>{

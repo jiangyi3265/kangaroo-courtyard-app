@@ -79,8 +79,8 @@ export const tripShareMessage = (trip, fallback) => (trip && trip.arrival
   ? { title: tripTitle(trip), path: tripPath(trip), ...(trip.imageUrl ? { imageUrl: trip.imageUrl } : {}) }
   : fallback)
 
-/** 没有行程时转发什么：岗位详情；连岗位都不知道就首页（右上角「···转发」任何时候都能点） */
-export const jobShareFallback = (jobId, title) => ({
-  title: displayWording(String(title || '').trim()) || '袋鼠全球青年',
-  path: Number(jobId) > 0 ? '/pages/jobs/detail?jobId=' + Number(jobId) : '/pages/home/index'
+/** 没有行程时，招聘关闭则分享首页，不再转发岗位标题和详情链接。 */
+export const jobShareFallback = (jobId, title, enabled = true) => ({
+  title: (enabled && displayWording(String(title || '').trim())) || '袋鼠全球青年',
+  path: enabled && Number(jobId) > 0 ? '/pages/jobs/detail?jobId=' + Number(jobId) : '/pages/home/index'
 })

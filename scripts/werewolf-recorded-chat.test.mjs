@@ -10,7 +10,7 @@ function setup(t) {
   const props=vue.reactive({room:{code:'123456',createdAt:1,serverTime:Date.now(),deadline:0,phase:'waiting',phaseToken:'waiting',me:{userId:1,canSpeak:true,skipAt:0},messages:[]},recordedVoice:true,busy:false,active:true})
   const mic={starts:[],stops:0,cancels:0,busy:()=>false,start(o){this.starts.push(o);started()},stop(){this.stops++},cancel(){this.cancels++}}
   const deps={ref:vue.ref,computed:vue.computed,watch:vue.watch,defineProps:()=>props,defineEmits:()=>()=>{},onHide:fn=>hides.push(fn),onShow:fn=>shows.push(fn),onBeforeUnmount:fn=>disposed.push(fn),
-    voiceFocus:()=>()=>{},getToken:()=>token,requestId:()=>`recorded-request-${++number}`,recorder:(a,b,c)=>{complete=a;failed=b;started=c;return mic},
+    voiceFocus:()=>()=>{},getToken:()=>token,requestId:()=>`recorded-request-${++number}`,chatDrafts:{},recorder:(a,b,c)=>{complete=a;failed=b;started=c;return mic},
     sendVoice:async(...args)=>{sent.push(args);if(failUpload)throw new Error('网络暂时中断')},
     loadVoice:async(code,id)=>pendingLoad?pendingLoad(code,id):({url:id,release:()=>released.push(id)}),
     uni:{createInnerAudioContext(){const p={events:{},onPlay(fn){this.events.play=fn},onEnded(fn){this.events.end=fn},onError(fn){this.events.error=fn},play(){this.events.play()},stop(){this.stopped=true},destroy(){this.destroyed=true}};players.push(p);return p},openSetting(){}}

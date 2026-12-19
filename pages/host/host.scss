@@ -1,0 +1,31 @@
+/* 换工主理人成长中心（pages/host）几页共用的样子：和第二批「门店维护」一个风格（白卡片、暖棕、圆角 12） */
+.h-body { padding: 10px 12px 40px; }
+.h-state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 16px; border-radius: 12px; background: var(--k-paper); font-size: 14px; line-height: 1.6; color: var(--k-ink2); text-align: center; }
+.h-state button { height: 32px; margin: 0; padding: 0 14px; border: 1px solid var(--k-red-line); border-radius: 999px; background: var(--k-paper); color: var(--k-red-deep); font-size: 13px; line-height: 30px; }
+.h-card { margin-bottom: 8px; padding: 12px; border-radius: 12px; background: var(--k-paper); }
+.h-card__head { display: flex; align-items: center; gap: 6px; }
+.h-card__title { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; color: var(--k-ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.h-sec { display: block; margin: 14px 2px 8px; font-size: 13px; font-weight: 600; color: var(--k-ink2); }
+.h-tip { display: flex; gap: 6px; margin-bottom: 8px; padding: 10px 12px; border-radius: 12px; background: var(--k-ochre-soft); font-size: 12px; line-height: 1.6; color: var(--k-ochre-deep); }
+.h-tip text { flex: 1; }
+.h-meta { display: block; margin-top: 4px; font-size: 12px; line-height: 1.6; color: var(--k-muted); }
+.h-foot { display: block; margin-top: 12px; font-size: 12px; line-height: 1.6; color: var(--k-muted); text-align: center; }
+.h-chip { flex-shrink: 0; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11px; font-weight: 500; line-height: 20px; background: var(--k-page); color: var(--k-ink2); }
+.h-chip--good { background: var(--k-green-soft); color: var(--k-green); }
+.h-chip--warn { background: var(--k-ochre-soft); color: var(--k-ochre-deep); }
+.h-chip--bad { background: var(--k-alert-soft); color: var(--k-alert); }
+.h-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; font-size: 13px; line-height: 1.6; }
+.h-row__k { flex-shrink: 0; width: 72px; color: var(--k-muted); }
+.h-row__v { flex: 1; min-width: 0; color: var(--k-ink); word-break: break-all; }
+.h-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.h-btn { height: 32px; margin: 0; padding: 0 14px; border: 1px solid var(--k-red-line); border-radius: 999px; background: var(--k-paper); color: var(--k-red-deep); font-size: 13px; line-height: 30px; }
+.h-btn--main { border-color: var(--k-red); background: var(--k-red); color: #fff; }
+.h-btn[disabled] { opacity: .5; }
+.h-link { color: var(--k-red-deep); }
+.h-tabs { display: flex; gap: 6px; padding: 8px 12px 0; overflow-x: auto; white-space: nowrap; }
+.h-tab { flex-shrink: 0; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--k-paper); font-size: 13px; line-height: 30px; color: var(--k-ink2); }
+.h-tab.on { background: var(--k-ink); color: #fff; font-weight: 500; }
+.good { color: var(--k-green) !important; }
+.warn { color: var(--k-ochre-deep) !important; }
+.bad { color: var(--k-alert) !important; }
+/* 进度条的颜色类（hs-meter__fill 等）要的是底色，不吃上面的字色 */

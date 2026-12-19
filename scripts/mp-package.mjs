@@ -3,6 +3,8 @@ import { existsSync, readFileSync, readdirSync, statSync, mkdirSync, writeFileSy
 import { dirname, extname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkWxmlBindings } from './check-wxml-bindings.mjs'
+import { checkEmbeddedPetArt } from './wechat-pet-art.mjs'
+import { checkEmbeddedCareArt } from './wechat-care-art.mjs'
 import { scanCompiledMp } from './scan-compiled-mp.mjs'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -14,9 +16,35 @@ const limitBytes = 2 * 1024 * 1024
 // 多出来的部分跟着代码走、图片 1:1 不变。按 18 次真实上传拟合（最大误差 428 字节）：
 //   微信主包 ≈ 这里的主包 + 0.2135×JS + 0.3267×WXSS − 0.03×WXML − 25,343
 // 留 8 KB 余量：估算超过 2 MiB − 8 KiB 就让构建失败，别等到上传时才被微信拒。
-export const wechatMarginBytes = 8 * 1024
+// 自动化测试包（只有它设 KG_STYLE_MAP）多带约 9KB 定位标识，正好是这份余量，所以测试包只按微信的硬上限判断；正式打包照常留 8KB
+export const wechatMarginBytes = process.env.KG_STYLE_MAP ? 0 : 8 * 1024
 export const estimateWechatMain = ({ bytes, js = 0, wxss = 0, wxml = 0 }) =>
   Math.round(bytes + 0.2135 * js + 0.3267 * wxss - 0.03 * wxml - 25343)
+
+// 动态绑定的本地图片在编译目录里存在，并不代表微信会把它们放进手机预览包。
+// 增量构建可能沿用旧的 project.config.json，因此在最终输出上补齐，并在独立验包时再次核对。
+const petAssets = [
+  { type: 'file', value: 'pages/pet/static/wood-house.jpg' },
+  { type: 'file', value: 'pages/pet/static/pet-peek.webp' },
+  { type: 'folder', value: 'pages/pet/static/room-items' },
+  { type: 'folder', value: 'pages/community/static/pet-faces' }
+]
+
+function missingPetIncludes(directory, config) {
+  const include = config.packOptions?.include || []
+  return petAssets.filter(({ type, value }) => existsSync(resolve(directory, value)) &&
+    !include.some(item => item.type === type && item.value === value))
+}
+
+export function retainPetAssets(outputDirectory) {
+  const path = resolve(outputDirectory, 'project.config.json')
+  const config = readJson(path)
+  const missing = missingPetIncludes(outputDirectory, config)
+  if (!missing.length) return
+  const options = config.packOptions ??= {}
+  options.include = [...(options.include || []), ...missing]
+  writeFileSync(path, JSON.stringify(config, null, 2) + '\n')
+}
 
 function filesIn(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -39,7 +67,7 @@ export function checkMpPackage(outputDirectory, root = projectRoot) {
   const config = readJson(resolve(output, 'project.config.json'))
   const app = readJson(resolve(output, 'app.json'))
   const sourceConfig = readJson(resolve(root, 'pages.json'))
-  const problems = []
+  const problems = [...checkEmbeddedPetArt(output, root), ...checkEmbeddedCareArt(output, root)]
   const privateApis = app.requiredPrivateInfos || []
   if (privateApis.includes('getLocation') && privateApis.includes('getFuzzyLocation')) {
     problems.push('getLocation and getFuzzyLocation are mutually exclusive in requiredPrivateInfos')
@@ -59,22 +87,30 @@ export function checkMpPackage(outputDirectory, root = projectRoot) {
   for (const { file, count } of scan.unscannedSetups) {
     problems.push(`setup without a recognizable render function, template not checked: ${file}: ${count}`)
   }
+  for (const item of missingPetIncludes(root, config)) {
+    problems.push(`Missing WeChat packOptions.include for dynamic pet asset: ${item.value}`)
+  }
   const ignored = config.packOptions?.ignore || []
   // Keep the exclusion deliberately narrow. Never silently exclude new assets.
+  const unusedImages = new Set([
+    'static/media/kangaroo-atlas.png', 'static/media/jobs-empty.png', 'static/media/jobs-poster-bg.jpg',
+    'pages/jobs/static/companion-coast.jpg', 'pages/jobs/static/companion-coast-v2.jpg'
+  ])
   for (const item of ignored) {
-    if (item.type !== 'file' || item.value !== 'static/media/kangaroo-atlas.png') {
+    if (item.type !== 'file' || !unusedImages.has(item.value)) {
       problems.push(`Unverified upload exclusion: ${JSON.stringify(item)}`)
     }
   }
-  const excluded = new Set(ignored.filter((item) => item.type === 'file').map((item) => item.value))
+  const excluded = new Set(ignored.filter(item => item.type === 'file' && unusedImages.has(item.value)).map(item => item.value))
   const runtimeSources = ['pages', 'components', 'common', 'styles'].flatMap((dir) => filesIn(resolve(root, dir)))
     .concat(resolve(root, 'App.vue'), resolve(root, 'main.js'))
     .filter((path) => ['.vue', '.js', '.ts', '.css', '.scss', '.json'].includes(extname(path)))
   for (const path of runtimeSources) {
     const source = readFileSync(path, 'utf8')
     for (const asset of excluded) {
-      if (source.includes(asset) || source.includes('kangaroo-atlas')) {
-        problems.push(`Excluded asset is referenced by ${normalize(relative(root, path))}`)
+      const stem = asset.slice(asset.lastIndexOf('/') + 1, asset.lastIndexOf('.'))
+      if (source.includes(asset) || source.includes(stem)) {
+        problems.push(`Excluded asset is referenced by ${normalize(relative(root, path))}: ${asset}`)
       }
     }
   }

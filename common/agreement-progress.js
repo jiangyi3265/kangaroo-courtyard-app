@@ -9,7 +9,7 @@ export function advanceRead(state, top, height, total) {
 export const AGREEMENT_READ_SECONDS = 5
 
 // 只累计正文处于可读状态的时间。离开页面时保留进度，换协议时重新计时。
-export function readingClock(update) {
+export function readingClock(update, seconds = AGREEMENT_READ_SECONDS) {
   let elapsed = 0, since = null, timeout = null
   function pause() {
     if (since !== null) elapsed += Math.max(0, Date.now() - since)
@@ -17,17 +17,17 @@ export function readingClock(update) {
     clearTimeout(timeout)
   }
   function tick() {
-    const left = Math.max(0, AGREEMENT_READ_SECONDS - Math.floor((elapsed + Date.now() - since) / 1000))
+    const left = Math.max(0, seconds - Math.floor((elapsed + Date.now() - since) / 1000))
     if (!left) pause()
     update(left)
     if (left && since !== null) timeout = setTimeout(tick, 250)
   }
   function start() {
     if (since !== null) return
-    if (elapsed >= AGREEMENT_READ_SECONDS * 1000) { update(0); return }
+    if (elapsed >= seconds * 1000) { update(0); return }
     since = Date.now()
     tick()
   }
-  function reset() { pause(); elapsed = 0; update(AGREEMENT_READ_SECONDS) }
+  function reset() { pause(); elapsed = 0; update(seconds) }
   return { start, pause, reset }
 }

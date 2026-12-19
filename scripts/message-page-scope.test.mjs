@@ -1,6 +1,7 @@
 // Execute the real page scripts with Vue reactivity and controlled message responses.
 import fs from 'node:fs'
 import vm from 'node:vm'
+import { installMessageSelection } from './message-selection-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parse, babelParse } from '@vue/compiler-sfc'
@@ -20,6 +21,7 @@ function page(file, overrides = {}) {
   }
   Object.assign(context, vue, {
     experience, Date, Promise, Set, R: {}, uni: {stopPullDownRefresh() {}},
+    getCare: async path => { assert.equal(path, '/app/care/access'); return {data:{general:false, booking:false}} },
     getMessageScopeKey: () => [experience.account?.id, experience.mode, experience.staffStoreId, experience.role, experience.revision].join('|'),
     ensureSession: async () => {}, hasStaffAccess: vue.ref(true), currentStaffStore: vue.computed(() => ({ storeId: experience.staffStoreId, roleCode: experience.role })),
     useScreen: (max, options) => { hooks.screenLoad = options?.onLoad; return vue.ref(2) },
@@ -33,6 +35,7 @@ function page(file, overrides = {}) {
     ...overrides
   })
   vm.createContext(context)
+  if (Object.hasOwn(context, 'useMessageSelection')) installMessageSelection(context)
   vm.runInContext(nodes.filter(n => n.type !== 'ImportDeclaration').map(n => code.slice(n.start, n.end)).join('\n'), context)
   return {
     experience, hooks, pending, writes,
@@ -53,21 +56,53 @@ const oldExpiry = {
   route: '/pages/staff/volunteers?storeId=17', bizType: 'volunteer_expiry', bizId: 42
 }
 
+test('报名与平台通知都先展开消息卡，点查看详情才跳转，关闭不跳转', () => {
+  const routes = []
+  const go = route => routes.push(route)
+  const code = fs.readFileSync(new URL('../common/message-preview.js', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace('export function', 'function')
+  const showMessagePreview = vm.runInNewContext(code + '\n;showMessagePreview', { go })
+  for (const [file, open, title, body, route] of [
+    ['pages/messages/index.vue', 'openMessage', '报名已提交', '你报名的「民宿前台接待换工」已提交，等待商家审核。', '/pages/jobs/progress?appId=35'],
+    ['pages/notice/inbox.vue', 'open', '主人，我发现了 1 个新机会', '正好是你订阅的换工岗位。', '/pages/jobs/detail?id=7']
+  ]) {
+    const h = page(file, {
+      visibleMessages: vue.ref([]), loadMessages: async () => [], markMessageRead: () => {},
+      go, showMessagePreview
+    })
+    h.experience.mode = 'user'
+    const msg = { id: 7, read: true, title, desc: title + '\n' + body, route }
+    const tap = () => h.run(open + '(' + JSON.stringify(msg) + ')')
+    tap()
+    assert.equal(h.run('messagePreview.value.title'), title)
+    assert.equal(h.run('messagePreview.value.content'), body)
+    h.run('messagePreview.value = null')
+    assert.deepEqual(routes, [])
+    tap()
+    assert.deepEqual(routes, [])
+    h.run('openPreviewDetail()')
+    assert.equal(h.run('messagePreview.value'), null)
+    assert.deepEqual(routes.splice(0), [route])
+    h.hooks.hide()
+  }
+})
+
 test('平台通知点查看详情，老合约提醒在收件门店定位到实际报名；门店编号不会被拿来拼报名详情', async () => {
-  const routes = [], modals = []
+  const routes = []
   const code = fs.readFileSync(new URL('../common/message-preview.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace('export function', 'function')
   const showMessagePreview = vm.runInNewContext(code + '\n;showMessagePreview', {
-    go: route => routes.push(route), uni: { showModal: modal => modals.push(modal) }
+    go: route => routes.push(route)
   })
   const api = messageApi(async () => ({ rows: [oldExpiry], hasMore: false }))
-  const h = page('pages/notice/inbox.vue', { ...api, showMessagePreview })
+  const h = page('pages/notice/inbox.vue', { ...api, showMessagePreview, go: route => routes.push(route) })
   await h.run('type.value="system"; load(false)')
   h.run('open(rows.value[0])')
   assert.deepEqual(h.writes, [897])
   assert.deepEqual(routes, [])
-  assert.equal(modals[0].confirmText, '查看详情')
-  modals[0].success({ confirm: true })
+  assert.equal(h.run('messagePreview.value.route'), '/pages/staff/volunteers?storeId=17&tab=leaving&focusAppId=42')
+  h.run('openPreviewDetail()')
+  assert.equal(h.run('messagePreview.value'), null)
   assert.deepEqual(routes, ['/pages/staff/volunteers?storeId=17&tab=leaving&focusAppId=42'])
   h.hooks.hide()
 })
@@ -129,6 +164,29 @@ test('收到的评论一次点击直达帖子，保留已读和管理行为', as
   assert.equal(tips.length, 1)
   assert.deepEqual(routes, [route])
   assert.deepEqual(previews, [])
+})
+
+test('消息首页切换工作身份后退出管理模式，旧选择不保留，新消息可以直接打开', async () => {
+  const routes = [], reads = []
+  const h = page('pages/messages/index.vue', {
+    visibleMessages: vue.ref([]), loadMessages: async () => [],
+    apiMessageSummary: async () => ({ categories: [] }),
+    go: route => routes.push(route), markMessageRead: id => reads.push(id)
+  })
+  h.experience.mode = 'user'
+  await settle()
+  await h.hooks.show[0]()
+  h.run('managing.value = true; toggle(18)')
+  assert.equal(h.run('selectionCount.value'), 1)
+  h.experience.mode = 'staff'
+  h.switchRole('manager')
+  await settle()
+  assert.equal(h.run('selectionCount.value'), 0)
+  assert.equal(h.run('managing.value'), false)
+  h.run("openMessage({id:19, category:'chat', route:'/pages/chat/index?id=19'})")
+  assert.deepEqual(reads, [19])
+  assert.deepEqual(routes, ['/pages/chat/index?id=19'])
+  h.hooks.hide()
 })
 
 test('消息首页切换账号后，旧账号的全部已读回执不能清新账号的分类或公告角标', async () => {
@@ -359,4 +417,29 @@ test('离开期间新增超过一页管理员回复，返回后仍可翻到所�
   await h.run('load(false)')
   assert.equal(h.run('messages.value.length'),105)
   assert.equal(h.run('hasMore.value'),false)
+})
+
+test('消息卡片仅去重完整标题行，长文保留段落，无详情时只关闭，切换身份时清空', async () => {
+  const routes = []
+  const code = fs.readFileSync(new URL('../common/message-preview.js', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace('export function', 'function')
+  const go = route => routes.push(route)
+  const showMessagePreview = vm.runInNewContext(code + '\n;showMessagePreview', { go })
+  const h = page('pages/messages/index.vue', {
+    visibleMessages: vue.ref([]), loadMessages: async () => [],
+    apiMessageSummary: async () => ({ categories: [] }), markMessageRead: () => {},
+    go, showMessagePreview
+  })
+  h.run(String.raw`openMessage({id:2,read:true,title:'报名已提交',previewText:'报名已提交\r\n\n报名已提交成功\n\n请耐心等候。',time:'16:30'})`)
+  assert.equal(h.run('messagePreview.value.content'), '报名已提交成功\n\n请耐心等候。')
+  assert.equal(h.run('messagePreview.value.time'), '16:30')
+  h.run('openPreviewDetail()')
+  assert.deepEqual(routes, [])
+  h.run("openMessage({id:3,read:true,title:'面试通知',route:'/pages/jobs/interview?appId=3'})")
+  assert.ok(h.run('messagePreview.value'))
+  h.experience.mode = 'staff'
+  h.switchRole('manager')
+  await settle()
+  assert.equal(h.run('messagePreview.value'), null)
+  h.hooks.hide()
 })

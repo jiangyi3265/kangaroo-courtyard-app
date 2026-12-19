@@ -13,7 +13,7 @@ const require=createRequire(path.join(root,'package.json'))
 const parser={parse:require('@vue/compiler-sfc').babelParse}
 const source=fs.readFileSync(path.join(root,'common/experience.js'),'utf8')
 const vue=require('vue')
-const required=new Set(['experience','staffStores','staffIdentities','currentStaffStore','visibleMessages','unreadCount','switchMode','loadMessages','refreshUnread','markAllMessagesRead','deleteMessage','logout','acceptAuthenticatedAccount','markMessageRead','getMessageScopeKey','setStaffStore','staffGrantKey'])
+const required=new Set(['resetSessionWork','experience','staffStores','staffIdentities','currentStaffStore','visibleMessages','unreadCount','switchMode','loadMessages','refreshUnread','markAllMessagesRead','deleteMessage','logout','acceptAuthenticatedAccount','markMessageRead','getMessageScopeKey','setStaffStore','staffGrantKey'])
 const optional=new Set(['messageScopeRevision','messageListRequest','messageUnreadRequest','invalidateMessageScope','captureMessageScope','isCurrentMessageScope','sessionRevision','accountRevision'])
 const found=[]
 for(const n of parser.parse(source,{sourceType:'module'}).program.body){
@@ -26,7 +26,7 @@ assert.equal(required.size,0)
 function fixture({realVue=false,markReadResult=()=>Promise.resolve()}={}){
  const pending=[];let token='first',unauthorized
  const api=(kind,mode,more)=>new Promise((resolve,reject)=>pending.push({kind,mode,more,resolve,reject}))
- const sandbox={reactive:realVue?vue.reactive:x=>x,computed:realVue?vue.computed:fn=>({get value(){return fn()}}),hasStaffAccess:{value:true},R:{identity:'identity',staff:'staff',home:'home'},
+ const sandbox={accountRefresh:null,accessCheck:null,restorePromise:null,restoreToken:undefined,setReportAs(){},reactive:realVue?vue.reactive:x=>x,computed:realVue?vue.computed:fn=>({get value(){return fn()}}),hasStaffAccess:{value:true},R:{identity:'identity',staff:'staff',home:'home'},
   apiMessages:(mode,category,more)=>api('list',mode,more),apiDeleteMessage:(id,mode)=>api('delete',mode,id),apiUnreadCount:mode=>api('unread',mode),apiMarkAllRead:mode=>api('readall',mode),apiMarkRead:markReadResult,getToken:()=>token,
   clearToken:()=>{token=null},loadPreferences:()=>{},accessUnchangedAt:0,accessNoticeOpen:false,setUnauthorizedHandler:fn=>{unauthorized=fn},
   grantKey,groupStaffIdentities,findStaffIdentity,read:(_,fallback)=>fallback}

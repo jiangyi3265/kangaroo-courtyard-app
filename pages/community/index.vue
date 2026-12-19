@@ -46,6 +46,10 @@
       </k-topbar>
 
       <view class="feed k-pad-tab">
+        <view v-if="communityEnabled && !keyword" role="button" class="map-entry" hover-class="k-press" @click="go(R.activity)">
+          <k-icon name="map-pin" :size="18" color="red"/><text>活动地图</text><text class="map-entry__sub">看看附近有什么活动</text><k-icon name="chevron-right" :size="14" color="muted"/>
+        </view>
+        <weekend-invite v-if="travelPetEnabled" :active="pageShown" :city="city" />
         <view v-if="keyword" class="kwline"><text class="kwline__text">搜索「{{ keyword }}」的结果</text><view class="kwline__clear" hover-class="k-press" @click="clearSearch"><text>清除搜索</text></view></view>
         <view v-if="sort === 'follow' && feedTab !== BUDDY_TAB" class="kwline"><text class="kwline__text">我关注的人发的动态 · 不分城市</text></view>
 
@@ -137,7 +141,7 @@
             <text class="feed-empty__title">{{ emptyTitle }}</text>
             <text class="feed-empty__sub">{{ emptySub }}</text>
             <view v-if="canWiden" class="feed-empty__retry" hover-class="k-press" @click="seeNationwide"><text>看看全国的</text></view>
-            <view v-if="feedTab === DIARY_TAB && !keyword" class="feed-empty__retry" hover-class="k-press" @click="goJobs"><text>去找机会</text></view>
+            <view v-if="recruitmentEnabled && feedTab === DIARY_TAB && !keyword" class="feed-empty__retry" hover-class="k-press" @click="goJobs"><text>去找机会</text></view>
           </view>
           <view v-else-if="!feedLoaded" class="feed-loading"><text>正在加载…</text></view>
 
@@ -172,7 +176,7 @@
                     <text v-else-if="c.post.content" class="fc-col__text">{{ displayWording(c.post.content, [c.post.author?.name]) }}</text>
                     <!-- 和大卡片一样的小标签：审核中 / 仅限女生·男生 / 伙伴说（之前半张卡只显示审核中） -->
                     <view v-if="c.post.tags.length" class="fc__tags fc-col__tags"><k-chip v-for="t in c.post.tags" :key="t.key" :tone="t.tone">{{ t.text }}</k-chip></view>
-                    <view v-if="c.post.link" class="fc-col__link" hover-class="k-press" @click.stop="openLink(c.post.link)"><k-icon name="link" :size="12" color="red" /><text class="fc-col__link-text">关联：{{ displayWording(c.post.link.title) }}</text></view>
+                    <view v-if="c.post.link && (recruitmentEnabled || c.post.link.type !== 'job')" class="fc-col__link" hover-class="k-press" @click.stop="openLink(c.post.link)"><k-icon name="link" :size="12" color="red" /><text class="fc-col__link-text">关联：{{ displayWording(c.post.link.title) }}</text></view>
                     <!-- 320 宽：赞是 0 时不写 0、评论数不显示，作者名字不再被挤成两个字 -->
                     <view class="fc-col__foot">
                       <view class="fc-col__who" hover-class="k-press" @click.stop="openUser(c.post.author.userId)">
@@ -242,7 +246,7 @@
                 </view>
                 <view v-if="b.post.tags.length" class="fc__tags"><k-chip v-for="t in b.post.tags" :key="t.key" :tone="t.tone">{{ t.text }}</k-chip></view>
                 <!-- 2026-10-17 关联：帖子关联了 小院 / 门店、岗位 或 活动时多一行，点了直接打开它 -->
-                <view v-if="b.post.link" class="fc__link" hover-class="k-press" @click="openLink(b.post.link)"><k-icon name="link" :size="14" color="red" /><text class="fc__link-tag">{{ b.post.link.label }}</text><text class="fc__link-title">关联：{{ displayWording(b.post.link.title) }}</text><k-icon name="chevron-right" :size="14" color="muted" /></view>
+                <view v-if="b.post.link && (recruitmentEnabled || b.post.link.type !== 'job')" class="fc__link" hover-class="k-press" @click="openLink(b.post.link)"><k-icon name="link" :size="14" color="red" /><text class="fc__link-tag">{{ b.post.link.label }}</text><text class="fc__link-title">关联：{{ displayWording(b.post.link.title) }}</text><k-icon name="chevron-right" :size="14" color="muted" /></view>
                 <view class="fc__actions">
                   <!-- 2026-10-17：自己审核中的帖子（只有自己在信息流里看得到）赞 / 评论灰掉，点了提示「审核通过后才能点赞、收藏和评论」 -->
                   <view class="fc__act" :class="{ 'fc__act--off': !canInteract(b.post) }" hover-class="k-press" @click="likePost(b.post)"><k-icon name="heart" :size="16" :color="b.post.liked ? 'red' : canInteract(b.post) ? 'muted' : 'light'" :fill="!!b.post.liked" /><text>{{ b.post.likes ? '赞 ' + b.post.likes : '赞' }}</text></view>
@@ -462,7 +466,8 @@
 </template>
 
 <script setup>
-import { communityEnabled, privateChatEnabled, wishEnabled } from '@/common/features.js'
+import { communityEnabled, privateChatEnabled, wishEnabled, travelPetEnabled, recruitmentEnabled } from '@/common/features.js'
+import WeekendInvite from './components/weekend-invite.vue'
 import { publicShare, shareWithCover, timelineShare, showPublicShareMenu } from '@/common/public-share.js'
 import { removeCommunityPost } from './remove-post.js'
 import MemberMark from './components/member-mark.vue'
@@ -932,7 +937,7 @@ const previewHero = (index) => {
   const list = heroImgs.value
   if (list.length) uni.previewImage({ urls: list, current: list[index] || list[0] })
 }
-const detailLink = computed(() => linkView(detail.value.link))
+const detailLink = computed(() => !recruitmentEnabled.value && detail.value.link?.type === 'job' ? null : linkView(detail.value.link))
 const authorAvatar = computed(() => (detail.value.author && detail.value.author.avatar ? absUrl(detail.value.author.avatar) : DEFAULT_AVATAR))
 let postRequest = 0
 async function openPost(id, showComments = false) {
@@ -1591,7 +1596,9 @@ onShow(showPublicShareMenu)
 .fc-col__verified { flex: 0 0 auto; display: flex; align-items: center; color: var(--k-green); }
 .fc-act--plain .fc-act__tag { position: static; align-self: flex-start; margin: 12px 12px 0; background: var(--k-paper2); }
 .fc-col__stat--cmt { cursor: pointer; }
-@import "./community-reference.scss"
+@import "./community-reference.scss";
+.map-entry{display:flex;align-items:center;gap:7px;background:#fff8ed;color:#764824;border-radius:14px;padding:12px 14px;margin:10px 0;font-size:15px;font-weight:600}
+.map-entry__sub{font-size:12px;color:#8c7763;font-weight:400;margin-left:auto}
 </style>
 
 <style scoped>

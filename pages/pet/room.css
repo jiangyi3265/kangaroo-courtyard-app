@@ -1,26 +1,132 @@
-.pet-screen{position:relative;width:100%;height:100vh;height:100dvh;overflow:hidden;background:#c49a68;color:#fff7e7;font-family:-apple-system,"PingFang SC",sans-serif}
-.room,.shade{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.night .shade{background:linear-gradient(180deg,#39394b55,transparent 46%,#352c463b)}
-.sea-view{position:absolute;left:68.8%;top:37.5%;width:17%;height:22.8%;border-radius:70% 20% 0 0}
-.shade{background:linear-gradient(to bottom,#38271155,transparent 23%,transparent 78%,#35221462)}
-.header{position:absolute;top:calc(var(--status-bar-height, 22px) + 10px);left:16px;display:flex;align-items:center;gap:12px;text-shadow:0 1px 5px #34211599}
-.header text,.dock text{display:block}.eyebrow{font-size:11px;letter-spacing:2px}.heading{font-size:23px;font-weight:650;margin-top:2px}
-.pet-screen button{border:none;cursor:pointer}.pet-screen button::after{border:none}
-.header .back,.actions button,.dock>button,.poster button,.name-input{color:#533c27;background:#fff3def0;border-radius:22px;border:0;margin:0;padding:8px 15px;font-size:14px;line-height:1.45;box-sizing:border-box}
-.header .back{width:36px;height:36px;border-radius:50%;padding:0;line-height:33px;font-size:30px}
-.bag-object{position:absolute;left:40%;top:75%;background:transparent;width:14%;height:8%;padding:0}.bag-object image{width:100%;height:100%;animation:breathe 2s infinite}
-.plaque{position:absolute;top:47%;left:46%;font-size:10px;letter-spacing:1px;padding:3px 6px;color:#4e341d;background:#cba275;border:1px solid #916f46;border-radius:3px}
-.dock,.poster{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));box-sizing:border-box}
-.caption{font-size:13px;font-weight:550;color:white;text-shadow:0 1px 4px #33200b,0 0 8px #493018}
-.actions,.pet-nav,.poster-head{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap}
-.actions button:first-child{background:#ffe0a0}.pet-nav button{padding:4px 11px;background:transparent;color:#fff7e7;font-size:12px;line-height:20px;text-shadow:0 1px 5px #422c18;margin:0}
-.name-input{width:200px;height:36px;background:#fff9ec}.actions button[disabled]{opacity:.6}
-.floor-finds{position:absolute;bottom:17%;left:5%;right:5%;display:flex;justify-content:center;gap:7px;flex-wrap:wrap}
-.floor-finds button{min-width:47px;margin:0;background:#fff0cce8;color:#57412f;font-size:11px;line-height:1.25;border-radius:10px;padding:6px}.floor-finds text{display:block}.floor-finds text:first-child{font-size:23px;color:#54703e}
-.poster{inset:0;background:#f8f3e8;z-index:10;color:#533e2c;justify-content:space-between;padding:calc(var(--status-bar-height, 22px) + 27px) 16px calc(26px + env(safe-area-inset-bottom))}
-.poster-head{align-self:stretch;justify-content:flex-start;font-size:22px;font-weight:bold}.preview{width:100%;height:60%;min-height:0}.hint{font-size:13px}
-.floor-finds{bottom:15%;gap:5px}.floor-finds button{background:transparent;min-width:44px;padding:3px}.floor-finds image{width:44px;height:36px;display:block}.floor-finds text{color:#fff5d9;text-shadow:0 1px 4px #3c260b}
-@keyframes breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.015,1.035) rotate(-1.5deg)}}
-@keyframes float{from{opacity:0;transform:translateY(0)}35%{opacity:1}to{opacity:0;transform:translateY(-50px)}}
-.dock{pointer-events:none}.dock button,.dock input,.dock .name-input{pointer-events:auto}.bag-object{top:69%;left:48%;height:8%;min-height:44px}.plaque,.sea-view{pointer-events:none}
-@media(prefers-reduced-motion:reduce){.bag-object image{animation:none}}
+.pet-screen {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: #dbc2a1;
+  color: #493528;
+  font-family: var(--k-sans);
+}
+.room,.shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.shade {background: linear-gradient(180deg,#49301845,transparent 28%,transparent 80%,#38271955)}
+.night .shade {background: linear-gradient(180deg,#382b342b,transparent 40%)}
+.sea-view {position:absolute;right:19.4%;top:27.3%;width:12.2%;height:7.6%;transform:rotate(6deg);pointer-events:none}
+.pet-screen button {margin:0;padding:0;border:0;cursor:pointer;line-height:1.35}
+.pet-screen button::after {border:0}
+.header {position:absolute;left:16px;top:calc(var(--status-bar-height, 0px) + 12px);pointer-events:none}
+.room-title,.stat,.journey-nav,.actions,.poster-head {display:flex;align-items:center}
+.room-title {gap:8px}
+.header .back,.side-tool,.nav-round {color:#513b2d;background:rgba(255,248,233,.92)}
+.header .back {pointer-events:auto;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.heading {color:#fff9e9;font-weight:700;font-size:22px;text-shadow:0 1px 5px #452e1e}
+.vitals {display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 6px;width:308px;max-width:calc(100vw - 32px);margin-top:9px}
+/* 12-06 两层小楼一屏看全：状态条排成两列，少占一点高 */
+.vitals .stat,.vitals .task-chip {width:calc(50% - 3px)}
+.stat {box-sizing:border-box;width:151px;gap:8px;height:22px;padding:0 9px;border-radius:14px;background:#fff8e9ed;color:#543d2d;font-size:11px;font-weight:600}
+.stat>text:first-child {width:34px}
+.track {height:4px;flex:1;border-radius:4px;overflow:hidden;background:#e1d4c2}
+.fill {height:100%;border-radius:4px;background:#b56350}
+.stat-food .fill {background:#ae7736}
+.stat-mood .fill {background:#66864c}
+.vitals .stat-grow {pointer-events:auto;padding:0 9px;line-height:22px;text-align:left}
+.stat-grow .fill {background:#d39b2f}
+.score {min-width:26px;text-align:right}
+.title-tag {box-sizing:border-box;height:20px;line-height:20px;padding:0 10px;border-radius:10px;background:#fff8e9ed;color:#7a5a2c;font-size:11px;font-weight:700}
+.sound-btn {pointer-events:auto;width:32px;height:32px;margin:0 0 0 2px!important;padding:0!important;border-radius:50%!important;background:rgba(255,248,233,.92)!important;display:flex;align-items:center;justify-content:center;line-height:1}
+.sound-btn::after {border:none}
+.task-chip {pointer-events:auto;box-sizing:border-box;width:151px;height:26px;margin:0!important;padding:0 9px 0 4px!important;display:flex;align-items:center;gap:5px;border-radius:14px!important;background:#fff8e9ed!important;color:#543d2d;font-size:11px;font-weight:700;line-height:26px}
+.task-chip::after {border:none}
+.task-chip.ready {background:linear-gradient(90deg,#ffe08a,#ffc04a)!important;color:#7a3a10;animation:chip-glow 1.2s ease-in-out infinite}
+.task-chip.opened {color:#8a7a62}
+.task-chest {width:24px;height:22px;flex-shrink:0}
+@keyframes chip-glow {0%,100%{box-shadow:0 0 0 0 #ffc04a80}50%{box-shadow:0 0 0 5px #ffc04a00}}
+.farm-pond {background:#dcecf2!important}
+.outfit-tag {pointer-events:auto;font-size:11px;color:#674832;background:#fff4deed;border-radius:12px;padding:3px 8px!important}
+/* 12-06 照顾袋鼠的一排（吃饭 / 咖啡 / 洗澡 / 哄睡）放在底下「出发」上面 */
+.care-row {display:flex;justify-content:center;gap:8px}
+.care-row .side-tool,.journey-nav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-shadow:0 2px 6px #38241128;font-size:11px;font-weight:600}
+.care-row .side-tool {width:54px;height:46px;border-radius:16px;background:#fff5e4e8}
+.care-row .side-tool[disabled] {opacity:.58;color:#5d4934}
+.dock,.poster {position:absolute;left:0;right:0;bottom:0;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 16px calc(18px + env(safe-area-inset-bottom))}
+.dock {pointer-events:none}
+.dock button,.dock input,.dock .name-input {pointer-events:auto}
+.journey-nav {width:100%;max-width:440px;justify-content:space-between;box-sizing:border-box;padding:0 5px}
+.journey-nav .nav-round {width:56px;height:56px;border-radius:50%;overflow:visible}
+.journey-nav .trip-button {width:77px;height:77px;border-radius:50%;background:#865736;color:#fff6e6;font-weight:700;font-size:13px;border:2px solid #f1d0a2;box-shadow:0 3px 12px #38220d55}
+.mail-count {position:absolute;right:-3px;top:-4px;min-width:19px;height:19px;padding:0 5px;box-sizing:border-box;border:2px solid #fff2de;border-radius:10px;background:#b84f3b;color:#fff;font-size:10px;font-weight:800;line-height:15px;text-align:center}
+.mail-nudge {animation:mail-nudge .7s ease-in-out 2}
+@keyframes mail-nudge {0%,100%{transform:rotate(0)}20%{transform:translateY(-4px) rotate(-12deg)}50%{transform:translateY(-5px) rotate(10deg)}80%{transform:rotate(-5deg)}}
+.mail-dot {position:absolute;right:3px;top:2px;width:9px;height:9px;border:2px solid #fff2de;border-radius:50%;background:#b84f3b}
+.caption {text-align:center;font-size:13px;font-weight:600;color:#fff8e9;text-shadow:0 1px 4px #382414,0 0 5px #382414}
+.actions,.poster-head {justify-content:center;gap:8px;flex-wrap:wrap}
+.actions button,.dock>button,.poster button,.name-input {color:#533c27;background:#fff5e6;border-radius:23px;padding:10px 17px;font-size:14px;box-sizing:border-box}
+.actions button:first-child {background:#ead0a9}
+.name-input {width:195px;height:40px;background:#fff9ec}
+.actions button[disabled] {opacity:.6}
+.travel-note {position:absolute;left:48.6%;top:62%;transform:translate(-50%,-50%) rotate(-5deg);padding:17px 19px 12px;background:#fff0ce;box-shadow:2px 4px 12px #4e32184d;border-radius:3px;min-width:144px;text-align:left;pointer-events:none}
+.travel-note text {display:block;font-size:13px}
+.travel-note .note-city {font-size:16px;font-weight:700;margin-bottom:3px}
+.travel-note .note-sign {margin-top:8px;font-size:11px;text-align:right;color:#7b6352}
+.bag-object {position:absolute;left:57%;top:63.8%;width:13.7%;height:7.6%;min-height:44px;background:transparent}
+.bag-object image {width:100%;height:100%}
+.floor-finds {position:absolute;bottom:15%;left:3%;right:3%;display:flex;justify-content:center;gap:6px;flex-wrap:wrap}
+.floor-finds button {background:#fff2daeb;min-width:48px;padding:4px;border-radius:12px;color:#503824;font-size:11px}
+.floor-finds image {width:44px;height:36px;display:block}
+.poster {inset:0;background:#f8f3e8;z-index:10;color:#533e2c;justify-content:space-between;padding:calc(var(--status-bar-height, 22px) + 27px) 16px calc(26px + env(safe-area-inset-bottom))}
+.poster-head {align-self:stretch;justify-content:flex-start;font-size:22px;font-weight:700}
+.preview {width:100%;height:60%;min-height:0}
+.hint {font-size:13px}
+.drops {position:absolute;left:51%;top:52%;color:#cde7ed;font-size:36px}
+@media (max-height:600px) {
+  .care-row .side-tool {height:40px}
+  .journey-nav .trip-button {width:61px;height:61px}
+  .dock {padding-bottom:7px}
+}
+/* 小农场（11-29 晚）：顶上的幸运草、种子数，底下一排工具 */
+.farm-chips {display:flex;gap:6px;margin-top:9px}
+.farm-chips .chip {padding:4px 10px;border-radius:13px;background:#fff8e9ed;color:#4f3a26;font-size:12px;font-weight:700;box-shadow:0 2px 6px #38241122}
+.farm-tools {display:flex;gap:6px;justify-content:center;align-items:flex-end;width:100%;max-width:440px;box-sizing:border-box;padding:7px 6px;border-radius:24px;background:#fff6e4e8;box-shadow:0 3px 12px #3f2a1640}
+.farm-tool {position:relative;flex:1;max-width:66px;height:62px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;border-radius:16px!important;background:transparent;color:#5b4230;font-size:11px;font-weight:700;transition:transform .18s ease-out,background-color .18s}
+.farm-tool.on {background:#e9cf9f;transform:translateY(-6px);box-shadow:0 4px 10px #5a3a1a40}
+.farm-tool-img {width:38px;height:38px;pointer-events:none}
+.farm-tool.on .farm-tool-img {animation:tool-wiggle .5s ease-out}
+.tool-n {position:absolute;right:4px;top:2px;min-width:17px;height:17px;line-height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#6f8f3e;color:#fff;font-size:10px}
+.farm-home {max-width:54px;background:#f2e2c4!important}
+.farm-home-arrow {height:38px;font-size:26px;line-height:38px;color:#6b4a31}
+.seed-find {display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:48px;padding:4px 8px;box-sizing:border-box;border-radius:12px;background:#eef3dcee;color:#3f5a26;font-size:11px;font-weight:600}
+@keyframes tool-wiggle {0%{transform:rotate(0)}30%{transform:rotate(-14deg)}60%{transform:rotate(10deg)}100%{transform:rotate(0)}}
+@media (prefers-reduced-motion:reduce) {.farm-tool.on .farm-tool-img{animation:none}}
+
+/* 小窝的纸面页眉与页脚围住一整幅纵向插画。 */
+.in-loft{background:#f6eddb;color:#493728}.in-loft .header{box-sizing:border-box;top:0;left:0;right:0;max-width:580px;height:calc(113px + var(--status-bar-height,0px));margin:auto;padding:calc(9px + var(--status-bar-height,0px)) 18px 8px;background:#fbf4e5}
+.in-loft .room-title{height:52px;gap:10px}.in-loft .identity{flex:1;display:flex;min-width:0;gap:8px;align-items:center}.in-loft .heading{font-family:var(--k-display-font);letter-spacing:1px;font-weight:700;font-size:22px;color:#482f24;text-shadow:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.in-loft .back,.in-loft .sound-btn{flex:none;width:32px;height:32px;background:#eee1c9!important;border-radius:50%}
+.in-loft .vitals{width:100%;max-width:none;display:flex;flex-wrap:nowrap;gap:9px;margin-top:6px}.in-loft .vitals .stat{position:relative;flex:1;min-width:0;height:26px;line-height:18px;display:flex;justify-content:space-between;padding:0 0 7px;background:transparent;border-radius:0;color:#5d4534;font-size:12px}.in-loft .stat .track{position:absolute;bottom:0;left:0;width:100%;height:4px;margin:0;border-radius:3px;background:#eadfc8}.in-loft .stat .score{font-size:13px;font-weight:700}.in-loft .stat-bond .fill{background:#c77b64}.in-loft .stat-food .fill{background:#d09c4d}.in-loft .stat-mood .fill{background:#779572}
+.in-loft .dock{max-width:580px;margin:auto;gap:7px;min-height:calc(129px + env(safe-area-inset-bottom));padding:7px 17px calc(7px + env(safe-area-inset-bottom));background:#faf3e4;justify-content:center}
+.in-loft .care-row{width:100%;justify-content:space-around;border-bottom:1px solid #deceb3;padding-bottom:6px}.in-loft .care-row .side-tool{width:23%;height:39px;display:flex;gap:5px;flex-direction:row;background:transparent;box-shadow:none;border-radius:9px;font-size:13px}
+.in-loft .journey-nav{justify-content:space-around;gap:11px}.in-loft .journey-nav .nav-round{position:relative;width:27%;height:49px;border-radius:12px;box-shadow:none;background:transparent;font-size:12px}.in-loft .journey-nav .trip-button{width:39%;height:44px;flex-direction:row;gap:6px;box-shadow:0 2px 0 #67472d;border:0;border-radius:22px;background:#805438}.in-loft .mail-dot,.in-loft .mail-count{right:18%;top:0}
+.scene-care{display:block;max-width:265px;margin-top:8px;padding:6px 10px;background:#fffaeced;color:#614732;border-radius:10px;font-size:12px;line-height:1.5}
+@media(max-height:650px){.in-loft .header{height:calc(102px + var(--status-bar-height,0px))}.in-loft .dock{min-height:calc(107px + env(safe-area-inset-bottom));gap:3px;padding-top:3px;padding-bottom:calc(4px + env(safe-area-inset-bottom))}.in-loft .care-row{padding-bottom:2px}.in-loft .care-row .side-tool{height:32px}.in-loft .room-title{height:44px}}
+/* #ifdef MP-WEIXIN */
+.in-loft .room-title{padding-right:82px}.in-loft .identity{gap:4px}.in-loft .heading{font-size:18px}
+/* #endif */
+
+.in-loft .vitals .stat>text:first-child,.in-loft .vitals .stat>uni-text:first-child{width:auto;white-space:nowrap;flex:none}.in-loft .vitals .stat{gap:2px}
+
+.room-shelf .side-tool{display:flex;align-items:center;gap:4px;font-weight:600;color:#583b2b}.room-shelf .shelf-icon{width:25px;height:28px;flex:none}.room-shelf{background:#fff7e7;border-top:1px solid #e4c9a3}
+.visit-curtain{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:#45291642}
+.visitor-note{display:flex;flex-direction:column;align-items:center;box-sizing:border-box;width:80%;max-width:302px;max-height:90%;overflow:auto;padding:16px 22px 10px;background:linear-gradient(#ffe5bc,#fff9ed 45%);border:2px solid #fff4d8;border-radius:40px 30px 38px 28px;box-shadow:0 7px 22px #54200842}
+.visitor-art,.visitor-face{height:104px;width:108px;font-size:64px;text-align:center;flex:none}
+.visitor-name{font-size:18px;font-weight:700;margin:5px 0 8px;color:#63371e}
+.visitor-line{font-size:15px;line-height:1.6;text-align:center}
+.visitor-gift{margin-top:8px;padding:5px 12px;background:#ffedce;border-radius:16px;font-size:13px;color:#85481b}
+.pet-screen .visitor-yes,.pet-screen .visitor-later{width:100%;font-weight:600;line-height:44px;flex:none;border-radius:32px}
+.pet-screen .visitor-yes{margin:14px 0 4px;background:#8f502b;color:#fff9ed;font-size:16px}
+.pet-screen .visitor-later{background:transparent;color:#865331;font-size:14px}

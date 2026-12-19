@@ -1,11 +1,15 @@
 <template>
-  <view class="k-page intake">
+  <view class="k-page staff-surface intake">
     <!-- 1 列表：线上任务审核（本城线上任务 / 代运营 / 抖音卖房）；?kind=jobs 时是派给本城换工主理人的商家岗位 -->
-    <template v-if="s === 1">
-      <k-topbar :title="jobsMode ? '商家岗位' : '商家需求审核'" back />
+    <template v-if="jobsMode && !recruitmentEnabled">
+      <k-topbar title="商家审核" back />
+      <view class="req-state"><k-button label="返回工作台" @click="returnToWork" /></view>
+    </template>
+    <template v-else-if="s === 1">
+      <k-topbar :title="jobsMode ? '商家审核' : '商家需求审核'" back />
       <view class="k-body k-pad-tab">
         <view class="req-head">
-          <view class="req-head__copy"><text class="req-head__title">{{ list.city.value ? list.city.value + ' · ' : '' }}{{ jobsMode ? '商家岗位' : kindInfo(kind).name }}</text><text class="req-head__sub">{{ jobsMode ? '商家发布的换工、兼职、全职，完善后由你上架' : '和商家沟通、核实详情后，确认转给商家服务人' }}</text></view>
+          <view class="req-head__copy"><text class="req-head__title">{{ list.city.value ? list.city.value + ' · ' : '' }}{{ jobsMode ? '商家审核' : kindInfo(kind).name }}</text><text class="req-head__sub">{{ jobsMode ? '商家发布的换工、兼职、全职，完善后由你上架' : '和商家沟通、核实详情后，确认转给商家服务人' }}</text></view>
           <view v-if="!jobsMode" class="req-head__act" hover-class="k-press-s" @click="openSubmit"><k-icon name="plus" :size="15" color="red" /><text>代商家提交</text></view>
         </view>
         <!-- 主人 2026-11-03：「每个项目区分开别放到一起」——线上任务 / 代运营 / 抖音卖房分开看，红色数字是待核实（商家岗位不分） -->
@@ -98,6 +102,7 @@
 import { ref, computed, watch } from 'vue'
 import { onShow, onUnload, onReachBottom, onPullDownRefresh } from '@dcloudio/uni-app'
 import { get, post, put } from '@/common/request.js'
+import { recruitmentEnabled, refreshFeatures } from '@/common/features.js'
 import { useScreen, go, back, toast } from '@/common/screen.js'
 import { ensureSession, hasStaffAccess, currentStaffStoreId, selectStaffStore } from '@/common/experience.js'
 import { errText, confirm, prompt, pickPaged } from '@/common/ui.js'
@@ -108,6 +113,7 @@ import KRequestRow from './components/k-request-row.vue'
 import KRequestDetail from './components/k-request-detail.vue'
 
 const jobsMode = ref(false)
+const returnToWork = () => uni.reLaunch({ url: '/pages/staff/index' })
 const status = ref(INTAKE_TABS[0].status)
 const tabs = computed(() => (jobsMode.value ? MERCHANT_JOB_TABS : INTAKE_TABS))
 const emptyText = computed(() => (jobsMode.value ? '这一类还没有商家岗位' : '「' + kindInfo(kind.value).name + '」这一栏还没有需求'))
@@ -115,7 +121,9 @@ const storeParams = () => ({ storeId: currentStaffStoreId() })
 // 主人 2026-11-03：需求按项目分开（?type=online_task / managed / cloud_chain；没带就落到第一个有待核实的）
 const kind = ref(REQUEST_KINDS[0].type)
 const list = useRequestList(async (pageNum) => {
+  if (jobsMode.value && !recruitmentEnabled.value) return {}
   const res = await get(jobsMode.value ? MERCHANT_JOBS_API : INTAKE_API, { ...storeParams(), ...(jobsMode.value ? {} : { type: kind.value }), status: status.value, pageNum, pageSize: 20 })
+  if (jobsMode.value && !recruitmentEnabled.value) return {}
   return res.data
 })
 const setStatus = (v) => { if (status.value !== v) { status.value = v; list.reload() } }
@@ -146,6 +154,10 @@ let booted = false, shown = false, landedOnDetail = false, landedOnSubmit = fals
 const s = useScreen(3, { onLoad: boot })
 async function boot(q) {
   jobsMode.value = q.kind === 'jobs'
+  if (jobsMode.value && !recruitmentEnabled.value) {
+    await refreshFeatures()
+    if (!recruitmentEnabled.value) return returnToWork()
+  }
   status.value = tabOf(tabs.value, q.status)
   try {
     await ensureSession()
@@ -184,7 +196,7 @@ watch(s, (v, old) => { if (v === 1 && old !== 1 && booted) reloadList() })
 
 // 商家岗位在那家店的岗位管理里完善、上架：他已被自动授权，切过去就是那家店的换工主理人
 function openRow(r) {
-  if (jobsMode.value) return go('/pages/staff/jobs?storeId=' + r.storeId)
+  if (jobsMode.value) return recruitmentEnabled.value ? go('/pages/staff/jobs?storeId=' + r.storeId) : toast('岗位服务已暂停')
   openDetail(r.requestId)
 }
 

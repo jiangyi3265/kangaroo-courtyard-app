@@ -84,13 +84,15 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import { getToken } from '@/common/request.js'
-import { recorder, sendVoice, loadVoice, createVoicePlayer, requestId } from '../voice.js'
+import { recorder, sendVoice, loadVoice, createVoicePlayer, requestId, chatDrafts } from '../voice.js'
 import { voiceFocus } from '../audio-focus.js'
 const props = defineProps({ room: Object, active: { type: Boolean, default: true }, busy: Boolean, recordedVoice: Boolean, voiceOnly: Boolean, game: { type: String, default: 'werewolf' } })
 const emit = defineEmits(['send', 'refresh'])
 const expanded = ref(true)
 const visibleCount = ref(12)
-const text = ref('')
+const draftKey = () => props.game + ':' + props.room.code + ':' + (props.room.me?.userId || 0)
+const text = ref(chatDrafts[draftKey()] || '')
+watch(text, v => { chatDrafts[draftKey()] = v })
 const recording = ref(false)
 const recordedSeconds = ref(0)
 const recordLimit = ref(60)

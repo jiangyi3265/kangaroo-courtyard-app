@@ -4,7 +4,7 @@
     <view class="object" :key="String(index)+'-'+(item.id || item.kind)" @touchstart="startSwipe" @touchend="endSwipe">
       <view v-if="item.kind==='coupon'" class="voucher"><text>小院住宿体验券</text><text class="amount">满 200 减 30</text><text>设计体验 · 不能抵扣订单</text></view>
       <view v-else-if="flipped" class="reverse"><text>寄自 {{ item.city }}</text><text>路过这里的时候，想把眼前的风景也寄给你。</text><text>—— {{ pet.name }}</text></view>
-      <button v-else class="art-button" aria-label="放大查看这件收获" @click="zoom"><image class="find-art" :src="picture" mode="aspectFit" /><text>放大查看</text></button>
+      <button v-else class="art-button" aria-label="放大查看这件收获" @click="zoom"><image webp class="find-art" :src="picture" mode="aspectFit" /><text>放大查看</text></button>
       <text class="find-name">{{ item.title }}</text><text class="find-sub">{{ item.city }} · {{ category[item.kind] }}{{ item.rare ? ' · 稀有' : '' }}</text>
     </view>
     <view class="find-controls">
@@ -12,21 +12,22 @@
       <button v-if="['photo','postcard'].includes(item.kind)" @click="$emit('poster',item)">我也去了 · 做海报</button>
       <template v-if="item.kind==='specialty' && !item.redeemed"><button v-if="pet.wishKind==='specialty' && !pet.wishDone" @click="$emit('use','wish',item)">实现愿望</button><button @click="$emit('use','redeem',item)">换 5 积分</button></template>
       <text v-if="item.kind==='specialty' && item.redeemed">这份特产已使用</text>
-      <template v-if="['job','stay','activity'].includes(item.kind)"><button @click="$emit('open-link',item)">查看{{ category[item.kind] }}</button><button @click="$emit('use','lead',item)">核对完成奖励</button></template>
+      <template v-if="['job','stay','activity'].includes(item.kind)"><button v-if="canOpenLead(item)" @click="$emit('open-link',item)">查看{{ category[item.kind] }}</button><button @click="$emit('use','lead',item)">核对完成奖励</button></template>
       <button v-if="items.length>1" @click="$emit('step',(index+1)%items.length)">下一件 ›</button>
     </view>
   </view>
 </template>
 <script setup>
 import { computed,ref,watch } from 'vue'
-import { asset,category,pictures } from './catalog.js'
+import { asset,category,findPicture } from './catalog.js'
+import { canOpenLead } from './lead-access.js'
 import { absUrl } from '@/common/upload.js'
 const props=defineProps({ items:Array,index:Number,pet:Object })
 const emit=defineEmits(['close','step','poster','use','open-link'])
 const item=computed(()=>props.items[props.index])
 const flipped=ref(false)
 watch(item,()=>{flipped.value=false})
-const picture=computed(()=>item.value.photo && ['photo','postcard','job','stay','activity'].includes(item.value.kind) ? absUrl(item.value.photo) : asset(pictures[item.value.kind]||'postcard'))
+const picture=computed(()=>findPicture(item.value,absUrl))
 let start=null,ignoreTapUntil=0
 function startSwipe(e){start=e.touches?.length===1?e.touches[0]:null}
 function endSwipe(e){

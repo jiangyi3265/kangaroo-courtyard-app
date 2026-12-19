@@ -1,5 +1,5 @@
 <template>
-	<view class="k-page"
+	<view class="k-page staff-surface"
 		><k-topbar title="任务发布费用" back /><view class="fee-body">
 			<view class="rule"
 				><text class="heading">{{

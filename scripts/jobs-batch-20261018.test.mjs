@@ -1,5 +1,5 @@
 // 2026-10-18 晚主人大批反馈「找机会」一节（A1–A9）的回归（node --test，不需要构建、不发请求）：
-//   · 报名 7 步进度（提交资料 → 确认信息 → 约定视频时间 → 签署安全协议 → 订票确认 → 进入地区群 → 到店确认），报名页、进度页同一套，按报名真实状态点亮；
+//   · 报名 8 步进度，报名页、进度页同一套，按报名真实状态点亮；
 //   · 报名页用「我的简历」投递：到岗时间默认 = 岗位开始日、更早的选不了；预计时长默认 = 最短期限（30 天 =「一个月」），只能更长；
 //   · 寻伴同行页：标题按岗位类型（做换工 / 做兼职 / 去工作）、四种分享方式、复制出去的那段话、发到「找搭子」带的参数；
 //   · 选城市联想里的景区片区（大理古城 → 大理）；全职旅行列表顶上的培训活动横幅；岗位卡片标签一行排齐、角标小旗。
@@ -7,6 +7,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
+import { computed } from 'vue'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as F from '../pages/jobs/apply-flow.js'
@@ -23,7 +25,7 @@ const src = (rel) => fs.readFileSync(path.join(APP, rel), 'utf8').replace(/\r\n/
 const sfc = (rel) => compiler.parse(src(rel), { filename: rel }).descriptor
 const css = (rel) => sfc(rel).styles.map(s => s.content).join('\n')
 
-// ---------------------------------------------------------------- 7 步进度
+// ---------------------------------------------------------------- 8 步进度
 
 test('8 步进度：名字、两行写法和报名状态对应的当前步（已结束的整条不亮，订票 / 进群不假装做过）', () => {
   assert.deepEqual(F.FLOW_STEPS, ['提交资料', '确认信息', '约定视频时间', '签署安全协议', '订票确认', '到店准备', '到店确认', '工作结束'])
@@ -52,11 +54,38 @@ test('进度页（到店岗位）用同一套 8 步，按状态换算；线上�
   // 报名页：第 1 步（投递成功后第 2 步亮起来）；线上任务不出
   const a = src('pages/jobs/apply.vue')
   assert.match(a, /<view v-if="!closedReason && jobType && !isOnline" class="ap-card ap-flow"><job-flow-steps :current="saved \? 2 : 1" \/><\/view>/)
-  // 组件：7 个点、名字两行；current 0 = 都不亮
+  // 组件：8 个点，属性顺序不影响行为；禁用状态和点击事件应一致。
   const c = sfc('pages/jobs/components/job-flow-steps.vue')
-  assert.match(c.template.content, /<view v-for="\(lines, i\) in stepLines" :key="i" class="jfs__item" :class="\[stateOf\(i \+ 1\),/)
-  assert.match(c.scriptSetup.content, /n === 7 && props.arrivalEnabled/)
-  assert.match(c.scriptSetup.content, /props\.current <= 0 \? 'todo'/)
+  const item = c.template.content.match(/<view\s[^>]*\sclass="jfs__item"[^>]*>/)?.[0]
+  assert.match(item, /v-for="\(lines, i\) in stepLines"/)
+  assert.match(item, /:key="i"/)
+  assert.match(item, /:class="\[stateOf\(i \+ 1\),/)
+  assert.match(item, /@click="selectStep\(i \+ 1\)"/)
+  const disabled = item.match(/:aria-disabled="([^"]+)"/)
+  assert.ok(disabled)
+  const script = c.scriptSetup.content
+  const setup = compiler.babelParse(script, { sourceType: 'module' }).program.body
+    .filter(n => n.type !== 'ImportDeclaration').map(n => script.slice(n.start, n.end)).join('\n')
+  const props = { current: 0 }, events = []
+  const step = runInNewContext(setup + '\n;({ selectStep, stateOf, stepLines, disabled: (arrivalEnabled, endEnabled, i) => ' + disabled[1] + ' })', {
+    computed, FLOW_LINES: F.FLOW_LINES, defineOptions() {}, defineProps: () => props, defineEmits: () => event => events.push(event)
+  })
+  assert.deepEqual(step.stepLines.value, F.FLOW_LINES)
+  for (const current of [0, 1, 7, 8, F.FLOW_DONE]) {
+    props.current = current
+    for (let n = 1; n <= 8; n++) {
+      assert.equal(step.stateOf(n), n < current ? 'done' : n === current ? 'current' : 'todo')
+    }
+  }
+  for (const arrivalEnabled of [false, true]) for (const endEnabled of [false, true]) {
+    Object.assign(props, { arrivalEnabled, endEnabled })
+    for (let i = 0; i < F.FLOW_STEPS.length; i++) {
+      const expected = i === 6 && arrivalEnabled ? ['arrival'] : i === 7 && endEnabled ? ['end'] : []
+      assert.equal(step.disabled(arrivalEnabled, endEnabled, i), !expected.length)
+      step.selectStep(i + 1)
+      assert.deepEqual(events.splice(0), expected)
+    }
+  }
   for (const m of c.styles.map(s => s.content).join('\n').matchAll(/font-size: (\d+)px/g)) assert.ok(Number(m[1]) >= 9, m[0])
 })
 
@@ -94,7 +123,8 @@ test('预计时长：默认 = 最短期限（30 →「一个月」）；选项�
   assert.equal(F.durationLabel(20), '20天')
   assert.equal(F.defaultDuration(0, 'volunteer'), 30)
   assert.equal(F.defaultDuration(null, 'parttime'), 7)
-  assert.equal(F.defaultDuration(undefined, 'fulltime'), 90)
+  assert.equal(F.defaultDuration(undefined, 'fulltime'), '')
+  assert.equal(F.defaultDuration(30, 'fulltime'), '')
   assert.deepEqual(F.durationOptions(30).map(o => o.label), ['一个月', '两个月', '三个月', '半年'])
   assert.deepEqual(F.durationOptions(20).map(o => o.days), [20, 30, 60, 90, 180], '最短期限不在常用档里时单独放第一个')
   assert.deepEqual(F.durationOptions(0).map(o => o.days), [7, 15, 30, 60, 90, 180], '没写最短期限：只给常用档')
@@ -109,6 +139,8 @@ test('预计时长：默认 = 最短期限（30 →「一个月」）；选项�
     assert.ok(cols <= 5, 'min ' + min + '：一行最多 5 个')
   }
   const ap = sfc('pages/jobs/apply.vue')
+  assert.match(ap.template.content, /v-if="jobType === 'fulltime'" class="ap-other-box">\s*<input v-model="otherDays"/)
+  assert.match(ap.scriptSetup.content, /jobType\.value === 'fulltime' \|\| otherOpen\.value\) && !applyOther\(\)/)
   assert.match(ap.template.content, /<view class="ap-durs" :class="'ap-durs--' \+ durCols">\s*<view v-for="opt in durations"[^\n]*<\/view>\s*<\/view>\s*<view class="ap-other" :class="\{ on: customDays \}" hover-class="k-press-s" @click="askDays">/)
   assert.doesNotMatch(ap.template.content, /class="ap-dur"[^>]*@click="askDays"/, '「其他天数」不再挤在胶囊里')
   const apCss = ap.styles.map(s => s.content).join('\n')
@@ -176,7 +208,7 @@ test('寻伴同行：标题按类型（做换工 / 做兼职 / 去工作）；�
   assert.equal(T.buddyPublishQuery({ jobId: 15, title: '南舍庄园', city: '平潭' }), 'kind=buddy&linkType=job&linkId=15&linkTitle=' + encodeURIComponent('南舍庄园') + '&linkCity=' + encodeURIComponent('平潭'))
 })
 
-test('寻伴同行页：保留岗位分享方式，伙伴入口统一打开独立同行页', () => {
+test('寻伴同行页：保留岗位分享方式，移除伙伴名单入口', () => {
   const d = sfc('pages/jobs/team.vue')
   const t = d.template.content
   assert.match(t, /\{\{ head\.line1 \}\}\{\{ head\.line2 \}\}/)
@@ -184,13 +216,13 @@ test('寻伴同行页：保留岗位分享方式，伙伴入口统一打开独�
   assert.ok(scene && fs.existsSync(path.join(APP, scene[1])), '同行头图必须引用已打包的分包资源')
   assert.match(t, /<button class="tm-job__share" :open-type="jobReady \? 'share' : ''" :disabled="!jobReady"/)
   assert.match(t, /<button v-for="way in SHARE_WAYS\.filter\(item => communityEnabled \|\| item\.key !== 'community'\)" :key="way\.key" class="tm-way" :open-type="jobReady && isMp && way\.key === 'wechat' \? 'share' : ''" :disabled="!jobReady" hover-class="k-press-s" @click="tapWay\(way\.key\)">/)
-  assert.match(t, /<view v-if="teamLoaded" class="tm-cta"[^>]*@click="openCompanions"/)
+  assert.doesNotMatch(t, /tm-cta|openCompanions|看看一起去的伙伴/)
   assert.match(t, /<view v-if="badgeText" class="tm-job__chip">/)
   const s = d.scriptSetup.content
   assert.match(s, /const titles = \['寻伴同行', '寻伴同行', '分享海报', '商家评价'\]/)
   assert.match(s, /if \(key === 'community'\) return go\(R\.publish \+ '\?' \+ buddyPublishQuery\(/)
   assert.match(s, /if \(key === 'moments'\) \{ s\.value = 3; return \}/)
-  assert.match(s, /onShareAppMessage\(\(\) => jobReady\.value \? \(\{ title: [^\n]*path: jobPath\(jobId\.value\)/)
+  assert.ok(s.includes("onShareAppMessage(() => jobReady.value ? teamShare(job.value,"))
   // 角标文字：「袋鼠实地探访·含保险」只在真的实地探访 + 含保险时挂（同行接口没有这些字段，另取岗位详情）
   assert.match(s, /const BADGE_TEXT = \{ assured: '袋鼠实地探访·含保险', onsite: '袋鼠实地探访', online: '袋鼠线上采访' \}/)
   // 最新设计稿按钮叫「找人一起去」，仍进入现有寻伴同行页并携带岗位编号。

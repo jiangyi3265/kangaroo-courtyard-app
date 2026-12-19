@@ -51,7 +51,7 @@ export async function saveInvitation(code, qr, room = {}) {
 	ctx.fillText('一起玩袋鼠狼人杀', 300, 450)
 	ctx.fillStyle = '#6F6A65'
 	ctx.font = '22px sans-serif'
-	ctx.fillText((room.playerCount || 6) + '人好友局 · ' + (room.playMode === 'face_to_face' ? '线下面对面' : '线上组局'), 300, 490)
+	ctx.fillText((room.phase === 'waiting' ? '6–12' : room.playerCount || 6) + '人好友局 · ' + (room.playMode === 'face_to_face' ? '线下面对面' : '线上组局'), 300, 490)
 	ctx.font = '20px sans-serif'
 	ctx.fillText('房间号', 300, 540)
 	ctx.fillStyle = '#244B3C'

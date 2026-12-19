@@ -5,7 +5,7 @@
     <k-topbar :title="isOnline ? '线上任务详情' : '岗位详情'" :bg="isVolunteer ? '#FFF9FA' : ''" back custom-back @back="back" />
 
     <view class="overview k-pad-bottom">
-      <!-- 线上任务：照旧是这一套（照片图集 → 标题 / 标签 / 收藏 → 关键信息 → 线上任务须知 → 工作内容 → 我们希望你 → 门店卡片） -->
+      <!-- 线上任务单独展示报酬、交付和接单说明，不复用线下岗位版式。 -->
       <template v-if="isOnline">
         <!-- 岗位照片（V49，门店传的最多 9 张）：可以左右滑、点开看大图；没传照片时就是封面一张（岗位封面 / 门店封面）。
              门店已通过安心商家认证、并且岗位含保险：左上角挂「经袋鼠实地拍摄并含保险」（和列表卡片同一个角标，线上任务没有） -->
@@ -18,27 +18,64 @@
           <view class="overview-title"><text>{{ displayWording(title, [storeInfo?.storeName]) }}</text></view>
           <k-job-urgency :job="detail" expanded />
           <!-- 换工类型（门店发布时选的，如「摄影换工」）；门店勾了「做满一个月有红包」（V44）时旁边加「满月红包」 -->
-          <view v-if="kindLabel || redpacket" class="overview-kind"><k-chip v-if="kindLabel" tone="ochre" icon="tag"><text>{{ kindLabel }}</text></k-chip><view v-if="redpacket" class="redpacket-tag"><text>满月红包</text></view></view>
+          <view v-if="kindLabel || redpacket" class="overview-kind"><k-chip v-if="kindLabel" tone="ochre" icon="tag"><text>{{ kindLabel }}</text></k-chip><view v-if="redpacket" class="redpacket-tag"><text>{{ detail.jobType === 'volunteer' ? '满月可能有红包' : '满月红包' }}</text></view></view>
           <view class="overview-flags"><view v-if="safeText && !assured" class="safe"><k-icon name="shield-check" :size="12" color="green" /><text>{{ safeText }}</text></view><k-chip v-if="blockedShort || headcountText" :tone="blockedShort ? 'neutral' : 'green'"><text>{{ blockedShort || headcountText }}</text></k-chip><view class="favorite" :class="{ 'is-busy': favoriteBusy }" role="button" :aria-label="favorite ? '取消收藏岗位' : '收藏岗位'" :aria-disabled="favoriteBusy" :aria-pressed="favorite" @click.stop="toggleFavorite"><k-icon name="star" :size="14" :color="favorite ? 'red' : 'ink2'" :fill="favorite" /><text>{{ favorite ? '已收藏' : '收藏' }}</text></view></view>
           <view v-if="applyBlockedText" class="blocked-tip"><k-icon name="info" :size="16" color="alert" /><text>{{ applyBlockedText }}</text></view>
-          <!-- 关键信息：之前「职位概览」「工作与权益」两页各写一遍，合成一张。工作地点有地图坐标（门店发布时在地图上选过点）时整行可点，打开地图看位置、导航 -->
-          <view class="info-card"><view v-for="item in overviewRows" :key="item.label" class="info-row" :class="{ 'info-row--tap': item.tap }" @click="tapRow(item)"><k-icon :name="item.icon" :size="16" color="muted" /><text class="info-row__label">{{ item.label }}</text><text class="info-row__value">{{ item.value }}</text><text v-if="item.tap" class="info-row__map">{{ mapTag }}</text><k-icon v-if="item.tap" name="chevron-right" :size="12" color="muted" /></view></view>
-          <!-- 线上任务：报名前先看看从接单到结算怎么走（后台「小程序公告」里固定标识 online-guide 那一条） -->
-          <view v-if="isOnline" class="guide-link" hover-class="k-press" @click="openOnlineGuide"><k-icon name="book-open" :size="18" color="ink2" /><text class="guide-link__title">线上任务须知</text><text class="guide-link__sub">接单、交成果到结算怎么走</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
-          <view class="plain-card"><text class="plain-card__title">具体工作内容</text><text class="plain-card__list" :class="{ 'plain-card__list--empty': !contentText }">{{ contentText || '门店暂未填写，报名前可以和店主确认' }}</text></view>
-          <view class="plain-card"><text class="plain-card__title">我们希望你</text><text class="plain-card__list" :class="{ 'plain-card__list--empty': !requirementText }">{{ requirementText || '门店暂未填写' }}</text></view>
+          <view class="info-card">
+            <view class="task-rate">
+              <view class="task-rate__head">
+                <text>任务报酬</text>
+                <view class="task-remote"><k-icon name="globe" :size="14" color="red" /><text>{{ onlineSummary.remote }}</text></view>
+              </view>
+              <view v-if="onlineSummary.piece" class="task-rate__line">
+                <text class="task-rate__amount">{{ onlineSummary.piece.amount }}</text><text class="task-rate__unit">/ 合格条</text>
+                <text class="task-rate__limit">{{ onlineSummary.piece.limit }}</text>
+              </view>
+              <text v-else class="task-rate__pay" :class="{'task-rate__pay--long': onlineSummary.pay.length > 12}">{{ onlineSummary.pay }}</text>
+              <text v-if="onlineSummary.piece" class="task-rate__note">{{ onlineSummary.piece.rule }}</text>
+            </view>
+            <view class="task-terms">
+              <view v-for="term in onlineSummary.terms" :key="term.label" class="task-term" :class="{'task-term--deadline':term.deadline}">
+                <view class="task-term__label"><k-icon :name="term.icon" :size="15" color="muted" /><text>{{ term.label }}</text></view>
+                <text class="task-term__value">{{ term.value }}</text>
+              </view>
+            </view>
+          </view>
+          <view class="task-body">
+            <view class="task-copy">
+              <view class="task-copy__heading"><k-icon name="clipboard-list" color="red" :size="18" /><text>具体工作内容</text></view>
+              <text v-if="!taskContent.length" class="task-copy__empty">门店暂未填写，报名前可以和店主确认</text>
+              <view v-for="(line,i) in taskContent" :key="i" class="task-copy__line">
+                <text v-if="taskContent.length > 1" class="task-copy__dot" aria-hidden="true"></text><text>{{ line }}</text>
+              </view>
+            </view>
+            <view class="task-copy">
+              <view class="task-copy__heading"><k-icon name="user-round" color="red" :size="18" /><text>我们希望你</text></view>
+              <text v-if="!taskRequirements.length" class="task-copy__empty">门店暂未填写</text>
+              <view v-for="(line,i) in taskRequirements" :key="i" class="task-copy__line">
+                <text v-if="taskRequirements.length > 1" class="task-copy__dot" aria-hidden="true"></text><text>{{ line }}</text>
+              </view>
+            </view>
+          </view>
+          <view class="guide-link" role="button" hover-class="k-press" @click="openOnlineGuide">
+            <k-icon name="book-open" :size="18" color="red" />
+            <text class="guide-link__title">线上任务须知</text>
+            <text class="guide-link__sub">接单 · 交付 · 结算</text>
+            <k-icon name="chevron-right" :size="13" color="muted" />
+          </view>
           <!-- 奖金、提成、结算方式：门店写了才有这一张 -->
           <view v-if="payRows.length" class="section-card"><text class="section-card__title">奖金与结算</text><view v-for="item in payRows" :key="item.label" class="section-row"><k-icon :name="item.icon" :size="16" color="muted" /><text class="section-row__label">{{ item.label }}</text><text class="section-row__value">{{ item.value }}</text></view></view>
           <!-- 门店：点「关注」后这家店发布新岗位会在消息中心通知你；点门店名看这家店在招的其他岗位 -->
           <view v-if="storeInfo.storeId" class="store-card">
             <image v-if="storeInfo.cover" class="store-card__cover" :src="storeCover" mode="aspectFill" @click="openStoreJobs" />
+            <view v-else class="store-card__cover task-store-mark" role="button" aria-label="查看门店岗位" @click="openStoreJobs"><k-icon name="store" color="red" :size="22" /></view>
             <view class="store-card__main" @click="openStoreJobs"><text class="store-card__name">{{ storeInfo.storeName }}</text><text class="store-card__meta">{{ storeMeta }}</text></view>
             <k-button size="xs" :type="following ? 'outline' : 'secondary'" :icon="following ? 'check' : 'plus'" :label="following ? '已关注' : '关注'" :disabled="followBusy" @click="toggleFollow" />
           </view>
         </view>
       </template>
       <!-- 线下岗位（换宿旅行 / 兼职 / 全职）：2026-10-18 改版成「门店页」（主人效果图 41），10-19 按参考图「岗位详情」一比一还原视觉（暖米底、细暖边白卡、深棕页签头、彩色立体亮点图标）。
-           换宿旅行（版式 1）：头图 → 标题 + 收藏 → 一行标签 → 位置与交通 → 采访视频 → 换工要求 → 招募信息三栏 → 工作内容 + 工作时间 → 福利 → 店长介绍 → 该店亮点
+           换宿旅行（版式 1）：头图 → 标题 + 收藏 → 一行标签 → 招募信息三栏 → 位置与交通 → 采访视频 → 换工要求 → 工作内容 + 工作时间 → 福利 → 店长介绍 → 该店亮点
            → 用户反馈 + 店里日常（两卡并排）→ 袋鼠安心保障 → 门店卡片。
            兼职 / 全职（版式 1b，主人：「兼职旅行的全职旅行的也差不多这么修改」）：头图三张并排 + 底部白字采访说明 → 标题 / 岗位类型｜城市 / 状态胶囊 → 安心商家 + 收藏
            → 招募信息表（内嵌位置与交通）→ 采访视频 → 岗位招募要求（工作内容 | 排班与工时）→ 岗位要求 → 工作待遇（深棕标题头）→ 后面同版式 1。
@@ -48,13 +85,13 @@
         @interview="playInterview" @close-video="closeVideo" @preview-daily="previewDaily" @daily="openDaily" @reviews="openStoreReviews"
         @write-review="writeReview" @assurance="tapAssurance" @store="openStoreJobs" @follow="toggleFollow" @training="openTraining">
         <template #subscription><job-city-subscribe ref="subscriptionRef" :city="detail.city || storeInfo.city || ''" /></template>
-        <template #lead><text v-if="detail.compensationText || detail.salaryText" class="pt-lead__pay">{{ detail.compensationText || detail.salaryText }}</text><k-job-urgency :job="detail" expanded /></template>
+        <template #lead><text v-if="detail.jobType !== 'volunteer' && (detail.compensationText || detail.salaryText)" class="pt-lead__pay">{{ detail.compensationText || detail.salaryText }}</text><k-job-urgency :job="detail" expanded /></template>
       </parttime-detail>
       <view v-else-if="detail" class="sp" :data-interview-mode="mode">
         <!-- 1 头图随真实照片数量排版：单图完整展示，多图使用拼图，不补空格。
              兼职 / 全职：左大、中、右小三张并排，底部一条白字「袋鼠线下实地探访｜含意外险」代替角标 -->
         <view class="sp-hero" :class="{ 'sp-hero--grid': heroGrid.grid.length, 'sp-hero--trio': pt }">
-          <view class="sp-hero__main" @click="heroGrid.main && previewHero(0)"><image v-if="heroGrid.main" class="sp-hero__img" :src="heroGrid.main" mode="aspectFill" /><view v-else class="sp-photo-empty"><k-icon name="image" :size="28" color="muted" /><text>门店照片待补充</text></view></view>
+          <view v-if="heroGrid.main" class="sp-hero__main" aria-role="button" aria-label="查看门店照片" @click="previewHero(0)"><image class="sp-hero__img" :src="heroGrid.main" mode="aspectFill" /></view><view v-else class="sp-hero__main"><view class="sp-photo-empty"><k-icon name="image" :size="28" color="muted" /><text>门店照片待补充</text></view></view>
           <view v-if="heroGrid.grid.length" class="sp-hero__grid" :class="'sp-hero__grid--' + heroGrid.grid.length">
             <view v-for="cell in heroGrid.grid" :key="cell.index" class="sp-hero__cell" :class="{ 'sp-hero__cell--wide': heroGrid.grid.length === 3 && cell.index === 3 }" @click="cell.src && previewHero(cell.index)"><image v-if="cell.src" class="sp-hero__img" :src="cell.src" mode="aspectFill" /><view v-else class="sp-photo-empty"><k-icon name="image" :size="20" color="muted" /><text>待补充</text></view><view v-if="heroGrid.more && cell.index === heroGrid.grid.length" class="sp-hero__more"><text>+{{ heroGrid.more }}</text></view></view>
           </view>
@@ -75,11 +112,16 @@
             </view>
           </view>
           <k-job-urgency :job="detail" expanded />
-          <!-- 3 一行标签：换工类型 | 食宿（+奖金）| 还招 N 人（不能报名时写短原因） -->
+          <!-- 类型和食宿可以换行，剩余名额与两个操作始终在同一行。 -->
           <view class="sp-tagline">
-            <view v-if="!pt && displayTags.length" class="sp-tags"><view class="sp-tags__icon"><k-icon name="check" :size="12" color="green" /></view><text v-for="(part, pi) in displayTags" :key="part + pi" class="sp-tags__item" :class="{ 'sp-tags__item--sep': pi > 0, 'sp-tags__item--muted': !!blockedShort && pi === displayTags.length - 1 }">{{ part }}</text></view>
-            <view class="sp-heading__favorite" :class="{ on: favorite, 'is-busy': favoriteBusy }" role="button" :aria-disabled="favoriteBusy" :aria-pressed="favorite" :aria-label="favorite ? '取消收藏岗位' : '收藏岗位'" hover-class="k-press-s" @click.stop="toggleFavorite"><k-icon v-if="isVolunteer && !favorite" name="star" :size="14" color="ink2" /><k-icon v-else name="star" :size="14" :color="favorite ? 'red' : 'ink2'" :fill="favorite" /><text class="sp-favorite-text">{{ favorite ? '已收藏' : '收藏' }}</text></view>
-            <view class="sp-heading__subscribe"><job-city-subscribe ref="subscriptionRef" :city="detail.city || storeInfo.city || ''" /></view>
+            <view v-if="displayMeta.length" class="sp-tags__meta">
+              <text v-for="(part, pi) in displayMeta" :key="part + pi" class="sp-tags__item" :class="{ 'sp-tags__item--sep': pi > 0 }">{{ part }}</text>
+            </view>
+            <view class="sp-opening">
+              <view v-if="displayCount" class="sp-tags__count" :class="{ 'is-muted': !!blockedShort }"><text>{{ displayCount }}</text></view>
+              <view class="sp-heading__favorite" :class="{ on: favorite, 'is-busy': favoriteBusy }" role="button" :aria-disabled="favoriteBusy" :aria-pressed="favorite" :aria-label="favorite ? '取消收藏岗位' : '收藏岗位'" hover-class="k-press-s" @click.stop="toggleFavorite"><k-icon v-if="isVolunteer && !favorite" name="star" :size="14" color="ink2" /><k-icon v-else name="star" :size="14" :color="favorite ? 'red' : 'ink2'" :fill="favorite" /><text class="sp-favorite-text">{{ favorite ? '已收藏' : '收藏' }}</text></view>
+              <view class="sp-heading__subscribe"><job-city-subscribe ref="subscriptionRef" :city="detail.city || storeInfo.city || ''" /></view>
+            </view>
           </view>
           <view v-if="pt" class="sp-ptflags">
             <view v-if="safeCertified" class="sp-safe"><view class="sp-safe__tick"><k-icon name="check" :size="12" color="white" /></view><text>安心商家</text></view>
@@ -95,10 +137,17 @@
             </view>
             <view v-if="sections.travel.rows.length" class="sp-trip"><view v-for="row in sections.travel.rows" :key="row.k" class="sp-bullet"><text class="sp-bullet__dot">·</text><text class="sp-bullet__text"><text class="sp-bullet__k">{{ row.k }}：</text>{{ row.v }}</text></view><text class="sp-note">{{ TRAVEL_NOTE }}</text></view>
           </view>
+          <!-- 招募信息 | 到岗时间 | 最短期限。兼职 / 全职在上面的招募信息表里 -->
+          <view v-if="!pt && sections.stats.length" class="sp-card sp-card--tint sp-stats">
+            <view v-if="sections.stats.length" class="sp-stats__row"><view v-for="(st, sti) in sections.stats" :key="st.k" class="sp-stat" :class="{ 'sp-stat--sep': sti > 0 }"><text class="sp-stat__k">{{ st.k }}</text><text class="sp-stat__v">{{ st.v }}</text></view></view>
+          </view>
           <!-- 4 位置与交通（版式 1）：地址 · 城市；有坐标时右边一块小地图，点了打开地图（网页版复制地址）；交通参考（高铁 / 机场）填了才有 -->
           <view v-if="!pt && (placeText || mapPoint || sections.travel.rows.length)" class="sp-card sp-location" :class="{ 'sp-location--collapsed': travelCanExpand && !travelExpanded }">
             <view class="sp-loc">
-              <view class="sp-loc__copy" role="button" aria-label="打开门店地图" @click="openMap"><text class="sp-h k-display">位置与交通</text><text v-if="placeText || isVolunteer" class="sp-loc__addr">{{ placeText || '门店地址待补充' }}</text></view>
+              <view class="sp-loc__copy" role="button" aria-label="打开门店地图" @click="openMap">
+                <view class="sp-chapter"><view class="sp-chapter__icon"><k-icon name="map-pin" :size="19" color="red" /></view><text class="sp-h k-display">位置与交通</text></view>
+                <text v-if="placeText || isVolunteer" class="sp-loc__addr">{{ placeText || '门店地址待补充' }}</text>
+              </view>
               <view v-if="mapPoint || isVolunteer" class="sp-map" :class="{ 'sp-map--pending': !mapPoint }" hover-class="k-press-s" @click="openMap"><k-icon name="map-pin" :size="20" color="red" /><text class="sp-map__tag">{{ mapPoint ? mapTag : placeText ? '搜索地址' : '位置待补充' }}</text></view>
             </view>
             <view v-if="sections.travel.rows.length">
@@ -109,7 +158,7 @@
             <view v-else-if="placeText && travelCanExpand" class="sp-location__toggle" role="button" :aria-label="travelExpanded ? '收起完整地址' : '查看完整地址'" :aria-expanded="travelExpanded" hover-class="k-press-s" @click="travelExpanded = !travelExpanded"><text>{{ travelExpanded ? '收起地址' : '查看完整地址' }}</text><k-icon :name="travelExpanded ? 'chevron-up' : 'chevron-down'" :size="12" color="red" /></view>
           </view>
           <!-- 5 视频未上传也保留封面框、标题、播放位、说明与状态条；有视频后接原有全屏播放。 -->
-          <view v-if="isVolunteer || interview" class="sp-video" :class="{ 'sp-video--pending': !interview }">
+          <view v-if="interview" class="sp-video" :class="{ 'sp-video--pending': !interview }">
             <view class="sp-video__cover" :hover-class="interview && !playing.url ? 'k-press-s' : 'none'" :role="interview ? 'group' : 'img'" :aria-label="interview ? videoTitle : pendingInterview.title" @click="interview && !playing.url && playInterview()">
               <job-video-player v-if="playing.url" inline :src="playing.url" :poster="playing.cover" :title="playing.title" @close="closeVideo" />
               <template v-else>
@@ -128,28 +177,42 @@
             <view v-if="sections.content.length" class="sp-card sp-half"><text class="sp-h k-display">岗位工作内容</text><view v-for="(line, li) in sections.content" :key="li" class="sp-bullet"><text class="sp-bullet__dot">·</text><text class="sp-bullet__text">{{ line }}</text></view></view>
             <view v-if="sections.work" class="sp-card sp-half"><view class="sp-half__head"><k-icon name="clock-3" :size="16" color="muted" /><text class="sp-h k-display">排班与工时</text></view><view v-if="sections.work.rest" class="sp-bullet"><text class="sp-bullet__dot">·</text><text class="sp-bullet__text"><text class="sp-bullet__k">排班模式：</text>{{ sections.work.rest }}</text></view><view v-if="sections.work.hours" class="sp-bullet"><text class="sp-bullet__dot">·</text><text class="sp-bullet__text"><text class="sp-bullet__k">每日工作时长：</text>{{ sections.work.hours }}</text></view></view>
           </view>
-          <!-- 6 换工要求（换宿旅行，写性别）/ 岗位要求（兼职、全职）：深棕页签头。
-               所有要求两列横排，长内容在列内换行；标签加粗换色、不写冒号。 -->
-          <view v-if="sections.requirements" class="sp-card sp-card--tint sp-requirements">
+          <!-- 6 有标签的要求和门店补充说明保持原始顺序。 -->
+          <view v-if="sections.requirements" class="sp-card sp-card--tint sp-requirements sp-chapter">
+            <view class="sp-chapter__icon"><k-icon name="user-round-check" :size="20" color="red" /></view>
             <view class="sp-tab"><text>{{ sections.requirements.title }}</text></view>
             <view class="sp-reqs">
-              <view v-for="(row, ri) in reqLayout" :key="ri" class="sp-bullet sp-req-cell"><text class="sp-bullet__dot">·</text><text class="sp-bullet__text"><text v-if="row.k" class="sp-bullet__k sp-req-k">{{ row.k }}</text>{{ row.v }}</text></view>
+              <view v-for="(row, ri) in reqLayout" :key="ri" class="sp-bullet sp-req-cell">
+                <text v-if="row.k" class="sp-bullet__k sp-req-k">{{ row.k }}</text>
+                <text v-else class="sp-bullet__dot">·</text>
+                <text class="sp-bullet__text">{{ row.v }}</text>
+              </view>
             </view>
-          </view>
-          <!-- 7 招募信息 | 到岗时间 | 最短期限。兼职 / 全职在上面的招募信息表里 -->
-          <view v-if="!pt && sections.stats.length" class="sp-card sp-card--tint sp-stats">
-            <view v-if="sections.stats.length" class="sp-stats__row"><view v-for="(st, sti) in sections.stats" :key="st.k" class="sp-stat" :class="{ 'sp-stat--sep': sti > 0 }"><text class="sp-stat__k">{{ st.k }}</text><text class="sp-stat__v">{{ st.v }}</text></view></view>
           </view>
           <!-- 8 工作内容 + 工作时间（每日时长、休息排班）；兼职 / 全职在上面的「岗位招募要求」里。
                2026-11-03 主人：「工作内容和时间改成相同的样式，文字都加粗不要有冒号」：工作时间也用深棕页签头，两边正文加粗；门店写的「前台：接待客人」拆成加粗标签 + 内容，不写冒号 -->
           <view v-if="!pt && (sections.content.length || sections.work)" class="sp-card sp-card--tint sp-work-card">
             <view class="sp-work">
-              <view v-if="sections.content.length" class="sp-work__list"><view class="sp-tab"><text>工作内容</text></view><view v-for="(row, li) in workRows" :key="li" class="sp-bullet" :class="{ 'sp-bullet--lead': isVolunteer && li === 0 }"><text class="sp-bullet__dot">·</text><text class="sp-bullet__text"><text v-if="row.k" class="sp-bullet__k sp-req-k">{{ row.k }}</text>{{ row.v }}</text></view></view>
-              <view v-if="sections.work" class="sp-work__time" :class="{ 'sp-work__time--full': !sections.content.length, 'sp-work__time--pending': isVolunteer && !work }"><view class="sp-tab sp-work__tab"><text>工作时间</text></view><text v-if="sections.work.hours" class="sp-work__hours">{{ sections.work.hours }}</text><view v-if="sections.work.mode" class="sp-work__rest"><k-icon v-if="isVolunteer" name="clock-3" :size="16" color="ink2" /><k-icon v-else name="clock-3" :size="16" color="muted" /><text>{{ sections.work.mode }}</text></view><text v-if="sections.work.note" class="sp-work__note">{{ sections.work.note }}</text></view>
+              <view v-if="sections.content.length" class="sp-work__list sp-chapter">
+                <view class="sp-chapter__icon"><k-icon name="clipboard-list" :size="20" color="red" /></view>
+                <view class="sp-tab"><text>工作内容</text></view><view v-for="(row, li) in workRows" :key="li" class="sp-bullet" :class="{ 'sp-bullet--lead': isVolunteer && li === 0 }">
+                  <text class="sp-task-number">{{ li + 1 }}</text>
+                  <text class="sp-bullet__text"><text v-if="row.k" class="sp-bullet__k sp-req-k">{{ row.k }}</text>{{ row.v }}</text>
+                </view>
+              </view>
+              <view v-if="sections.work" class="sp-work__time sp-chapter" :class="{ 'sp-work__time--full': !sections.content.length, 'sp-work__time--pending': isVolunteer && !work }">
+                <view class="sp-chapter__icon"><k-icon name="clock-3" :size="20" color="red" /></view>
+                <view class="sp-tab sp-work__tab"><text>工作时间</text></view>
+                <view class="sp-shifts">
+                  <text v-if="sections.work.hours" class="sp-work__hours">{{ sections.work.hours }}</text>
+                  <view v-if="sections.work.mode" class="sp-work__rest"><text>{{ sections.work.mode }}</text></view><text v-if="sections.work.note" class="sp-work__note">{{ sections.work.note }}</text>
+                </view>
+              </view>
             </view>
           </view>
-          <!-- 9 福利：换宿 + 满月红包叫「做满一个月福利」，其余「福利待遇」，兼职 / 全职「工作待遇」（深棕标题头，大字对勾）；只写门店填了的，保险只在含保险时写 -->
-          <view v-if="sections.welfare" class="sp-card sp-card--warm sp-welfare" :class="{ 'sp-welfare--pt': pt }">
+          <!-- 9 福利待遇按日常、额外奖励和结算保障分组 -->
+          <view v-if="sections.welfare" class="sp-card sp-card--warm sp-welfare" :class="{ 'sp-welfare--pt': pt, 'sp-chapter': isVolunteer }">
+            <view v-if="isVolunteer" class="sp-chapter__icon"><k-icon name="gift" :size="20" color="red" /></view>
             <view v-if="pt" class="sp-welfare__bar"><text>{{ sections.welfare.title }}</text></view>
             <text v-else class="sp-h k-display">{{ sections.welfare.title }}</text>
             <view v-if="isVolunteer" class="sp-welfare__columns">
@@ -188,6 +251,7 @@
             <view class="sp-fac" :class="{ 'sp-fac--row': pt && sections.facilities.length <= 6 }"><view v-for="fac in sections.facilities" :key="fac.code" class="sp-fac__item"><k-icon :name="fac.icon" :art="'amenity-' + fac.code" :size="22" color="red" /><text class="sp-fac__label">{{ fac.label }}</text></view></view>
           </view>
           <!-- 12 换宿始终为两张并排卡片；没有评价或日常照片时保留各自的展示位。 -->
+          <volunteer-interviews :items="storePage?.volunteerInterviews" />
           <view class="sp-pair sp-life" :class="{ 'sp-pair--one': !isVolunteer && (!feedbackShown || !daily.length) }">
             <!-- 用户反馈（2026-10-18：原来「评价」页签的内容搬进来）：这家店真实岗位评价的综合分 / 条数 + 前 3 条评价，点了看这家店全部评价；
                  在这家店做过、还没评过的人多一个「我在这家店做过，写评价」。 -->
@@ -219,7 +283,7 @@
           <view class="sp-card sp-card--warm sp-assure">
             <text class="sp-h k-display">袋鼠安心保障</text>
             <view class="sp-assure__panel">
-              <view v-for="row in sections.assurance" :key="row.key" class="sp-bullet" :hover-class="row.link ? 'k-press' : 'none'" @click="tapAssurance(row)"><text class="sp-bullet__dot">·</text><text class="sp-bullet__text"><text class="sp-bullet__k">{{ row.k }}：</text><text :class="{ 'sp-assure__hl': row.key === 'insurance' && !row.pending }">{{ row.v }}</text></text><text v-if="row.link" class="sp-link" role="button" :aria-label="row.link" @click.stop="tapAssurance(row)">{{ row.link }}</text></view>
+              <view v-for="row in sections.assurance" :key="row.key" class="sp-bullet" :aria-disabled="row.key !== 'license' && !(row.key === 'help' && row.link && storeInfo.storeId)" :hover-class="row.link ? 'k-press' : 'none'" @click="tapAssurance(row)"><text class="sp-bullet__dot">·</text><text class="sp-bullet__text"><text class="sp-bullet__k">{{ row.k }}：</text><text :class="{ 'sp-assure__hl': row.key === 'insurance' && !row.pending }">{{ row.v }}</text></text><text v-if="row.link" class="sp-link" role="button" :aria-label="row.link" @click.stop="tapAssurance(row)">{{ row.link }}</text></view>
             </view>
           </view>
           <view v-if="trainingBanner" class="detail-training" hover-class="k-press-s" @click="openTraining">
@@ -242,7 +306,7 @@
           <text v-if="slowHint" class="detail-state__text">网络有点慢，还在加载，请再等一会儿</text>
         </template>
       </view>
-      <city-coordinator v-if="detail && !isOnline" ref="coordinatorRef" :city="detail.city || storeInfo.city || ''" />
+      <city-coordinator v-if="detail && !isOnline" :contact="detail.jobCoordinator" />
     </view>
 
     <k-bottom :pad="isVolunteer ? '9px 14px' : '12px 16px'"><!-- k-button 是虚拟节点组件：宽度放外层 view 上 --><view v-if="!isOnline && privateChatEnabled" class="team-button"><k-button block round type="outline" icon="user-round" :disabled="!detail" label="找人一起去" @click="openTeam" /></view><view class="apply-button"><k-button block round :disabled="!detail || (!myApplication && !!applyBlockedText)" :label="myApplication ? myApplication.label : applyBlockedText ? blockedShort : isOnline ? '报名申请' : '立即报名'" @click="openApply" /></view></k-bottom>
@@ -271,6 +335,7 @@ import { watch } from 'vue'
 import { apiFollowStore } from '@/common/api.js'
 import JobBadge from './components/job-badge.vue'
 import JobVideoPlayer from './components/job-video-player.vue'
+import VolunteerInterviews from './components/volunteer-interviews.vue'
 import ParttimeDetail from './components/parttime-detail.vue'
 import JobMediaGrid from './components/job-media-grid.vue'
 import CityCoordinator from './components/city-coordinator.vue'
@@ -345,7 +410,6 @@ const cancelAutoBack = () => {
   if (backTimer) clearTimeout(backTimer)
   backTimer = 0
 }
-const coordinatorRef = ref(null)
 const subscriptionRef = ref(null)
 const travelExpanded = ref(false)
 watch(() => detail.value?.jobId, () => { travelExpanded.value = false })
@@ -448,8 +512,9 @@ const title = computed(() => (detail.value && detail.value.title) || '')
 const cover = computed(() => absUrl(detail.value && detail.value.cover) || '/static/media/cover-empty.png')
 // 岗位照片（V49）：门店传的最多 9 张，顶部可以左右滑；没传照片时只有封面一张（服务端的 cover 已按 第一张照片 → 岗位封面 → 门店封面 取好）
 const gallery = computed(() => {
-  const environment=detail.value?.storePage?.environmentImages||[]
-  const list = (environment.length?environment:((detail.value && detail.value.images) || [])).map(x => absUrl(x)).filter(Boolean)
+  const job = detail.value || {}
+  const photos = [...(job.images || []), ...(job.storePage?.environmentImages || [])]
+  const list = [...new Set(photos.map(x => absUrl(x)).filter(Boolean))]
   return list.length ? list : [cover.value]
 })
 // 「共 N 张」只数真实照片，占位封面不算（规则和下面 parttimeModel 的 gallery 一样）。10.28.4 起模板用了这个名字却没定义，换宿岗位在小程序里一直空白
@@ -498,7 +563,7 @@ const safeText = computed(() => {
 // 不能报名时底部按钮置灰（写「暂不可报名」），概览和权益两屏顶部写明原因：之前按钮照样能点，线上任务过了截止时间、名额满了，
 // 要把表填完、提交时才被拒。原因以详情接口为准（acceptsApplication=false 时服务端给的 applyClosedReason，如线上任务已过截止时间、名额已满），
 // 没给原因的老接口按暂停 / 名额已满兜底
-const myApplication=computed(()=>isOnline.value ? detail.value?.myApplication : null)
+const myApplication=computed(()=>detail.value?.myApplication || null)
 const applyBlockedText = computed(() => {
   const d = detail.value
   if (!d) return ''
@@ -527,11 +592,11 @@ const overviewInfo = computed(() => {
   if (isOnline.value) return [
     { icon: 'globe', label: '参与方式', value: '全国远程 · 无需到店' },
     { icon: 'badge-dollar-sign', label: '任务报酬', value: d.compensationText || d.salaryText || '以任务约定为准' },
+    { icon: 'calendar-days', label: '交付时间', value: d.deliverDesc || '以任务说明为准', deadline: true },
     ...(d.bonusDesc ? [{ icon: 'badge-dollar-sign', label: '奖金规则', value: d.bonusDesc }] : []),
     ...(d.commissionDesc ? [{ icon: 'badge-dollar-sign', label: '提成规则', value: d.commissionDesc }] : []),
-    { icon: 'calendar-days', label: '交付时间', value: d.deliverDesc || '以任务说明为准' },
     ...(d.estHours ? [{ icon: 'clock-3', label: '预计耗时', value: d.estHours }] : []),
-    { icon: 'wallet-cards', label: '任务结算', value: '成果验收通过后，发布方按约定方式付款，无需到店' }
+    { icon: 'wallet', label: '任务结算', value: '验收通过后，发布方按约定付款' }
   ]
   // 关键信息：每项只出现一次。奖金、提成、结算方式放到下面「奖金与结算」；食宿先用门店写的说明（boardDesc），没写再用食宿类型
   return [
@@ -552,7 +617,7 @@ const overviewInfo = computed(() => {
 // 奖金与结算（线下岗位）：门店写了才显示；线上任务的报酬、奖金都在上面的关键信息里
 const payRows = computed(() => {
   const d = detail.value || {}
-  if (isOnline.value) return []
+  if (isOnline.value || d.jobType === 'volunteer') return []
   return [
     { icon: 'badge-dollar-sign', label: '奖金规则', value: d.bonusDesc || '' },
     { icon: 'badge-dollar-sign', label: '提成规则', value: d.commissionDesc || '' },
@@ -563,20 +628,23 @@ const payRows = computed(() => {
 // 门店没填的项不显示空白行（之前「生活用品」等行永远是空的，只有标签没有内容）
 const overviewRows = computed(() => overviewInfo.value.filter(item => item.value))
 
-/**
- * content / requirement 后端存的是整段文本。按换行拆成条目后统一补「· 」前缀，
- * 与设计稿里的列表观感一致（.plain-card__list 是 white-space: pre-line，换行会生效）。
- * 原文若已经带了项目符号则先去掉，避免出现两个点。
- */
-const bulletize = (text) => String(text || '')
-  .split(/\r?\n/)
-  .map((line) => line.trim().replace(/^[·•\-*]\s*/, ''))
-  .filter(Boolean)
-  .map((line) => '· ' + line)
-  .join('\n')
+// 只拆分已知的按条结算文案，金额、数量、条件都沿用原文。其他报酬（含区间、补充说明）完整呈现。
+const onlineSummary = computed(() => {
+  if (!isOnline.value) return null
+  const [remote, reward, ...terms] = overviewRows.value
+  const pay = String(reward.value)
+  const item = /^([¥￥]\s*\d+(?:\.\d+)?)\s*\/\s*合格条，(每人最多\s*\d+\s*条)；(按实际验收合格条数结算)$/.exec(pay)
+  return {
+    remote: remote.value, pay, terms,
+    piece: item ? { amount: item[1], limit: item[2], rule: item[3] } : null
+  }
+})
 
-const contentText = computed(() => bulletize(detail.value && detail.value.content))
-const requirementText = computed(() => bulletize(detail.value && detail.value.requirement))
+// 单段直接显示，多行用悬挂圆点，换行后文字仍与首行对齐。
+const taskLines = text => String(text || '').split(/\r?\n/)
+  .map(line => line.trim().replace(/^(?:[·•]\s*|[-*]\s+)/, '')).filter(Boolean)
+const taskContent = computed(() => taskLines(detail.value?.content))
+const taskRequirements = computed(() => taskLines(detail.value?.requirement))
 
 /**
  * 岗位确实没了：提示后退回上一页；延时是为了让 toast 来得及显示。
@@ -731,7 +799,6 @@ onShow(() => {
   pageOnTop = true
   const entering = firstShow
   firstShow = false
-  coordinatorRef.value?.refresh()
   subscriptionRef.value?.refresh()
   if (detail.value || (guestLoaded && experience.account) || reviewOpened) {
     guestLoaded = false; reviewOpened = false; load({ background: !!detail.value })
@@ -809,18 +876,20 @@ const storePage = computed(() => (!isOnline.value && detail.value && detail.valu
 const mode = computed(() => interviewMode({ isOnline: isOnline.value, storePage: storePage.value, safeCertified: safeCertified.value }))
 // 头图左上角角标：实地探访 + 含保险「经袋鼠实地拍摄并含保险」，只有实地探访「经袋鼠实地探访」，线上采访「经袋鼠线上采访」，都没有不挂
 const badgeVariant = computed(() => heroVariant({ isOnline: isOnline.value, mode: mode.value, insured: insured.value }))
-const heroGrid = computed(() => isVolunteer.value ? volunteerHero(gallery.value) : heroLayout(gallery.value))
+const heroGrid = computed(() => isVolunteer.value ? volunteerHero(images.value) : heroLayout(images.value))
 // 食宿短说法（标签行用）：门店写的食宿类型文字，没有按类型兜底
 const boardShort = computed(() => { const d = detail.value || {}; return d.boardText || BOARD_FALLBACK[d.boardType] || '' })
 const tagParts = computed(() => tagLine(detail.value, {
   kindLabel: kindLabel.value, board: boardShort.value,
-  bonus: redpacket.value || !!(detail.value && detail.value.bonusDesc),
+  bonus: detail.value?.jobType !== "volunteer" && (redpacket.value || !!detail.value?.bonusDesc),
   status: blockedShort.value || headcountText.value
 }))
 const displayTags = computed(() => isVolunteer.value ? tagLine(detail.value, {
   kindLabel: kindLabel.value || '换工', board: boardShort.value || '食宿待补充',
-  bonus: redpacket.value || !!detail.value?.bonusDesc, status: blockedShort.value || headcountText.value || '名额待确认'
+  bonus: detail.value?.jobType !== "volunteer" && (redpacket.value || !!detail.value?.bonusDesc), status: blockedShort.value || headcountText.value || '名额待确认'
 }) : tagParts.value)
+const displayMeta = computed(() => displayTags.value.slice(0, -1))
+const displayCount = computed(() => displayTags.value[displayTags.value.length - 1] || '')
 const placeText = computed(() => { const d = detail.value || {}; return joinDot(d.address, d.city) })
 const travel = computed(() => travelInfo(storePage.value))
 // 正常长度完整展开，与原稿一致；长地址或长交通说明仍可展开阅读全文。
@@ -839,7 +908,7 @@ const work = computed(() => workTime(detail.value))
 const welfare = computed(() => welfareCard(detail.value, {
   board: (detail.value && detail.value.boardDesc) || boardShort.value, redpacket: redpacket.value, insured: insured.value
 }))
-const volunteerBenefits = computed(() => volunteerWelfareColumns(welfare.value, detail.value?.boardType))
+const volunteerBenefits = computed(() => volunteerWelfareColumns(welfare.value))
 // 住宿展示（V66）：提供住宿的岗位保留展示区；宠物仍只展示门店填写的资料。
 const lodgingInfo = computed(() => (isOnline.value ? null : lodgingCard(detail.value)))
 const petInfo = computed(() => (isVolunteer.value ? petCard(detail.value) : null))
@@ -866,9 +935,16 @@ function previewDaily(i) {
   uni.previewImage({ urls, current: urls[Math.min(i, urls.length - 1)] || urls[0] })
 }
 const licenseUrl = computed(() => absUrl(normalizeStorePage(storePage.value).licenseImage))
-const assurance = computed(() => assuranceRows({ insured: insured.value, licenseImage: licenseUrl.value }))
-// 「门店资质」那一行点了看营业执照；其他行不响应
+// 暂时只收起岗位详情「袋鼠安心保障」里的调解入口，订单等页面不受影响。
+const showJobMediation = false
+const assurance = computed(() => assuranceRows({
+  insured: insured.value, licenseImage: licenseUrl.value,
+  mediation: showJobMediation && isVolunteer.value && !!storeInfo.value.storeId
+}))
 function tapAssurance(row) {
+  if (showJobMediation && row && row.key === 'help' && row.link && isVolunteer.value && storeInfo.value.storeId) {
+    return go('/pages/governance/mediation?mode=user')
+  }
   if (!row || row.key !== 'license') return
   if (!licenseUrl.value) return toast('门店暂未上传营业执照')
   if (typeof uni === 'undefined') return
@@ -938,6 +1014,7 @@ const FAC_IMG = {
 }
 // 兼职与全职共用参考版式，收藏、报名、地图、媒体与评价仍由本页原有逻辑处理。
 const parttimeModel = computed(() => ({
+  volunteerInterviews: storePage.value?.volunteerInterviews,
   title: displayWording(title.value, [storeInfo.value.storeName]) || storeInfo.value.storeName,
   recruitmentTitle: detail.value?.jobType === 'fulltime' ? '全职招募要求' : '兼职招募要求',
   gallery: gallery.value.filter(src => !src.endsWith('/static/media/cover-empty.png')), heroCaption: heroCaption.value,
@@ -1303,5 +1380,148 @@ onShow(showPublicShareMenu)
   .overview-title, .sp-title__text { line-height: 1.4; }
   .guide-link { background-color: var(--user-icon-field); }
   .pt-lead__pay { font-variant-numeric: tabular-nums; }
+}
+
+/* 换宿岗位的图文标题共用一条左线，正文重新占满整行。 */
+.sp-chapter {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 9px;
+  > .sp-tab, > .sp-h { margin: 0; font-size: 17px; line-height: 24px; letter-spacing: .4px; }
+  > .sp-reqs, > .sp-bullet, > .sp-shifts, > .sp-welfare__columns { grid-column: 1 / -1; min-width: 0; }
+}
+.sp-chapter__icon {
+  width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
+  border-radius: 10px; background: var(--k-red-soft);
+}
+.sp-location .sp-loc__addr { margin-top: 8px; font-size: 14px; line-height: 22px; }
+.sp-requirements .sp-reqs { margin-top: 13px; gap: 9px; padding-right: 10px; }
+.sp-reqs .sp-req-cell { gap: 10px; font-size: 14px; line-height: 22px; }
+.sp-req-cell .sp-req-k {
+  flex: 0 0 auto; min-width: 46px; max-width: 40%; padding: 0 8px; box-sizing: border-box;
+  color: var(--k-red-deep); background: var(--user-icon-field, var(--k-paper2)); border-radius: 6px;
+  font-size: 13px; text-align: center; white-space: normal; overflow-wrap: anywhere;
+}
+.sp-req-cell .sp-bullet__dot { margin: 9px 0 0 5px; background: var(--k-red-line); }
+.detail-page--volunteer .sp-card.sp-stats {
+  margin-top: 16px; padding: 13px 0; border-radius: 12px;
+  background: linear-gradient(110deg, var(--k-red-soft), var(--user-icon-field, var(--k-paper2)));
+  &::before, &::after { display: none; }
+  .sp-stat__v { font-size: 16px; line-height: 23px; color: var(--k-red-deep); }
+  .sp-stat--sep { border-color: rgba(145, 95, 57, .17); }
+  .sp-stat:nth-child(2):not(:last-child) { flex: 1.55; }
+}
+
+.sp-work { gap: 20px; }
+.sp-work__list .sp-bullet { margin-top: 10px; gap: 9px; font-size: 14px; line-height: 22px; }
+.sp-work__list .sp-req-k { margin-right: 8px; }
+.sp-task-number {
+  flex: 0 0 auto; min-width: 19px; padding: 0 2px; margin-top: 2px; box-sizing: border-box;
+  border-radius: 6px; background: var(--k-red-soft); color: var(--k-red-deep);
+  font-size: 12px; font-variant-numeric: tabular-nums; line-height: 19px; text-align: center; align-self: flex-start;
+}
+.sp-shifts {
+  display: flex; flex-wrap: wrap; align-items: center; margin-top: 12px; padding: 9px 6px;
+  border-radius: 10px; background: var(--k-page);
+}
+.sp-shifts .sp-work__note { padding: 0 8px; box-sizing: border-box; font-weight: 500; }
+.sp-welfare .sp-welfare__columns { margin-top: 14px; gap: 12px; }
+.sp-welfare .sp-welfare__column { grid-template-columns: 78px minmax(0, 1fr); gap: 5px 10px; }
+.sp-welfare .sp-welfare__column-title {
+  justify-self: start; padding: 1px 8px; border-radius: 6px; background: var(--k-green-soft);
+  color: var(--k-green); line-height: 21px; overflow-wrap: anywhere;
+}
+
+/* 同一行用原生 flex 排名额和操作，避免小程序内嵌节点不支持 display: contents。 */
+.detail-page--volunteer {
+  .sp-tagline { display: block; margin-top: 7px; }
+  .sp-tags__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; }
+  .sp-tags__meta .sp-tags__item {
+    height: auto; margin: 0; padding: 0; font-size: 13px; line-height: 21px; color: var(--k-ink2);
+    background: transparent; overflow-wrap: anywhere; white-space: normal;
+  }
+  .sp-tags__meta .sp-tags__item--sep { margin-left: 9px; padding-left: 9px; border-left: 1px solid var(--k-line); }
+  .sp-tags__meta .sp-tags__item--sep::before { display: none; }
+  .sp-opening { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .sp-tags__count {
+    display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--k-green);
+    font-size: 15px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere;
+    &::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    &.is-muted { font-size: 13px; color: var(--k-muted); }
+  }
+  .sp-opening .sp-heading__favorite {
+    flex: none; align-self: center; margin: 0 0 0 auto; height: 44px; padding: 0 10px; border-width: 8px 4px;
+    box-sizing: border-box; white-space: nowrap;
+  }
+  .sp-opening .sp-heading__subscribe { flex: none; align-self: center; margin: 0 -8px 0 -4px; }
+  .sp-card.sp-stats { margin: 5px 0 0; }
+  .sp-stats + .sp-location::after { display: none; }
+  .sp-card.sp-work-card, .sp-card.sp-welfare, .sp-work__list + .sp-work__time {
+    border-top: 1px solid var(--k-line2); padding-top: 18px; margin-top: 18px;
+  }
+  .sp-work { gap: 0; }
+  .sp-work-card::after, .sp-welfare::after { display: none; }
+  .sp-work__list .sp-task-number { border-radius: 50%; background: var(--k-red-soft); color: var(--k-red-deep); font-weight: 600; }
+  .sp-chapter__icon { border-radius: 50%; background: var(--k-red-soft); }
+  .sp-work__time .sp-chapter__icon, .sp-welfare .sp-chapter__icon { background: var(--k-green-soft); }
+  .sp-stat__v { font-variant-numeric: tabular-nums; }
+  .sp-reqs .sp-bullet__text, .sp-work__list .sp-bullet__text,
+  .sp-shifts .sp-work__hours, .sp-shifts .sp-work__rest, .sp-shifts .sp-work__note,
+  .sp-welfare__columns .sp-bullet__text {
+    color: var(--k-ink); font-size: 14px; font-weight: 600; line-height: 23px; overflow-wrap: anywhere;
+  }
+  .sp-welfare .sp-welfare__column-title { font-weight: 600; white-space: nowrap; }
+  .sp-welfare .sp-welfare__column { grid-template-columns: max-content minmax(0, 1fr); }
+  .sp-welfare__column .sp-bullet { min-width: 0; }
+}
+
+/* 线上任务的报酬单与说明，仅用于线上分支。 */
+.detail-page--online {
+  .overview-body { padding-top: 14px; padding-bottom: 8px; }
+  .overview-flags { flex-wrap: wrap; justify-content: flex-start; gap: 4px 8px; }
+  .overview-title > text, .task-term__value, .task-copy__line > text, .task-rate__pay { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+  .info-card { margin-top: 10px; overflow: hidden; border: 1px solid #efe3d4; border-radius: 15px; }
+  .task-rate { padding: 12px 14px; background: #fff5e6; color: #79471e; }
+  .task-rate__head, .task-remote, .task-rate__line, .task-term__label, .task-copy__heading { display: flex; align-items: center; }
+  .task-rate__head { flex-wrap: wrap; gap: 4px; justify-content: space-between; font-size: 13px; font-weight: 600; line-height: 20px; }
+  .task-remote { gap: 4px; color: #795938; font-size: 12px; font-weight: 400; }
+  .task-rate__line { flex-wrap: wrap; gap: 2px 6px; margin-top: 4px; }
+  .task-rate__amount, .task-rate__pay { font-size: 25px; font-weight: 700; line-height: 32px; color: #854813; font-variant-numeric: tabular-nums; }
+  .task-rate__amount { min-width: 0; word-break: break-all; }
+  .task-rate__unit { font-size: 14px; }
+  .task-rate__limit { margin-left: auto; color: var(--k-ink2); font-size: 13px; }
+  .task-rate__pay { display: block; margin-top: 4px; font-size: 21px; line-height: 29px; }
+  .task-rate__pay--long { font-size: 15px; font-weight: 600; line-height: 23px; }
+  .task-rate__note { display: block; margin-top: 3px; color: #816446; font-size: 12px; line-height: 18px; }
+  .task-terms { padding: 11px 14px; }
+  .task-term { display: flex; gap: 8px; align-items: flex-start; color: var(--k-ink2); font-size: 13px; line-height: 21px; }
+  .task-term + .task-term { margin-top: 8px; }
+  .task-term__label { flex: 0 0 auto; gap: 6px; color: var(--k-muted); }
+  .task-term__value { flex: 1; white-space: pre-line; }
+  .task-term--deadline .task-term__value { font-size: 14px; font-weight: 600; color: var(--k-ink); font-variant-numeric: tabular-nums; }
+  .task-body { padding: 18px 10px 16px 0; }
+  .task-copy + .task-copy { margin-top: 16px; }
+  .task-copy__heading { margin-bottom: 5px; gap: 6px; font-size: 16px; line-height: 23px; font-weight: 600; color: var(--k-ink); }
+  .task-copy__line, .task-copy__empty { display: flex; align-items: flex-start; padding-left: 24px; color: var(--k-ink2); font-size: 14px; line-height: 23px; }
+  .task-copy__line + .task-copy__line { margin-top: 4px; }
+  .task-copy__dot { width: 4px; height: 4px; margin: 10px 8px 0 -12px; border-radius: 50%; background: #c49a6d; flex-shrink: 0; }
+  .task-copy__empty { font-size: 13px; color: var(--k-muted); }
+  .overview-body .guide-link { padding: 10px 12px; gap: 7px; margin-top: 0; background: #f8f5f0; border-radius: 12px; }
+  .guide-link::before, .store-card::before { display: none; }
+  .guide-link__title { font-size: 14px; }
+  .guide-link__sub { text-align: right; }
+  .overview-body .store-card { margin-top: 12px; padding: 10px 0; gap: 8px; }
+  .store-card .store-card__cover { width: 40px; height: 40px; }
+  .task-store-mark { display: flex; align-items: center; justify-content: center; background: var(--k-red-soft); }
+  .store-card__name, .store-card__meta { white-space: normal; overflow-wrap: anywhere; }
+  .store-card__meta { font-size: 12px; line-height: 17px; text-wrap: balance; }
+  .store-card :deep(.k-button.is-secondary), .store-card :deep(.k-button.is-outline) { height: 34px; border-radius: 18px; }
+  @media (max-width: 359px) {
+    .task-rate, .task-terms { padding: 10px; }
+    .task-rate__amount { font-size: 22px; }
+    .overview-body .guide-link { padding: 10px; gap: 5px; }
+    .task-term__label { gap: 4px; }
+  }
 }
 </style>

@@ -64,7 +64,7 @@ test('页面在 staff 分包，模板可编译；导出走 downloadDoc（凭证�
 test('报名管理里的入口：只有「岗位管理·导出」的角色看得到', () => {
   const src = read('pages/staff/applications.vue')
   assert.match(src, /const canExportList = computed\(\(\) => !!applicationGrant\.value && !applicationGrant\.value\.sharedRecruitment && staffCan\('jobs', 'export', applicationGrant\.value\)\)/)
-  assert.match(src, /<view v-if="canExportList" class="applications-tools__export"><k-button type="secondary" block icon="file-down" label="导出名单" @click="go\(APPLICANT_EXPORT_PAGE\)" \/><\/view>/)
+  assert.match(src, /<view v-if="showTools && canExportList" class="applications-tools__export"><k-button type="secondary" block icon="file-down" label="导出名单" @click="go\(APPLICANT_EXPORT_PAGE\)" \/><\/view>/)
 })
 
 test('服务端口径：按「岗位管理·导出」取门店、按开始时间筛、导出记日志、预览打码', () => {

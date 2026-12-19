@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
-import { periodDisplay } from '../pages/stays/period-price.js'
+import { periodDisplay, roomPriceUnit } from '../pages/stays/period-price.js'
 
 const read = async (p) => (await readFile(new URL(p, import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
 const stayDetail = await read('../pages/stays/detail.vue')
@@ -39,15 +39,19 @@ test('房源详情：早鸟标签写出早鸟价；只有带 promoId 进来时�
   assert.doesNotMatch(stayDetail, /<k-chip v-if="d\.promo" tone="ochre" @click="openPromo"><text>早鸟价<\/text><\/k-chip>/)
   assert.match(stayDetail, /'早鸟 ¥' \+ promoPrice \+ '\/晚'/)
   const code = between(stayDetail, 'const promo = computed(', 'const showStory')
-  const run = (data, promoId, loadedRows) => new Function('computed', 'd', 'promoId', 'yuan', 'roomsLoaded', 'roomRows', 'periodDisplay', code + ';return { promo, promoPrice, rooms }')(
-    computed, ref(data), promoId, (fen) => String(Number(fen) / 100), ref(!!loadedRows), ref(loadedRows || []), periodDisplay)
+  const run = (data, promoId, loadedRows) => new Function('computed', 'd', 'promoId', 'yuan', 'roomsLoaded', 'roomRows', 'periodDisplay', 'roomPriceUnit', 'reservation', 'state', code + ';return { promo, promoPrice, rooms }')(
+    computed, ref(data), promoId, (fen) => String(Number(fen) / 100), ref(!!loadedRows), ref(loadedRows || []), periodDisplay, roomPriceUnit, ref(false), { guests: 1 })
   const data = { priceFromFen: 18000, roomTypes: [{ roomTypeId: 389, typeName: '早鸟大床房', priceFromFen: 20000 }, { roomTypeId: 390, typeName: '日常双床房', priceFromFen: 18000 }],
     promo: { promoId: 4, roomTypeId: 389, priceFen: 15000 }, promos: [{ promoId: 4, roomTypeId: 389, priceFen: 15000 }] }
-  const fromBird = run(data, 4)
+  // 日期适用情况由房型查询单独返回。只从房源概况拿到活动时不能先展示未经核实的优惠。
+  const loaded = [{ ...data.roomTypes[0], promo: true, promoApplied: true }, data.roomTypes[1]]
+  assert.deepEqual(run(data, 4).rooms.value.map(r => r.promoPrice), ['', ''])
+  assert.deepEqual(run(data, 4, [{ ...loaded[0], promoApplied: false }]).rooms.value.map(r => r.promoPrice), [''])
+  const fromBird = run(data, 4, loaded)
   assert.equal(fromBird.promoPrice.value, '150')
   assert.deepEqual(fromBird.rooms.value.map(r => r.promoPrice), ['150', ''])
   assert.deepEqual(run(data, 4, [data.roomTypes[1]]).rooms.value.map(r => r.promoPrice), [''])
-  const plain = run(data, 0)
+  const plain = run(data, 0, loaded)
   assert.equal(plain.promoPrice.value, '150')
   assert.deepEqual(plain.rooms.value.map(r => r.promoPrice), ['', ''], '没带 promoId 时预订页按日常价报价，不能在房型卡片上标早鸟价')
   // 老接口只有 promo、没有 promos 时照样能用

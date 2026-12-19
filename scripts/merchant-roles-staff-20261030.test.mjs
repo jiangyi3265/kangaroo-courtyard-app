@@ -1,3 +1,4 @@
+import { pendingStaffScope } from '../common/staff-scope.js'
 // 2026-10-30 商家需求（V63）员工端几页的回归（node --test，不构建、不发请求）。守住这几件事：
 //   · 业务页：换工主理人看到「线上任务审核」「商家岗位」（带待办数），小院主理人只有「线上任务报名审核」（10-30 去掉换工审核，五种身份的全表见 luna-staff-20261030.test.mjs），个数不同列数跟着变；换工主理人周报入口叫「招募周报」；
 //   · 线上任务审核页：按当前门店取本城需求，消息带来的门店先切过去；确认转发选人（一位 / 多位 / 没有人转平台）、退回必须写原因、代商家提交就地校验；
@@ -38,7 +39,7 @@ function runSetup(rel, stubs) {
   for (const n of ast.program.body.filter(n => n.type === 'ImportDeclaration')) for (const s of n.specifiers) sandbox[s.local.name] = () => new Promise(() => {})
   // Use synchronous production validation rather than the generic pending API stub.
   Object.assign(sandbox, genderPlan, { ensureSession: async () => {}, getSessionRevision: () => 0 })
-  Object.assign(sandbox, { ref: vue.ref, computed: vue.computed, watch: vue.watch, reactive: vue.reactive, onShow() {}, onHide() {}, onUnload() {}, onUnmounted() {}, onLoad() {}, onReachBottom() {}, onPullDownRefresh() {}, onMounted() {}, onBeforeUnmount() {}, getCurrentPages: () => [{}] }, stubs)
+  Object.assign(sandbox, { pendingStaffScope, ref: vue.ref, computed: vue.computed, watch: vue.watch, reactive: vue.reactive, onShow() {}, onHide() {}, onUnload() {}, onUnmounted() {}, onLoad() {}, onReachBottom() {}, onPullDownRefresh() {}, onMounted() {}, onBeforeUnmount() {}, getCurrentPages: () => [{}] }, stubs)
   vm.createContext(sandbox)
   const scope = vue.effectScope()
   scope.run(() => vm.runInContext(body, sandbox, { filename: rel + ':script-setup' }))
@@ -64,7 +65,7 @@ test('列表标签：退回只写前半句（后半句是说给商家的），�
   assert.equal(v.shortStatus(ROW), '待换工主理人核实')
   for (const t of [...v.INTAKE_TABS, ...v.SERVICE_TABS, ...v.CITY_TABS, ...v.MERCHANT_JOB_TABS]) if (t.status) assert.notEqual(v.statusTone(t.status), undefined)
   assert.equal(v.statusTone('unassigned'), 'red')
-  assert.equal(v.sourceText({ source: 'manager' }), '换工主理人代商家提交')
+  assert.equal(v.sourceText({ source: 'manager' }), '城市鼠代商家提交')
 })
 
 test('任务要点：佣金按分换算，空的不写；招募岗位写招募人数', () => {
@@ -184,12 +185,13 @@ test('列表：换页签时晚到的旧结果不覆盖新的；翻页接在后�
 
 // ---------------------------------------------------------------- 线上任务审核
 
-function intakeHarness({ staff = [{ userId: 5, name: '阿强' }], destination, stores = [{ storeId: 201, storeName: '海边咖啡' }], currentStore = 102, pick = () => 0, confirmOk = true, reason = '佣金没写清楚', page = 1 } = {}) {
+function intakeHarness({ staff = [{ userId: 5, name: '阿强' }], destination, stores = [{ storeId: 201, storeName: '海边咖啡' }], currentStore = 102, pick = () => 0, confirmOk = true, reason = '佣金没写清楚', page = 1, recruitment = true } = {}) {
   const log = { gets: [], posts: [], puts: [], toasts: [], gone: [], selected: [], confirms: [], backs: 0 }
   let boot = null, store = currentStore
   const s = vue.ref(page)
   const h = runSetup('pages/staff/intake.vue', {
     ...v, useRequestList,
+    recruitmentEnabled: vue.ref(recruitment), refreshFeatures: async () => {},
     useScreen: (n, opts) => { boot = opts.onLoad; return s },
     ensureSession: async () => {}, hasStaffAccess: { value: true }, currentStaffStoreId: () => store,
     selectStaffStore: async (id) => { log.selected.push(id); store = id },
@@ -204,7 +206,7 @@ function intakeHarness({ staff = [{ userId: 5, name: '阿强' }], destination, s
     toast: (m) => log.toasts.push(m), go: (u) => log.gone.push(u), back: () => { log.backs++ },
     confirm: async (t, c) => { log.confirms.push([t, c]); return confirmOk }, prompt: async () => reason, pickPaged: async (labels) => pick(labels),
     errText: (e, d) => (e && e.message) || d, absUrl: x => x,
-    uni: { pageScrollTo() {}, stopPullDownRefresh() {}, showLoading() {}, hideLoading() {} }
+    uni: { pageScrollTo() {}, stopPullDownRefresh() {}, showLoading() {}, hideLoading() {}, reLaunch: ({ url }) => log.gone.push(url) }
   })
   return { ...h, s, log, boot: async (q = {}) => { boot(q); await flush() } }
 }
@@ -341,6 +343,20 @@ test('商家岗位（?kind=jobs）：取派单列表，点开切到那家店的�
   h.run('openRow({ requestId: 9, storeId: 305 })')
   assert.deepEqual(h.log.gone, ['/pages/staff/jobs?storeId=305'])
   assert.match(h.template, /<view v-if="!jobsMode" class="req-head__act"/)
+})
+
+test('招聘关闭时商家岗位旧链接返回工作台，普通商家需求仍可审核', async (t) => {
+  const jobs = intakeHarness({ recruitment: false })
+  t.after(jobs.stop)
+  await jobs.boot({ kind: 'jobs', storeId: 305 })
+  assert.deepEqual(jobs.log.gets, [])
+  assert.deepEqual(jobs.log.selected, [])
+  assert.deepEqual(jobs.log.gone, ['/pages/staff/index'])
+  const requests = intakeHarness({ recruitment: false })
+  t.after(requests.stop)
+  await requests.boot()
+  assert.equal(requests.log.gets.at(-1)[0], '/app/staff/intake')
+  assert.deepEqual(requests.log.gone, [])
 })
 
 // ---------------------------------------------------------------- 商家服务人
@@ -582,6 +598,7 @@ const PERMS = { manager: { intake: ['view', 'edit', 'audit'], online: [] }, keep
 function businessHarness(role) {
   const log = { gone: [] }
   const h = runSetup('pages/staff/business.vue', {
+    recruitmentEnabled: vue.ref(true),
     ...v, R: { weekly: '/pages/manage/weekly', tasks: '/pages/manage/tasks', daily: '/pages/manage/daily', dashboard: '/pages/manage/dashboard', staffApplications: '/pages/staff/applications', staff: '/pages/staff/index', messages: '/pages/messages/index', profile: '/pages/profile/index' },
     useScreen: () => vue.ref(1), onlineStaff: { value: false }, merchantStaff: { value: false }, merchantService: { value: false }, cityLead: { value: false },
     staffCan: (item, action) => (PERMS[role][item] || ['view']).includes(action), currentStaffStore: { value: { roleCode: role, storeId: 102 } }, currentStaffStoreId: () => 102,
@@ -590,14 +607,20 @@ function businessHarness(role) {
   return { ...h, log }
 }
 
-test('业务页入口：换工主理人「线上任务审核 / 商家岗位 / 换工审核」带待办数；小院主理人只有「线上任务报名审核」；员工只有一个，列数跟着变', async (t) => {
+test('业务页入口：城市鼠商家审核、全部进度和商家需求审核，小院只审线上，员工审换工，角标与门店一致', async (t) => {
   const m = businessHarness('manager')
   t.after(m.stop)
   m.run("hub.value = { storeId: 102, role: 'manager', intakePending: 3, merchantJobsPending: 2 }")
   const entries = () => plain(m.run('reviewEntries.value.map(e => [e.label, e.badge || 0])'))
-  assert.deepEqual(entries(), [['商家需求审核', 3], ['商家岗位', 2], ['换工审核', 0]])
-  m.run('reviewEntries.value[0].open(); reviewEntries.value[1].open()')
-  assert.deepEqual(m.log.gone, ['/pages/staff/intake?storeId=102', '/pages/staff/intake?kind=jobs&storeId=102'])
+  assert.deepEqual(entries(), [['商家审核', 2], ['全部进度', 0], ['商家需求审核', 3]])
+  m.run('reviewEntries.value.forEach(item => item.open())')
+  assert.deepEqual(m.log.gone, ['/pages/staff/intake?kind=jobs&storeId=102', '/pages/staff/applications?storeId=102', '/pages/staff/intake?storeId=102'])
+  m.run('recruitmentEnabled.value = false')
+  assert.deepEqual(entries(), [['全部进度', 0], ['商家需求审核', 3]])
+  m.run('recruitmentEnabled.value = true')
+  assert.deepEqual(entries(), [['商家审核', 2], ['全部进度', 0], ['商家需求审核', 3]])
+  m.run('hub.value.storeId = 300')
+  assert.deepEqual(entries(), [['商家审核', 0], ['全部进度', 0], ['商家需求审核', 0]])
   assert.equal(m.run("daily.value.find(x => x.to === R.weekly)?.label"), '招募周报')
 
   const k = businessHarness('keeper')
@@ -623,7 +646,11 @@ test('工作台分支：两个新角色排在商家后面，显式引入、不�
   // 2026-11-01：城市工作台的分支多了条件（全部权限的城市负责人还能进日常），见 citylead-full-20261101.test.mjs
   for (const rel of ['pages/staff/index.vue', 'pages/staff/business.vue']) {
     const s = src(rel)
-    assert.match(s, /<k-merchant-work v-else-if="merchantStaff" \/>\n {2}<k-service-work v-else-if="merchantService"(?: active-tab="business")? \/>\n {2}<k-city-work v-else-if="cityLead && [^"]+" \/>\n {2}<template v-else>/, rel)
+    assert.match(s, /<k-merchant-work v-else-if="merchantStaff" \/>\s*<k-service-work v-else-if="merchantService"(?: active-tab="business")? \/>\s*<k-city-work v-else-if="cityLead && [^"]+" \/>/, rel)
+    if (rel.endsWith('business.vue')) {
+      assert.match(s, /<k-city-work v-else-if="areaBusiness" active-tab="business" \/>\s*<template v-else>/)
+      assert.match(s, /if \(areaBusiness.value\) return/)
+    } else assert.match(s, /<k-city-work v-else-if="cityLead && !cityLeadDaily" \/>\s*<template v-else>/)
     assert.match(s, /import KServiceWork from '\.\/components\/k-service-work\.vue'/, rel)
     assert.match(s, /import KCityWork from '\.\/components\/k-city-work\.vue'/, rel)
     assert.match(s, /import \{[^}]*\bmerchantService\b[^}]*\bcityLead\b[^}]*\} from '@\/common\/experience\.js'/, rel)

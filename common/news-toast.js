@@ -1,7 +1,7 @@
 // 前台新消息提示（内测反馈 2.0）：小程序 / 网页在前台时每 60 秒查一次未读数（轻量接口），
 // 比上次多了就再取最新 1 条，在顶栏下面露一条 3 秒的提示（一行，k-topbar 里渲染），点了去看那条消息。
 // 不做 WebSocket；切到后台（App onHide）就停，回到前台（onShow）再开。
-// 消息页、私信聊天页自己就在刷新，不再弹提示。
+// 消息页、私信聊天页、客服会话页自己就在刷新，不再弹提示。
 import { reactive } from 'vue'
 import { experience, refreshUnread } from './experience.js'
 import { apiMessages, apiMarkRead } from './api.js'
@@ -12,7 +12,7 @@ let timer = null
 let hideTimer = null
 let busy = false
 
-const QUIET = /^pages\/(messages\/index|community\/chat)$/
+const QUIET = /^pages\/(messages\/index|community\/chat|notice\/care-(chat|desk)|stays\/booking-chat)$/
 
 async function tick() {
   if (busy || !experience.account || experience.account.preview) return

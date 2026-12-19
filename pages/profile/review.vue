@@ -38,6 +38,40 @@
         </view>
       </view>
       </view>
+      <!-- 同一接待人只评一次，文字评语始终内部可见。 -->
+      <view v-if="host" class="q-list host-rate">
+        <view class="q">
+          <view class="q__head">
+            <image v-if="host.avatar" class="host-rate__ava" :src="absUrl(host.avatar)" mode="aspectFill" />
+            <view v-else class="host-rate__ava host-rate__ava--empty"><k-icon name="user" :size="12" color="muted" /></view>
+            <text class="q__title">{{ sameMouse ? '给城市鼠' : '给当地主理人' }}{{ ratedName ? '「' + ratedName + '」' : '' }}打分</text>
+          </view>
+          <text v-if="sameMouse" class="host-rate__sub">星级会匿名计入岗位详情的城市鼠服务均分，文字评语不公开。</text>
+          <text v-else class="host-rate__sub">这项打分不公开，只用于主理人服务考核。</text>
+          <view class="q__stars">
+            <view v-for="n in 5" :key="n" class="q__star" hover-class="k-press" @click="setHostStar(n)"><k-icon name="star" :size="28" color="ochre" :fill="n <= hostStars" /></view>
+            <text class="q__level" :class="{ on: hostStars > 0 }">{{ starLabels[hostStars] }}</text>
+          </view>
+          <view class="q__box">
+            <textarea v-if="editingIdx === HOST_IDX" v-model="hostComment" class="q__area" auto-height :maxlength="200" placeholder="对主理人想说的话（选填）" placeholder-class="k-placeholder" :focus="true" auto-focus @blur="hostComment = $event.detail.value; onAreaBlur(HOST_IDX)" />
+            <view v-else class="q__area review-area-idle" hover-class="k-press" @click="editingIdx = HOST_IDX"><text :class="{ 'k-placeholder': !hostComment }">{{ hostComment || '对主理人想说的话（选填）' }}</text></view>
+            <text class="q__counter">{{ hostComment.length }}/200</text>
+          </view>
+        </view>
+      </view>
+      <view v-if="cityMouse && !sameMouse" class="q-list host-rate">
+        <view class="q">
+          <view class="q__head">
+            <image v-if="cityMouse.avatar" class="host-rate__ava" :src="absUrl(cityMouse.avatar)" mode="aspectFill" />
+            <text class="q__title">给城市鼠{{ cityMouse.name ? '「' + cityMouse.name + '」' : '' }}打分（选填）</text>
+          </view>
+          <text class="host-rate__sub">星级会匿名计入岗位详情的城市鼠服务均分。没有接触过可以跳过。</text>
+          <view class="q__stars">
+            <view v-for="n in 5" :key="n" class="q__star" hover-class="k-press" @click="mouseStars = n"><k-icon name="star" :size="28" color="ochre" :fill="n <= mouseStars" /></view>
+            <text class="q__level" :class="{ on: mouseStars > 0 }" @click="mouseStars = 0">{{ mouseStars ? '清除' : '未评分' }}</text>
+          </view>
+        </view>
+      </view>
       <!-- 2026-10-17 改版 R2：住宿评价可以晒照片（选填，最多 9 张），显示在小院「住过的家人评价」里；岗位和住宿评价均可使用 -->
       <!-- 11-18 第三轮返修：照片和视频合成一张卡；还没加照片时两个格子并排，加了照片再上下排 -->
       <view v-if="canPhoto" class="media-card" :class="{ 'is-compact': !reviewPics.length }">
@@ -289,10 +323,26 @@ const previewPic = (i) => uni.previewImage({ urls: reviewPics.value.map(x => x.i
 const editingIdx = ref(-1)
 // 直接点另一项时，新一项的点击可能先于旧一项的失焦到达，只收回自己那一项
 const onAreaBlur = (i) => { if (editingIdx.value === i) editingIdx.value = -1 }
+// 12-04 主人：岗位（换工）评价时给这家店的换工主理人打分；待评价里有 host 才显示，hostStars 必填 1–5
+const HOST_IDX = 99
+const hostStars = ref(0)
+const mouseStars = ref(0)
+const cityMouse = computed(() => target.value?.bizType === 'application' && target.value.cityMouse?.userId ? target.value.cityMouse : null)
+const hostComment = ref('')
+const host = computed(() => {
+  const t = target.value
+  return t && t.bizType === 'application' && t.host && t.host.userId ? t.host : null
+})
+const setHostStar = (n) => { hostStars.value = n }
+const sameMouse = computed(() => !!cityMouse.value && String(cityMouse.value.userId) === String(host.value?.userId))
+const ratedName = computed(() => sameMouse.value ? cityMouse.value.name : host.value?.name)
 function resetQuestions(bizType) {
   editingIdx.value = -1
   reviewPics.value = []
   reviewVideo.value = null
+  hostStars.value = 0
+  mouseStars.value = 0
+  hostComment.value = ''
   questions.value = (QUESTIONS[bizType] || QUESTIONS.application).map(([title, short]) => ({ title, short, stars: 0, label: starLabels[0], text: '' }))
 }
 resetQuestions(query.bizType)
@@ -337,6 +387,8 @@ async function submitReview() {
   if (!target.value) return toast('请先选择要评价的订单')
   const miss = questions.value.findIndex(x => !x.stars)
   if (miss >= 0) return toast(`第 ${miss + 1} 项还没打分`)
+  if (host.value && !hostStars.value) return toast(sameMouse.value ? '给城市鼠打个分吧' : '给当地主理人打个分吧')
+  if (hostComment.value.length > 200) return toast('给主理人的话不超过 200 字')
   if (content.value.length > 1000) return toast('评价内容不超过 1000 字')
   if (picUploading.value) return toast('照片还在上传，请稍等')
   if (videoUploading.value) return toast('视频还在上传，请稍等')
@@ -348,6 +400,14 @@ async function submitReview() {
     }
     if (canPhoto.value && reviewPics.value.length) payload.images = reviewPics.value.map(x => x.url)
     if (canPhoto.value && reviewVideo.value) payload.videos = [{ url: reviewVideo.value.url, cover: reviewVideo.value.cover }]
+    if (host.value) { payload.hostStars = hostStars.value; payload.hostComment = hostComment.value.trim() }
+    if (cityMouse.value && (sameMouse.value || mouseStars.value)) {
+      payload.cityMouseId = cityMouse.value.userId
+      payload.cityMouseStars = sameMouse.value ? hostStars.value : mouseStars.value
+    }
+    // 告诉服务端页面上打分的是哪位主理人（0 = 没显示主理人）：打开评价页后门店换了负责人，服务端会拒绝并请用户重新打开，
+    // 不会把给原负责人的分和评语记到接任者名下
+    if (target.value.bizType === 'application') payload.hostUserId = host.value ? Number(host.value.userId) || 0 : 0
     const res = await apiWriteReview(payload)
     toast((res.data && res.data.message) || '评价已提交')
     // 之前落到评价管理的「待评价」页签，刚写的评价已不在那里，看起来像没提交上；现在直接落到「已发布」
@@ -993,4 +1053,8 @@ async function onSecondary() {
   .k-page.review .polish__title { font-size:14px;line-height:20px; }
   .k-page.review .polish__sub { font-size:11px; }
 }
+/* 12-04 给换工主理人打分：和上面问卷卡同一套，头像 18 圆代替题号 */
+.k-page.review .host-rate__ava { width:18px;height:18px;border-radius:50%;flex-shrink:0;background:var(--k-fill); }
+.k-page.review .host-rate__ava--empty { display:flex;align-items:center;justify-content:center; }
+.k-page.review .host-rate__sub { display:block;margin-top:6px;font-size:12px;line-height:18px;color:var(--k-muted); }
 </style>

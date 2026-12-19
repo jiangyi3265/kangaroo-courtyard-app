@@ -29,6 +29,83 @@ function setup(overrides={}) {
   return {ctx,hooks,toasts,run:s=>vm.runInContext(s,ctx),switch(id){revision++;ctx.experience.account=id?{id}:null},stop(){hooks.unmount?.();scope.stop()}}
 }
 
+test('简历概览跟随我的头像，保留独立生活照且不会把账号头像写进简历',async t=>{
+  const saved=[]
+  const h=setup({
+    absUrl:path=>path?.startsWith('/')?'https://assets.example'+path:path,
+    apiResumeBasic:async body=>{saved.push(body);return {data:{resume:body}}}
+  })
+  t.after(h.stop)
+  const page=fs.readFileSync(new URL('../pages/profile/resume.vue',import.meta.url),'utf8')
+  const render=vue.compile(page.match(/<image [^>]*class="resume-person__avatar"[^>]*>/)[0],{isCustomElement:tag=>tag==='image'})
+  const view=vue.proxyRefs(h.run('({resumeAvatar,form,absUrl,experience})'))
+  const avatar=()=>render(view,[]).props.src
+  assert.equal(avatar(),'/static/media/profile-avatar.jpg')
+  h.ctx.experience.account.avatar='/profile/a.jpg'
+  assert.equal(avatar(),'https://assets.example/profile/a.jpg')
+  assert.equal(h.run('savePayload(2).lifePhotoUrl'),'')
+  h.run("apply({resume:{lifePhoto:'portrait-a',lifePhotoUrl:'/private/photo'}})")
+  h.ctx.experience.account={id:1,avatar:'https://assets.example/b.jpg'}
+  assert.equal(avatar(),'https://assets.example/b.jpg')
+  h.run('s.value=2')
+  await h.run('save()')
+  assert.equal(saved[0].lifePhoto,'portrait-a')
+  assert.equal(saved[0].lifePhotoUrl,'/private/photo')
+  assert.equal('avatar' in saved[0],false)
+  h.ctx.experience.account.avatar=''
+  assert.equal(avatar(),'https://assets.example/private/photo')
+  h.switch(2)
+  assert.equal(avatar(),'/static/media/profile-avatar.jpg')
+  h.ctx.experience.account.avatar='/profile/c.jpg'
+  assert.equal(avatar(),'https://assets.example/profile/c.jpg')
+  h.switch(null)
+  assert.equal(avatar(),'/static/media/profile-avatar.jpg')
+})
+
+test('新简历、空值不默认性别，老简历照常读取',t=>{
+  const h = setup()
+  t.after(h.stop)
+  assert.equal(h.run('form.gender'), '')
+  for (const gender of ['男','女','其他',null]) {
+    h.ctx.gender = gender
+    h.run('apply({resume:{gender}})')
+    assert.equal(h.run('form.gender'), gender || '')
+  }
+})
+test('换工、兼职、全职、培训各自进入自己的表单，旧培训不计入全职',async t=>{
+  const h = setup()
+  t.after(h.stop)
+  for (const [i,kind] of ['volunteer','parttime','fulltime','training'].entries()) {
+    h.run('openExps(' + i + ')')
+    assert.equal(h.run('expForm.kind'),kind)
+    assert.equal(h.run('expForm.open'),true)
+    h.run('onBack()')
+  }
+  h.run("apply({exps:[{kind:'training',title:'培训'},{kind:'fulltime',title:'全职'},{kind:'training',title:'技能'}]}); openExps(2)")
+  assert.equal(h.run('expStats.value[2].num'),1)
+  assert.equal(h.run('trainingCount.value'),2)
+  assert.equal(h.run('career.value[0].title'),'全职')
+  assert.equal(h.run('career.value.length'),1)
+})
+test('上传作品与近照使用各自的类别，选择失败可重试，取消不提示',async t=>{
+  const calls = []
+  const h = setup({pickPersonalMedia:async()=>null, uploadTo:async(url,path,args)=>{
+    calls.push([url,args.kind])
+    return {data:{key:args.kind,url:path}}
+  }})
+  t.after(h.stop)
+  await h.run("addResumeMedia('video')")
+  assert.deepEqual(h.toasts,[])
+  h.ctx.pickPersonalMedia=async()=>{throw Error('相机不可用')}
+  await h.run("addResumeMedia('video')")
+  assert.deepEqual(h.toasts,['相机不可用'])
+  h.ctx.pickPersonalMedia=async kind=>'file://'+kind
+  for(const kind of ['video','image','portrait']) await h.run("addResumeMedia('"+kind+"')")
+  assert.deepEqual(calls.map(c=>c[1]),['video','image','portrait'])
+  assert.ok(calls.every(c=>c[0]==='/app/resume/media'))
+  assert.equal(h.run('form.lifePhoto'),'portrait')
+  assert.equal(h.run('form.media.length'),2)
+})
 test('旧账号慢简历响应不能覆盖新账号姓名电话',async t=>{
   const pending=deferred(),h=setup({apiResume:()=>pending.promise});t.after(h.stop)
   const old=h.run('load()');h.switch(2);h.ctx.apiResume=async()=>result('乙');await h.run('load()')
@@ -64,7 +141,7 @@ test('选文件期间切账号，不得把文件上传到新账号',async t=>{
   assert.deepEqual(uploads,[]);assert.deepEqual(h.toasts,[])
 })
 test('上传完成晚于账号切换时不把原账号私有图片写入新草稿',async t=>{
-  const pending=deferred(),h=setup({chooseImage:async()=>'/test/image.jpg',uploadTo:()=>pending.promise});t.after(h.stop)
+  const pending=deferred(),h=setup({pickPersonalMedia:async()=>'/test/image.jpg',uploadTo:()=>pending.promise});t.after(h.stop)
   const old=h.run("addResumeMedia('portrait')");await flush();h.switch(2)
   pending.resolve({data:{key:'old-account-private-photo',url:'/private/old'}});await old
   assert.equal(h.run('form.lifePhoto'),'');assert.deepEqual(h.toasts,[])
@@ -121,7 +198,7 @@ test('读取已有简历失败时拦住空表提交，重试后保留已有照�
 
 test('保存一段经历时转去编辑另一段，原回包保留新打开的编辑表',async t=>{
   const pending=deferred(),h=setup({apiResumeEditExp:()=>pending.promise})
-  t.after(h.stop);h.run("s.value=4;openExpForm({expId:1,title:'第一段'})")
+  t.after(h.stop);h.run("s.value=4;tab.value=0;openExpForm({expId:1,title:'第一段'})")
   const first=h.run('saveExp()');h.run("openExpForm({expId:2,title:'第二段'})")
   pending.resolve(result('甲'));await first
   assert.equal(h.run('expForm.open'),true);assert.equal(h.run('expForm.title'),'第二段')
@@ -137,7 +214,7 @@ test('导入识别期间手动输入的城市不会被识别结果覆盖，其�
 
 test('选简历作品时连续点添加只打开一次选择器，取消后可以重新选择',async t=>{
   const pick=deferred();let opens=0
-  const h=setup({chooseImage:()=>{opens++;return pick.promise}})
+  const h=setup({pickPersonalMedia:()=>{opens++;return pick.promise}})
   t.after(h.stop)
   const first=h.run("addResumeMedia('photo')"),second=h.run("addResumeMedia('photo')")
   pick.resolve(null);await Promise.all([first,second]);assert.equal(opens,1)

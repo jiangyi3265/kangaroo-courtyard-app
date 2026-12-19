@@ -83,7 +83,9 @@ test('(a1) 员工端、用户发起都能在地图上选集合点：只在小程
   for (const [name, src] of [['员工端', staff], ['用户发起', mine]]) {
     const t = tplOf(src)
     // 2026-11-03 主人：地点和地图位置合成一行 —— 点地点那一行就打开微信地图选点（名称、地址、坐标一起填）；网页版没有地图，直接写文字
-    assert.match(t, /@click="pickPlace"/, name)
+    assert.match(t, /@click="pickPlace"|@click="pickLegacyPlace"/, name)
+    // 12-04 员工端：地点行先看是不是锁着（店家改合作店活动、已报名的特殊场地），没锁照样打开地图选点；锁着的已报名旧活动原来没标地图位置的可以补标（地点文字不变）
+    if (/@click="pickLegacyPlace"/.test(t)) assert.match(src, /const pickLegacyPlace = \(\) => \(placeLocked\.value \? \(meetAddable\.value \? addMeetPoint\(\) : toast\(.*\)\) : pickPlace\(\)\)/, name)
     assert.doesNotMatch(t, /@click="pickMeetPoint"|在地图上选集合点（选填）/, name)
     assert.match(src, /uni\.chooseLocation\(\{ \.\.\.\(meet\.value \|\| \{\}\), success: resolve, fail: reject \}\)/, name)
     const fn = between(src, 'async function pickPlace() {', '\n}\n')
@@ -99,7 +101,7 @@ test('(a1) 员工端、用户发起都能在地图上选集合点：只在小程
     assert.match(src, /meet\.value = validPoint\(a\.meetLat, a\.meetLng\)\n\s+hadMeet = !!meet\.value/, name)
   }
   // 员工端草稿也存地图位置；「更换封面」那种整条保存不带坐标（服务端不动原来的点）
-  assert.match(staff, /intro: intro\.value, meet: meet\.value \}\)/)
+  assert.match(staff, /intro: intro\.value, meet: meet\.value(?:, meetAdded: (?:sameMeet\(meet\.value, addedMeet\)|addedHere\(\))(?:, locTouched, locBase)?)? \}\)/)
   // 2026-11-03：「相册管理（更换封面）」并进「修改活动」，那条单独换封面的整条保存（editPayload / changeCover）已删掉
   assert.doesNotMatch(staff, /const editPayload = |async function changeCover/)
 })
@@ -168,12 +170,12 @@ test('(c) 活动列表起步城市：社区选过的优先，没选过跟首页�
 
 // ---------------------------------------------------------------- (d) 住客群
 
-test('(d) 订单页没有群码：只写一句话 + 大号「联系门店」，不再显示「门店未设有效期」和长按保存', () => {
+test('(d) 订单页未开放或没有群码时可刷新和联系门店，不展示有效期与保存说明', () => {
   const t = tplOf(order)
-  const withQr = between(t, '<template v-if="group.qrUrl">', '</template>')
+  const withQr = between(t, '<template v-if="group.open && group.qrUrl">', '</template>')
   assert.match(withQr, /\{\{ qrNote \}\}/)
   assert.match(withQr, /无法识别二维码？/)
-  assert.match(t, /<view v-else class="no-qr"><text class="no-qr__text">门店暂未提供住客群，可点「联系门店」<\/text><k-button size="lg" block icon="phone" @click="callStore">联系门店<\/k-button><\/view>/)
+  assert.match(t, /<view v-else class="no-qr"><text class="no-qr__text">门店暂未提供有效群码，可刷新或联系门店<\/text><k-button size="lg" block type="outline" @click="refreshGroup">刷新群码<\/k-button><k-button size="lg" block icon="phone" @click="callStore">联系门店<\/k-button><\/view>/)
   const outside = t.replace(withQr, '').replace(/<!--[\s\S]*?-->/g, '')
   assert.doesNotMatch(outside, /qrNote|长按保存|expireText/)
   assert.doesNotMatch(between(order, 'const expireText = computed(', '\n'), /门店暂未提供/)

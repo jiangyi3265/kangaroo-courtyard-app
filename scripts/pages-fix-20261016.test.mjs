@@ -107,7 +107,7 @@ test('可点的 view 有按压反馈（hover-class）', async () => {
   hc(list, /class="bell" :class="\{ on: notify \}" hover-class="k-press" @click="openSubscribe"/)
   hc(filter, /class="job-card" hover-class="k-press-s" @click="openJob\(job\)"/)
   hc(await read('../pages/stays/list.vue'), /class="entry-search" hover-class="k-press" @click="search"/)
-  hc(await read('../pages/staff/index.vue'), /class="stat" hover-class="k-press-s" @click="openOverview\(it\)"/)
+  hc(await read('../pages/staff/index.vue'), /class="stat" :aria-disabled="pendingScope" hover-class="k-press-s" @click="openOverview\(it\)"/)
   hc(await read('../pages/profile/benefits.vue'), /class="benefit-row" hover-class="k-press" @click="openBenefit\(benefitItem\)"/)
   hc(await read('../pages/notice/index.vue'), /class="notice-row" hover-class="k-press" @click="openItem\(item\)"/)
   // 小程序的 text 不支持 hover-class：可点的东西用 view

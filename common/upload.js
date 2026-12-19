@@ -1,16 +1,16 @@
 // 文件上传：选图 / 选文件后以 multipart 上传（带 X-App-Token），返回后端回包的 data。
 // 后端返回的图片地址是相对路径（/profile/…、/kangaroo/file/private?…），显示前用 absUrl 补上接口域名。
 import { API_BASE } from './config.js'
-import { getToken } from './request.js'
+import { getToken, staffRequestHeaders } from './request.js'
 
 export const absUrl = (path) => {
   const p = String(path || '')
   return /^\/(profile|kangaroo)\//.test(p) ? API_BASE + p : p
 }
 
-export function uploadTo(url, filePath, formData = {}) {
+export function uploadTo(url, filePath, formData = {}, options = {}) {
   return new Promise((resolve, reject) => {
-    const token = getToken()
+    const token = options.auth === false ? '' : getToken()
     uni.uploadFile({
       url: API_BASE + url,
       filePath,
@@ -21,14 +21,25 @@ export function uploadTo(url, filePath, formData = {}) {
       success: (res) => {
         let body = null
         try { body = typeof res.data === 'string' ? JSON.parse(res.data) : res.data } catch (e) { body = null }
-        if (body && body.code === 200) resolve(body)
+        const status = Number(res.statusCode) || 0
+        if (body && body.code === 200 && (!status || (status >= 200 && status < 300))) resolve(body)
         else {
           const err = new Error((body && body.msg) || '上传失败')
           err.code = body ? body.code : -1
+          err.httpStatus = status
           reject(err)
         }
       },
-      fail: () => reject(new Error('网络连接失败，请检查网络后重试'))
+      fail: (e) => {
+        // 微信错误信息可能含本机文件路径，仅向页面传递错误类别。
+        const reason = String(e?.errMsg || '')
+        const err = new Error('网络连接失败，请检查网络后重试')
+        if (/no such file|file not (?:found|exist)|file does not exist|fail(?:ed)? to (?:open|read) file|enoent|文件不存在/i.test(reason)) err.uploadFailure = 'file'
+        else if (/cancel|abort/i.test(reason)) err.uploadFailure = 'cancel'
+        else if (/url not in domain|domain list|certificate|ssl|permission denied/i.test(reason)) err.uploadFailure = 'access'
+        else if (/network|time[ -]?out|timed out|connection|socket|err_internet_disconnected|网络/i.test(reason)) err.uploadFailure = 'network'
+        reject(err)
+      }
     })
   })
 }
@@ -133,9 +144,17 @@ export function readSmallText(filePath) {
 /** 下载需要登录的文件（带 X-App-Token）并打开：小程序 downloadFile + openDocument；H5 取回后另存。失败时 reject 的消息就是服务端给的原因 */
 export function downloadDoc(path, fileType, filename) {
   const token = getToken()
+  const scope = staffRequestHeaders(path)
+  const headers = token ? { ...scope, 'X-App-Token': token } : {}
+  const stillCurrent = () => {
+    const now = staffRequestHeaders(path)
+    return token === getToken() && scope['X-Staff-Workspace'] === now['X-Staff-Workspace'] && scope['X-Staff-Role'] === now['X-Staff-Role']
+      && scope['X-Message-Scope'] === now['X-Message-Scope']
+  }
+  const changed = () => new Error('账号或工作身份已切换，请重新下载')
   return new Promise((resolve, reject) => {
     // #ifdef H5
-    fetch(API_BASE + path, { headers: token ? { 'X-App-Token': token } : {} })
+    fetch(API_BASE + path, { headers })
       .then(async (r) => {
         const ct = r.headers.get('Content-Type') || ''
         const b = await r.blob()
@@ -147,6 +166,7 @@ export function downloadDoc(path, fileType, filename) {
         return b
       }, () => { throw new Error('网络连接失败，请检查网络后重试') })
       .then((b) => {
+        if (!stillCurrent()) throw changed()
         const a = document.createElement('a')
         a.href = URL.createObjectURL(b)
         a.download = filename || 'report.' + fileType
@@ -159,15 +179,21 @@ export function downloadDoc(path, fileType, filename) {
     // #ifndef H5
     uni.downloadFile({
       url: API_BASE + path,
-      header: token ? { 'X-App-Token': token } : {},
+      header: headers,
       success: async (r) => {
         // 先看回来的是不是错误 JSON（状态码 200 也可能是），是就把服务端原因交给页面，而不是一律"打开文件失败"
         const msg = downloadError(await readSmallText(r.tempFilePath), '')
+        if (!stillCurrent()) return reject(changed())
         if (msg) return reject(new Error(msg))
         if (r.statusCode !== 200) return reject(new Error(`下载失败（HTTP ${r.statusCode}）`))
         uni.openDocument({ filePath: r.tempFilePath, fileType, showMenu: true, success: () => resolve(), fail: () => reject(new Error('文件已下载，但打开失败，请稍后重试')) })
       },
-      fail: () => reject(new Error('网络连接失败，请检查网络后重试'))
+      fail: (error) => {
+        const reason = String(error?.errMsg || '')
+        if (/cancel|abort/i.test(reason)) return reject(new Error('已取消下载'))
+        if (/url not in domain|domain list/i.test(reason)) return reject(new Error('下载域名未配置，请联系管理员'))
+        reject(new Error('网络连接失败，请检查网络后重试'))
+      }
     })
     // #endif
   })

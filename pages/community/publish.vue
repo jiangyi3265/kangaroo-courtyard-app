@@ -25,7 +25,7 @@
             <view class="exp-hint__row"><k-icon name="info" :size="16" color="red" /><text class="exp-hint__title">还没有可以用来分享的岗位经历</text></view>
             <text class="exp-hint__sub">{{ expHintSub }}</text>
             <text class="exp-hint__sub">简历里自己填写的经历、活动报名不能作为经验分享的依据</text>
-            <view class="exp-hint__links"><view v-if="expOff.length" class="exp-hint__link" hover-class="k-press" @click="s = 3"><text>查看原因</text><k-icon name="chevron-right" :size="14" color="red" /></view><view class="exp-hint__link" hover-class="k-press" @click="goJobs"><text>去找机会</text><k-icon name="chevron-right" :size="14" color="red" /></view></view>
+            <view class="exp-hint__links"><view v-if="expOff.length" class="exp-hint__link" hover-class="k-press" @click="s = 3"><text>查看原因</text><k-icon name="chevron-right" :size="14" color="red" /></view><view v-if="recruitmentEnabled" class="exp-hint__link" hover-class="k-press" @click="goJobs"><text>去找机会</text><k-icon name="chevron-right" :size="14" color="red" /></view></view>
           </view>
         </template>
 
@@ -169,7 +169,7 @@
         <!-- 2026-10-16：「换工日记」改名「经验分享」，换宿、兼职、全职的经历都能发（服务端 experiences 的口径）；
              反馈 2.0：已到岗还没做完的也算（和简历「平台记录」一致），暂时不能用的报名灰着列出来、写明原因 -->
         <view class="experience-tip"><view><text class="experience-tip__title">发布“经验分享”需关联一段岗位经历</text><text class="experience-tip__sub">已到岗或已完成的换工、兼职、全职都可以</text></view><view class="tip-ico"><k-icon name="clipboard-check" :size="28" color="red" /></view></view>
-        <view class="experience-head"><text class="section-title">选择经历</text><view class="k-row k-gap4" hover-class="k-press" @click="goJobs"><text class="experience-link">去找机会</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view>
+        <view class="experience-head"><text class="section-title">选择经历</text><view v-if="recruitmentEnabled" class="k-row k-gap4" hover-class="k-press" @click="goJobs"><text class="experience-link">去找机会</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view>
         <!-- 之前按标题选，同一个岗位做过两次会两条一起选中；现在按报名编号选 -->
         <view v-for="item in experiences" :key="item.appId" class="experience-card" hover-class="k-press-s" @click="selected = item.appId">
           <image class="experience-img" :src="item.img" mode="aspectFill" />
@@ -179,7 +179,7 @@
         </view>
         <!-- 11-18 返修：经历还没加载完时放两张骨架卡，不再下面一大片空白 -->
         <template v-if="!expLoaded && !expFailed"><view v-for="n in 2" :key="'sk' + n" class="exp-skel" /></template>
-        <view v-if="expLoaded && !experiences.length" class="empty-experience"><view class="empty-ico"><k-icon name="briefcase" :size="32" color="red" /></view><text class="empty-experience__title">还没有可用的岗位经历</text><text class="empty-experience__sub">换工、兼职、全职到岗后，就可以分享你的经历</text><k-button type="outline" size="sm" @click="goJobs">去寻找机会</k-button></view>
+        <view v-if="expLoaded && !experiences.length" class="empty-experience"><view class="empty-ico"><k-icon name="briefcase" :size="32" color="red" /></view><text class="empty-experience__title">还没有可用的岗位经历</text><text class="empty-experience__sub">换工、兼职、全职到岗后，就可以分享你的经历</text><k-button v-if="recruitmentEnabled" type="outline" size="sm" @click="goJobs">去寻找机会</k-button></view>
         <!-- 暂时还不能用的报名：灰着显示、不能选，写明原因（服务端 unavailable；老接口没有这一项就不显示） -->
         <template v-if="expOff.length">
           <text class="experience-off-head">暂时还不能用</text>
@@ -225,6 +225,7 @@
 </template>
 
 <script setup>
+import { recruitmentEnabled } from '@/common/features.js'
 import PublishConsent from './components/publish-consent.vue'
 import { restoreSchedule, checkSchedule } from './buddy-schedule.js'
 import { normalizeClock } from '@/common/manual-time.js'
@@ -258,7 +259,7 @@ import { TONES } from '@/common/post-share.js'
 import R from '@/common/routes.js'
 import { listDrafts, saveLocalDraft, removeLocalDraft, migrateLocalDrafts } from '@/common/local-drafts.js'
 import { PUBLISH_TYPES, PUBLISH_KIND, JOB_CHIPS, BUDDY_CATS, CAT_KEY, restoreType, typeOfKind } from './community-feed.js'
-import { openLinkPicker, restoreLink, linkFromQuery, linkPayload, rememberPublished, publishedUrl, DIARY_AUTO_LINK_HINT } from './post-link.js'
+import { openLinkPicker, restoreLink, linkFromQuery, buddyDraft, linkPayload, rememberPublished, publishedUrl, DIARY_AUTO_LINK_HINT } from './post-link.js'
 
 let needPhoneOnly = false
 let formVersion = 0
@@ -273,11 +274,20 @@ const s = useScreen(4, {
     // 2026-10-18：从岗位「寻伴同行」进来（?kind=buddy&linkType=job&linkId=…）：「关联帖子」先选好这个岗位；
     // 之后本机有草稿、点了「恢复草稿」的，以草稿里的为准（applyDraft 整个换掉），丢弃草稿的照旧保留这个岗位
     const preLink = linkFromQuery(q)
-    if (preLink) link0.value = preLink
+    if (preLink && (preLink.type !== 'job' || recruitmentEnabled.value)) link0.value = preLink
     migrateDraft()
     activeDraftId = String(q?.draftId || '')
     const saved=readDraft()
     if(saved)restoreDraft(saved)
+    else {
+      const draft = buddyDraft(q, preLink)
+      if (draft && !title.value && !body.value && !categoryText.value) {
+        title.value=draft.title
+        body.value=draft.body
+        categoryText.value=draft.category
+        if(draft.city) city.value=draft.city
+      }
+    }
   }
 })
 
@@ -415,8 +425,11 @@ async function pickLink() {
   link0.value = res === 'none' ? null : restoreLink(res)
 }
 const clearLink = () => { link0.value = null }
+watch(recruitmentEnabled, enabled => {
+  if (!enabled && link0.value?.type === 'job') clearLink()
+})
 // 没选关联时卡上的副标题：经验分享写明不选会自动关联经历的岗位（2026-10-17 r2）
-const linkSub = computed(() => (type.value === '经验分享' ? DIARY_AUTO_LINK_HINT : '关联小院 / 门店、岗位、活动或自己的另一篇帖子，读者可直接打开'))
+const linkSub = computed(() => (type.value === '经验分享' ? DIARY_AUTO_LINK_HINT : recruitmentEnabled.value ? '关联小院 / 门店、岗位、活动或自己的另一篇帖子，读者可直接打开' : '关联小院、门店、活动或自己的另一篇帖子'))
 // ---------------- 草稿（只存本机一份） ----------------
 // 之前打开发布页静默填回草稿、又没有丢弃的地方，看起来像「自动保存、删不掉」；只有图片的草稿也恢复不出来；
 // 草稿键不分账号，同一台手机换账号会看到上一个账号的草稿。现在（照员工活动草稿 staff/activities.vue 的做法）：
@@ -465,7 +478,7 @@ function applyDraft(d) {
   genderLimit.value = keyIn(GENDER_LIMITS, d.genderLimit)
   tone.value = keyIn(TONES, d.tone)
   // 老草稿存的是自己的报名 / 住宿订单（d.ref），新版不再用，不恢复；只认支持的公开对象
-  link0.value = restoreLink(d.link)
+  link0.value = d.link?.type === 'job' && !recruitmentEnabled.value ? null : restoreLink(d.link)
   expType.value = EXP_TYPES.some(j => j.key === d.expType) ? d.expType : ''
   act.value = restoreSchedule(d.act, shiftDate(todayCn(), 2))
   const n = Number(d.people)

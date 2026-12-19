@@ -15,7 +15,7 @@
 	export default {
 		onLaunch: function(options) {
 			// 冷启动用本机令牌恢复登录态；令牌失效时静默回到游客态，不打断启动
-			ensureSession()
+			ensureSession({ launch: options || {} })
 			noteInviter(options, ensureSession)
 			// #ifdef MP-WEIXIN
 			watch(subscriptionScope, () => visitSubscriptions.warm(), { immediate: true })
@@ -71,6 +71,7 @@
 <style lang="scss">
 	@import './styles/theme.scss';
 	@import './styles/user-surface.scss';
+	@import './styles/staff-surface.scss';
 	/* #ifdef MP-WEIXIN */
 	/* 返回拦截用的隐形 page-container（见 common/back-guard.js）显示时，微信基础库会给页面 body 写行内样式
 	   position: fixed + top: -滚动距离 来锁住页面滚动（togglePageScroll）——结果所有带返回箭头的页内分屏都滑不动：

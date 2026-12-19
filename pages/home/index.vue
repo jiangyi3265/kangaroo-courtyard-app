@@ -3,28 +3,32 @@
   <page-meta :page-style="dateOpen || skillOpen || noticePopup.show ? 'overflow: hidden' : ''" />
   <!-- page-meta 必须是页面第一个节点。日历、技能弹框、公告弹窗开着时锁住页面滚动：弹框里的 scroll-view 不能用 catchtouchmove 拦（拦了它自己也滑不动），之前在那块拖动会带着后面的页面一起滚；只在小程序里加：H5 的 page-meta 关弹窗时清不掉这条样式，顶栏会从此不吸顶 -->
   <!-- #endif -->
-  <view class="k-page home-page" :class="$userSurface">
+  <view v-if="opening" class="home-opening">
+    <text>{{ openingError || '正在恢复上次的身份…' }}</text>
+    <button v-if="openingError" class="home-retry" @click="enterHome">重新进入</button>
+  </view>
+  <view v-else class="k-page home-page" :class="$userSurface">
     <template v-if="s === 1 || !recruitmentEnabled">
       <k-topbar :bg="atTop ? 'var(--k-top)' : ''">
         <!-- 小程序里具名插槽的内容外面会多包一层，两个并排的块要自己包进一个横排容器，否则城市会掉到第二行 -->
-        <template #left><view class="home-nav"><view class="brand"><image class="brand__logo" src="/static/user-icons/travel-roo.svg" mode="aspectFit" /><text class="brand__name">袋鼠青年旅行</text></view><view class="location" hover-class="home-soft-press" aria-role="button" :aria-label="'切换城市，当前' + city" @click="openCity"><k-icon name="map-pin" :size="14" color="red" /><text class="location__name">{{ city }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view></view></template>
+        <template #left><view class="home-nav"><view class="brand"><image class="brand__logo" src="/static/user-icons/travel-roo-color.svg" mode="aspectFit" /><text class="brand__name">袋鼠青年旅行</text></view><view class="location" hover-class="home-soft-press" aria-role="button" :aria-label="'切换城市，当前' + city" @click="openCity"><k-icon name="map-pin" :size="14" color="red" /><text class="location__name">{{ city }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view></view></template>
       </k-topbar>
       <view class="home-content k-pad-tab">
         <view class="home-top">
-        <!-- 普通关键词搜索，输入和右侧「搜索」钮进入同一个搜索结果页。 -->
-        <view v-if="recruitmentEnabled || stayBookingEnabled" class="search-box"><view class="search-box__field"><k-icon name="search" :size="16" color="muted" /><input v-model="searchKeyword" class="search-box__input" maxlength="80" placeholder="想要什么问ai，智能检索出答案" placeholder-class="search-box__placeholder" confirm-type="search" aria-label="搜索" @confirm="searchHome" /></view><button class="search-box__go" hover-class="k-press-s" aria-label="搜索" @click="searchHome">搜索</button></view>
+        <!-- 输入和右侧「搜索」钮共用检索入口，结果页从现有城市选择中读取默认目的地。 -->
+        <view v-if="recruitmentEnabled || stayBookingEnabled || communityEnabled" class="search-box"><view class="search-box__field"><k-icon name="search" :size="16" color="muted" /><input v-model="searchKeyword" class="search-box__input" maxlength="80" placeholder="想要什么问ai，智能检索出答案" placeholder-class="search-box__placeholder" confirm-type="search" aria-label="搜索" @confirm="searchHome" /></view><button class="search-box__go" hover-class="k-press-s" aria-label="搜索" @click="searchHome">搜索</button></view>
         <view class="handbook-cover">
-          <button v-if="!handbookReady" class="handbook-cover__fallback" @click="openHandbook()">打开袋鼠使用手册</button>
+          <button v-if="!handbookReady" class="handbook-cover__fallback" @click="openHandbook()">播放袋鼠青年旅行使用手册</button>
           <handbook-carousel :active="homeVisible && !noticePopup.show" :reduce-motion="reduceMotion" @ready="handbookReady = true" @open="openHandbook" />
         </view>
         <view v-if="entries.length" class="entry-grid" :style="{gridTemplateColumns: `repeat(${entries.length},minmax(0,1fr))`}">
           <view v-for="item in entries" :key="item.name" class="entry" hover-class="home-soft-press" aria-role="button" :aria-label="item.name" @click="openEntry(item)"><view class="entry__icon"><k-icon :name="item.icon" :art="item.illustration" :size="28" color="red" /></view><text class="entry__name">{{ item.name }}</text></view>
         </view>
         </view>
-        <template v-if="!feedLoading && !feedError">
+        <template v-if="!feedLoading && !feedError && !activityLoading">
           <view class="section-head">
-            <text class="section-head__title k-display">{{ otherCityActs ? '其他城市的近期活动' : '近期活动' }}</text>
-            <view class="section-head__more" hover-class="k-press" aria-role="button" aria-label="全部活动，看各城市活动" @click="go(R.activity)"><text>{{ activities.length === 1 ? '全部活动' : '更多' }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
+            <text class="section-head__title k-display">{{ activitySection.title }}</text>
+            <view class="section-head__more" hover-class="k-press" aria-role="button" aria-label="查看更多活动" @click="openActivities"><text>查看更多活动</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
           </view>
           <view v-if="activities.length" class="activity-list">
             <swiper class="activity-swiper" :current="activitySlideIndex" :next-margin="activities.length > 1 ? '160rpx' : '0px'"
@@ -60,8 +64,34 @@
                 :aria-label="'第' + (index + 1) + '场，' + displayWording(item.title)" :aria-current="activityPage === index" @click="selectActivityPage(index)"><view class="activity-page__mark" /></button>
             </view>
           </view>
-          <view v-else class="act-empty" hover-class="k-press-s" @click="go(R.activity)"><view class="act-icon"><k-icon name="calendar-days" :size="22" color="red" /></view><view class="k-flex1"><text class="act-empty__title">近期活动筹备中</text><text class="act-empty__copy">订阅城市活动，有新活动提醒你</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view>
+          <view v-else class="act-empty" hover-class="k-press-s" aria-role="button" @click="openActivities">
+            <view class="act-icon"><k-icon name="calendar-days" :size="22" color="red" /></view>
+            <view class="k-flex1">
+              <text class="act-empty__title">{{ activityError ? '活动暂未加载' : selectedCity ? '本市近期暂无活动' : '近期活动筹备中' }}</text>
+              <text class="act-empty__copy">{{ activityEmptyAction }}</text>
+            </view>
+            <k-icon name="chevron-right" :size="14" color="red" />
+          </view>
         </template>
+        <template v-if="recommendedJobs.length">
+          <view class="section-head"><text class="section-head__title k-display">岗位推荐</text></view>
+          <view class="home-jobs">
+            <view v-for="job in recommendedJobs" :key="job.jobId" class="home-job" hover-class="home-soft-press"
+              aria-role="button" :aria-label="[job.kind, displayWording(job.title), job.location, job.offer].filter(Boolean).join('，')" @click="openRecommendedJob(job)">
+              <view class="home-job__cover">
+                <image v-if="job.image && failedJobImages[job.jobId] !== job.image" class="feed-card__img" :src="job.image" mode="aspectFill" lazy-load @error="failedJobImages[job.jobId] = job.image" />
+                <k-icon v-else :name="job.online ? 'laptop' : 'briefcase-business'" :size="24" color="red" />
+              </view>
+              <view class="home-job__body">
+                <view class="home-job__line"><text class="home-job__kind">{{ job.kind }}</text><text class="home-job__title">{{ displayWording(job.title) }}</text></view>
+                <view class="home-job__line"><text class="home-job__place">{{ job.location }}</text><text v-if="job.offer" class="home-job__offer">{{ job.offer }}</text></view>
+              </view>
+            </view>
+          </view>
+        </template>
+        <view v-else-if="!stayBookingEnabled && recruitmentEnabled && feedError" class="feed-state">
+          <text>{{ feedError }}</text><k-button type="secondary" size="sm" @click="loadFeed">重新加载</k-button>
+        </view>
         <!-- 按后台门店运营类型分组，不按店名或安心认证推断自营。每组先露一行，独立展开。 -->
         <template v-if="stayBookingEnabled"><view class="section-head"><text class="section-head__title k-display">旅居推荐</text></view>
         <view v-if="feedLoading" class="feed-state feed-state--loading"><text>正在加载推荐…</text></view>
@@ -141,29 +171,38 @@
     </view>
     <!-- 进小程序时的公告弹窗（后台「小程序公告」里选了弹窗的公告，本次启动最多弹一次） -->
     <k-notice-popup />
+    <!-- #ifdef MP-WEIXIN -->
+    <entry-reminder v-if="entryReady && homeVisible && (s === 1 || !recruitmentEnabled) && !noticePopup.show && !dateOpen && !skillOpen" />
+    <!-- #endif -->
+    <pet-peek v-if="showPetPeek" />
   </view>
 </template>
 
 <script setup>
 import HandbookCarousel from '../camp/components/handbook-carousel.vue'
+import PetPeek from '../pet/PetPeek.vue'
+// #ifdef MP-WEIXIN
+import EntryReminder from '../notice/components/entry-reminder.vue'
+// #endif
 import { publicShare, shareWithCover, timelineShare, showPublicShareMenu } from '@/common/public-share.js'
 // ---------------------------------------------------------------------------
 // 首页接入情况：
-//   s=1 品牌与城市分行、关键词搜索条（输入后进入岗位 / 旅居搜索结果）、
-//       5 个入口（旅居订房带着所选城市进列表；岗位入口 10-17 起不带，岗位列表默认全部城市）、近期活动（真实报名中的活动，固定两格）、旅居推荐（始终展示各地区已上架小院，不受所选城市影响）
+//   s=1 品牌与城市分行、关键词搜索条（检索岗位、房型与帖子）、
+//       5 个入口、近期活动、岗位推荐（沿用后台按城市或全国设置的顺序）、旅居推荐（展示各地区已上架小院）
 //   s=2 找机会：自由描述 + 偏好（日期 / 人数 / 每天工时 / 技能）→ apiHomeMatch 规则打分（不是 AI）
 //   s=3 结果：岗位 / 房源 / 活动三类，按匹配度排序；一条都没有时去城市页的"放宽条件"屏。从首页圆钮直接匹配的，返回回首页
 //   s=4 匹配依据：城市 / 时间 / 技能 / 生活偏好 / 工时五个维度的得分与说明
 // ---------------------------------------------------------------------------
-import { stayBookingEnabled, recruitmentEnabled } from '@/common/features.js'
+import { stayBookingEnabled, recruitmentEnabled, travelPetEnabled, communityEnabled } from '@/common/features.js'
 import { ref, computed, watch } from 'vue'
-import { onShow, onHide, onShareAppMessage, onShareTimeline, onPageScroll } from '@dcloudio/uni-app'
-import { experience, ensureSession, loadPreferences, savePreferences, saveAllCities } from '@/common/experience.js'
+import { onShow, onHide, onUnload, onShareAppMessage, onShareTimeline, onPageScroll } from '@dcloudio/uni-app'
+import { experience, ensureSession, takeHomeLaunch, resolveHomeLanding, loadPreferences, savePreferences, saveAllCities } from '@/common/experience.js'
 import { locateCity } from '@/common/locate.js'
 import { checkNoticePopup, noticePopup } from '@/common/notice.js'
 import { askOnVisit } from '@/common/visit-subscriptions.js'
 import { useScreen, go, toast } from '@/common/screen.js'
-import { apiHomeFeed, apiHomeMatch } from '@/common/api.js'
+import { apiActivities, apiHomeFeed, apiHomeMatch } from '@/common/api.js'
+import { selectHomeActivities } from '@/common/recent-activities.js'
 import { sheet, prompt, shiftDate, todayCn, errText, confirm } from '@/common/ui.js'
 import { absUrl } from '@/common/upload.js'
 import R from '@/common/routes.js'
@@ -174,8 +213,11 @@ const atTop = ref(true)
 onPageScroll(e => { atTop.value = e.scrollTop < 200 })
 const searchKeyword = ref('')
 const searchHome = () => go(R.search + '?keyword=' + encodeURIComponent(searchKeyword.value.trim()))
+const opening = ref(takeHomeLaunch() === true)
+const openingError = ref('')
 const s = useScreen(4, {
   onLoad: (q) => {
+    if (Object.keys(q || {}).length) opening.value = false
     // 城市页"放宽条件"重新匹配出了结果，带回来直接看结果屏
     if (q?.from !== 'relax') return
     try {
@@ -199,45 +241,99 @@ const openCity = () => go(R.city + '?s=2&from=home')
 const feed = ref({ activities: [], jobs: [], stays: [] })
 const feedLoading = ref(true)
 const feedError = ref('')
+const activityLoading = ref(false)
+const activityError = ref(false)
+const activityGroups = ref({ local: [], all: [] })
 const activitySlideIndex = ref(0)
 const failedActivityImages = ref({})
+const failedJobImages = ref({})
 const handbookReady = ref(false)
-const openHandbook = chapter => go('/pages/camp/handbook' + (chapter ? '?chapter=' + encodeURIComponent(chapter) : ''))
+const openHandbook = (id = '01') => go('/pages/camp/handbook?video=' + encodeURIComponent(id))
 const homeVisible = ref(false)
+const entryReady = ref(false)
+const showPetPeek = computed(() => homeVisible.value && (s.value === 1 || !recruitmentEnabled.value)
+  && travelPetEnabled.value && !noticePopup.show && !dateOpen.value && !skillOpen.value)
 const reduceMotion = ref(false)
 const expandedStays = ref({ direct: false, partner: false })
 let feedRequest = 0
+// 和「查看更多活动」共用按市、再按省查询的范围。只有旧接口没有范围信息时才补检城市别名。
+async function loadActivityGroups(current, requestedCity) {
+  try {
+    const { data } = await apiActivities({ city: requestedCity, scope: 'home' })
+    if (!current()) return
+    activityGroups.value = { local: data?.groups || [], all: [], province: data?.scope === 'province' ? data.province : '' }
+    if (!data?.scope) {
+      const extra = await apiActivities({ city: '全部城市' })
+      if (current()) activityGroups.value.all = extra.data?.groups || []
+    }
+  } catch (e) {
+    if (current()) activityError.value = true
+  } finally {
+    if (current()) activityLoading.value = false
+  }
+}
 async function loadFeed() {
   const request = ++feedRequest, requestedCity = selectedCity.value
+  const current = () => request === feedRequest && requestedCity === selectedCity.value
   feedLoading.value = true
   feedError.value = ''
   feed.value = { activities: [], jobs: [], stays: [] }
   activitySlideIndex.value = 0
   failedActivityImages.value = {}
+  failedJobImages.value = {}
   failedStayImages.value = {}
   expandedStays.value = { direct: false, partner: false }
+  activityGroups.value = { local: [], all: [] }
+  activityError.value = false
+  activityLoading.value = !!requestedCity
+  if (requestedCity) loadActivityGroups(current, requestedCity)
   try {
     const data = (await apiHomeFeed(requestedCity)).data
-    if (request === feedRequest && requestedCity === selectedCity.value) feed.value = data || feed.value
+    if (current()) feed.value = data || feed.value
   } catch (e) {
-    if (request === feedRequest) feedError.value = errText(e, '推荐加载失败，请重试')
+    if (current()) feedError.value = errText(e, '推荐加载失败，请重试')
   } finally {
-    if (request === feedRequest) feedLoading.value = false
+    if (current()) feedLoading.value = false
   }
 }
-// 之前进首页只恢复登录态、拉推荐；现在登录态恢复后再看一眼有没有要弹的公告（本次启动只弹一次，见 common/notice.js）
-onShow(async () => {
+// 首次进入先等账号恢复，再决定去哪一端，避免短暂出现错误底栏、定位请求或首页公告。
+let showRevision = 0
+async function enterHome() {
+  const revision = ++showRevision
+  entryReady.value = false
+  openingError.value = ''
   homeVisible.value = true
+  feedLoading.value = true
   // #ifdef H5
   reduceMotion.value = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   // #endif
   await ensureSession()
+  if (!homeVisible.value || revision !== showRevision) return
+  if (opening.value) {
+    const url = resolveHomeLanding()
+    if (!url) {
+      openingError.value = '暂时无法确认登录身份，请检查网络后重试'
+      return
+    }
+    if (url !== R.home) {
+      uni.reLaunch({ url, fail: () => {
+        if (revision === showRevision) openingError.value = '打开工作台失败，请重试'
+      } })
+      return
+    }
+    opening.value = false
+  }
   loadPreferences()
   loadFeed()
-  checkNoticePopup()
-  autoLocateOnce()
-})
-onHide(() => { homeVisible.value = false })
+  // 首页先完成身份分流、公告检查和首次定位询问，不和微信提醒争用同一屏。
+  Promise.all([checkNoticePopup(), autoLocateOnce()]).then(() => {
+    if (homeVisible.value && revision === showRevision) entryReady.value = true
+  }).catch(() => {})
+}
+function leaveHome() { homeVisible.value = false; showRevision++; feedRequest++ }
+onShow(enterHome)
+onHide(leaveHome)
+onUnload(leaveHome)
 // 首次浏览先说明位置用途，经用户同意再请求位置权限；成功后才保存定位标记。
 const LOCATED_KEY = 'kangaroo:located-once'
 let lastLocateAttempt = 0
@@ -264,7 +360,7 @@ async function autoLocateOnce() {
   return // 网页端定位由用户在城市选择页主动发起。
   // #endif
   const selectedBefore=JSON.stringify(experience.cities)
-  locateCity({ onFailure: message => toast(message) }).then((r) => {
+  return locateCity({ onFailure: message => toast(message) }).then((r) => {
     if (!r || !neverChose() || selectedBefore!==JSON.stringify(experience.cities)) return
     savePreferences([r.name])
     saveAllCities(false)
@@ -272,6 +368,28 @@ async function autoLocateOnce() {
     toast(`已为你定位到${r.name}，可点城市切换`)
     loadFeed()
   })
+}
+// 城市别名、推荐有效期和人工排序由首页接口统一处理，客户端不再按地名二次筛选。
+const recommendedJobs = computed(() => {
+  if (!recruitmentEnabled.value || feedLoading.value || feedError.value) return []
+  const items = []
+  for (const job of feed.value.jobs || []) {
+    if (!job?.jobId || job.status !== 'published' || items.some(item => item.jobId === job.jobId)) continue
+    const online = job.jobType === 'online'
+    const offer = job.jobType === 'volunteer'
+      ? job.board || (job.minDays > 0 ? job.minDays + '天起' : '')
+      : job.price ? job.price + (job.unit || '') : job.board
+    items.push({
+      jobId: job.jobId, title: job.title, kind: online ? '线上任务' : job.typeLabel || '岗位', online,
+      image: job.cover ? absUrl(job.cover) : '', offer,
+      location: [!online && job.city, job.storeName].filter(Boolean).join(' · ')
+    })
+    if (items.length === 3) break
+  }
+  return items
+})
+function openRecommendedJob(job) {
+  if (recommendedJobs.value.some(item => item.jobId === job.jobId)) go(R.jobDetail + '?jobId=' + job.jobId)
 }
 const recStays = computed(() => (feed.value.stays || []).map(stay => ({
   ...stay, image: stay.cover ? absUrl(stay.cover) : '/static/media/cover-empty.png', sub: [stay.city, stay.intro].filter(Boolean).join(' · ')
@@ -308,12 +426,20 @@ const openEntry = (item) => {
   go(item.route + (item.withCity && selectedCity.value ? (item.route.includes('?') ? '&' : '?') + 'city=' + encodeURIComponent(selectedCity.value) : ''))
 }
 const ACT_IMG = '/static/media/cover-empty.png'
-// 首页展示最近两场，更多活动从标题右侧进入。
-const activities = computed(() => (feed.value.activities || []).slice(0, 2).map(a => ({
+const activitySection = computed(() => {
+  const { local, all, province } = activityGroups.value
+  return selectHomeActivities(selectedCity.value, feed.value, local, all, Date.now(), province)
+})
+const activityEmptyAction = computed(() => activityError.value ? '去活动列表看看'
+  : selectedCity.value && activitySection.value.city !== '全部城市' ? '点击查看周边活动' : '查看全部活动')
+const openActivities = () => go(R.activity + '?city=' + encodeURIComponent(activitySection.value.city) + '&channel=home')
+const activities = computed(() => activitySection.value.items.map(a => ({
   activityId: a.activityId, title: a.title,
   date: ((a.dateText || '').replace('（', ' ').replace('）', '') + ' ' + (a.time || '').split('–')[0]).trim(),
-  place: [a.city, a.place].filter(Boolean).join(' · '), price: a.priceText, free: !a.feeFen,
-  badge: a.full ? '已满可候补' : (a.few ? '名额紧张' : '报名中'), few: a.few && !a.full, full: !!a.full,
+  place: a.city && [a.city, a.city + '市'].includes(a.place?.trim()) ? a.city : [a.city, a.place].filter(Boolean).join(' · '),
+  price: a.priceText, free: !a.feeFen,
+  badge: a.phase && a.phase !== 'open' ? a.phaseLabel : (a.full ? '已满可候补' : (a.few ? '名额紧张' : '报名中')),
+  few: (!a.phase || a.phase === 'open') && a.few && !a.full, full: !!a.full,
   image: a.img ? absUrl(a.img) : ACT_IMG
 })))
 const activitySlides = computed(() => {
@@ -329,11 +455,6 @@ const activityPage = computed(() => activitySlideIndex.value % (activities.value
 function selectActivityPage(index) {
   activitySlideIndex.value += index - activityPage.value
 }
-// 选了城市、露出来的活动却一场都不在这个城市（本城不够两场时后端补的是其他城市的）：标题写「其他城市的近期活动」；全部城市照旧
-const otherCityActs = computed(() => {
-  const list = (feed.value.activities || []).slice(0, 2), mine = [selectedCity.value, feed.value.city]
-  return !!selectedCity.value && list.length > 0 && !list.some(a => a.city && mine.includes(a.city))
-})
 const openActivity = (a) => go(R.activity + '?id=' + a.activityId + '&channel=home')
 const REC_IMG = '/static/media/cover-empty.png'
 // ---------------- s=2 找机会 ----------------
@@ -475,6 +596,8 @@ onShow(showPublicShareMenu)
 
 <style scoped lang="scss">
 @use '../../styles/user-search' as user-search;
+.home-opening { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--k-page); color: var(--k-ink2); font-size: 14px; }
+.home-retry { margin-top: 16px; padding: 0 24px; border-radius: 22px; font-size: 15px; color: var(--k-paper); background: var(--k-red-deep); }
 .home-page { --k-bg: var(--k-page); --k-top: var(--k-red-soft); color: var(--k-ink); font-family: var(--k-sans); background: var(--k-bg); }
 .home-page :deep(.k-button.is-lg) { height: 44px; border-radius: 22px; font-size: 15px; box-shadow: none; }
 .home-page :deep(.k-button.is-sm) { border-radius: 16px; }
@@ -540,7 +663,19 @@ onShow(showPublicShareMenu)
 .act-icon { width: 40px; height: 40px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--k-red-soft); }
 .act-empty { display: flex; align-items: center; gap: 12px; padding: 14px 12px; border-radius: 12px; background: var(--k-paper); }
 .act-empty__title { display: block; font-size: 14px; font-weight: 600; line-height: 20px; }
-.act-empty__copy { display: block; margin-top: 2px; color: var(--k-muted); font-size: 12px; line-height: 17px; }
+.act-empty__copy { display: block; margin-top: 3px; color: var(--k-red-deep); font-size: 12px; line-height: 17px; }
+.home-jobs { padding: 0 12px; border-radius: 12px; background: var(--k-paper); }
+.home-job { display: flex; align-items: center; gap: 10px; padding: 11px 0; }
+.home-job + .home-job { border-top: 1px solid var(--k-line); }
+.home-job__cover { flex: 0 0 50px; height: 50px; display: flex; align-items: center; justify-content: center; border-radius: 8px; overflow: hidden; background: var(--k-red-soft); }
+.home-job__body { flex: 1; min-width: 0; }
+.home-job__line { display: flex; align-items: center; gap: 6px; }
+.home-job__line + .home-job__line { margin-top: 5px; font-size: 12px; line-height: 18px; }
+.home-job__kind { flex: none; padding: 0 5px; border-radius: 4px; font-size: 11px; line-height: 18px; color: var(--k-red-deep); background: var(--k-red-soft); }
+.home-job__title, .home-job__place, .home-job__offer { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-job__title { font-size: 14px; font-weight: 600; line-height: 20px; }
+.home-job__place { flex: 1; min-width: 0; color: var(--k-muted); }
+.home-job__offer { max-width: 55%; color: var(--k-red-deep); font-weight: 500; }
 .stay-group + .stay-group { margin-top: 20px; }
 .stay-group__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 20px; margin-bottom: 10px; }
 .stay-group__heading { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -701,4 +836,5 @@ onShow(showPublicShareMenu)
   .home-page.user-surface .entry-grid { padding: 11px 0; }
   .home-page.user-surface .entry__icon { width: 38px; height: 38px; }
 }
+
 </style>

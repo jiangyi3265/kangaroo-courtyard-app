@@ -1,5 +1,5 @@
 <template>
-  <view class="k-page vlog-page">
+  <view class="k-page staff-surface vlog-page">
     <k-topbar :title="titles[s - 1]" back custom-back @back="onTopBack" />
     <view v-if="s === 1" class="k-body k-pad-vlog library-page">
       <view class="filter-row"><view v-for="(item, fi) in filterLabels" :key="fi" @click="pickFilter(fi)"><text>{{ item }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view></view>

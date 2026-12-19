@@ -16,11 +16,12 @@
         <text class="trip-state__title">行程暂时没读出来</text>
         <text class="trip-state__text">{{ loadError }}，点这里重试</text>
       </view>
-      <!-- 岗位下架了：还写称呼和日期，不写地点 -->
-      <view v-else-if="state === 'gone'" class="trip-card trip-state">
+      <!-- 招聘关闭时保留已分享的行程信息，不把岗位误报为已下架。 -->
+      <view v-else-if="state === 'gone' || state === 'summary'" class="trip-card trip-state">
         <view class="trip-state__icon"><k-icon name="calendar-days" :size="32" color="muted" /></view>
         <text class="trip-state__title">{{ goneTitle }}</text>
-        <text class="trip-state__text">这个岗位现在已经下架，具体的地点和安排可以直接问问 TA。</text>
+        <text v-if="state === 'summary' && query.days" class="trip-state__text">预计时长：{{ durationLabel(query.days) }}</text>
+        <text class="trip-state__text">{{ state === 'gone' ? '这个岗位现在已经下架，' : '' }}具体的地点和安排可以直接问问 TA。</text>
       </view>
       <template v-else>
         <image class="trip-hero" :src="heroImg" mode="aspectFill" />
@@ -44,9 +45,10 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import { apiJobDetail } from '@/common/api.js'
+import { recruitmentEnabled } from '@/common/features.js'
 import { decodeQuery, go, relaunch } from '@/common/screen.js'
 import { absUrl } from '@/common/upload.js'
 import R from '@/common/routes.js'
@@ -55,21 +57,27 @@ import { jobShareFallback, monthDay, parseTripQuery, tripImageUrl, tripShareMess
 
 const query = ref({ invalid: true })
 const job = ref(null)
-// loading 读取中 / ready 正常 / invalid 链接参数不对 / gone 岗位没了 / failed 网络问题
+// loading 读取中 / ready 正常 / invalid 链接参数不对 / summary 仅显示原行程 / gone 岗位没了 / failed 网络问题
 const state = ref('loading')
 const loadError = ref('')
 
+let requestId = 0
 const load = async () => {
+  const id = ++requestId
+  job.value = null
   if (query.value.invalid) { state.value = 'invalid'; return }
+  if (!recruitmentEnabled.value) { state.value = 'summary'; return }
   state.value = 'loading'
   try {
     const d = (await apiJobDetail(query.value.jobId))?.data
+    if (id !== requestId) return
     // 线上任务没有到店这回事，正常分享不会有这种链接
     if (d && d.jobType === 'online') { state.value = 'invalid'; return }
     if (!d || !d.title) { state.value = 'gone'; return }
     job.value = d
     state.value = 'ready'
   } catch (e) {
+    if (id !== requestId) return
     if (e?.code === 400 || e?.code === 404 || /不存在|已下架|已删除/.test(String(e?.message || ''))) state.value = 'gone'
     else { loadError.value = e?.message || '网络连接失败'; state.value = 'failed' }
   }
@@ -78,6 +86,7 @@ onLoad((q0) => {
   query.value = parseTripQuery(decodeQuery(q0))
   load()
 })
+watch(recruitmentEnabled, () => { if (!query.value.invalid) load() }, { flush: 'sync' })
 
 const place = computed(() => { const d = job.value || {}; return d.storeName || d.store?.storeName || d.city || '' })
 const city = computed(() => String(job.value?.city || '').split('·')[0].trim())
@@ -96,11 +105,11 @@ const rows = computed(() => [
 ].filter(row => row.value))
 
 const onMain = () => {
-  if (state.value === 'ready') go(R.jobDetail + '?jobId=' + query.value.jobId)
+  if (state.value === 'ready' && recruitmentEnabled.value) go(R.jobDetail + '?jobId=' + query.value.jobId)
   else relaunch('/pages/home/index')
 }
 // 亲友再转发：地点、岗位都是打开时按岗位查的，转发的链接和原来一样
-onShareAppMessage(() => (state.value === 'ready'
+onShareAppMessage(() => (state.value === 'ready' && recruitmentEnabled.value
   ? tripShareMessage(tripData.value, jobShareFallback(query.value.jobId, job.value?.title))
   : jobShareFallback(0, '袋鼠全球青年')))
 </script>

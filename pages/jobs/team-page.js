@@ -49,7 +49,20 @@ export function shareCopyText({ title, city, jobId, href = '' }) {
 }
 
 /** 发到「找搭子」带的地址参数：预选找搭子，关联这个岗位（发布页认 linkType / linkId / linkTitle） */
-export function buddyPublishQuery({ jobId, title, city }) {
+export function buddyPublishQuery({ jobId, title, city, jobType, province }) {
   const q = { kind: 'buddy', linkType: 'job', linkId: Number(jobId) || 0, linkTitle: String(title || '').slice(0, 40), linkCity: String(city || '').split('·')[0] }
+  if (jobType === 'volunteer') {
+    q.linkJobType = jobType
+    q.linkProvince = String(province || '').trim()
+  }
   return Object.keys(q).filter(k => q[k] !== '' && q[k] !== 0).map(k => k + '=' + encodeURIComponent(q[k])).join('&')
+}
+
+export function teamShare(job, title, imageUrl) {
+  const path = jobPath(job.jobId)
+  if (job.jobType === 'volunteer') {
+    const place = String(job.storeName || job.city || '').trim()
+    return { title: '想不想一起来这里做换工呀？' + (place ? place + '的换工，' : '') + '一起玩！', path, imageUrl: '/pages/jobs/static/buddy-invite.jpg' }
+  }
+  return { title: title ? '找个搭子一起去：' + title : '袋鼠全球青年 · 一起去旅居', path, ...(imageUrl && !imageUrl.startsWith('/static/') ? { imageUrl } : {}) }
 }

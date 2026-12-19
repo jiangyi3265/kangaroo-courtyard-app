@@ -38,9 +38,10 @@
     <!-- 看不见的返回拦截（见 common/back-guard.js）：页内分屏时系统返回 / 侧滑也按顶栏返回箭头处理，不会直接退出小程序 -->
     <page-container v-if="customBack && back && !parked" :show="armed" :overlay="false" :duration="0" position="bottom" :z-index="-1" custom-style="position:fixed;left:0;bottom:0;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;" @beforeleave="onSystemBack" />
     <!-- #endif -->
-    <!-- 人工客服小钮（common/support-fab.js）：贴屏幕右边、不跟着滑；用户身份和合作商家出，员工不出。小程序直接打开微信客服会话，网页版去客服中心 -->
+    <!-- 人工客服小钮（common/support-fab.js）：贴屏幕右边、不跟着滑；用户身份和合作商家出，员工不出。小程序登录后进入袋鼠内聊天并保留微信客服入口，游客直接使用微信客服，网页版去客服中心 -->
     <!-- #ifdef MP-WEIXIN -->
-    <button v-if="fabOn" class="k-fab" :style="fabStyle" open-type="contact" :session-from="fabFrom" hover-class="k-press-s" aria-label="联系人工客服"><k-icon name="headset" :size="14" color="red" /><text class="k-fab__text">客</text><text class="k-fab__text">服</text></button>
+    <button v-if="fabOn && !experience.account" class="k-fab" :style="fabStyle" open-type="contact" :session-from="fabFrom" hover-class="k-press-s" aria-label="联系人工客服"><k-icon name="headset" :size="14" color="red" /><text class="k-fab__text">客</text><text class="k-fab__text">服</text></button>
+    <button v-else-if="fabOn" class="k-fab" :style="fabStyle" hover-class="k-press-s" aria-label="袋鼠在线客服" @click="openCare"><k-icon name="headset" :size="14" color="red" /><text class="k-fab__text">客</text><text class="k-fab__text">服</text></button>
     <!-- #endif -->
     <!-- #ifndef MP-WEIXIN -->
     <view v-if="fabOn" class="k-fab" :style="fabStyle" hover-class="k-press-s" aria-label="联系人工客服" @click="openSupport"><k-icon name="headset" :size="14" color="red" /><text class="k-fab__text">客</text><text class="k-fab__text">服</text></view>
@@ -147,6 +148,9 @@ onMounted(() => {
 const fabOn = computed(() => props.fab && fabVisible({
   route: pageRoute.value, restored: session.restored, mode: experience.mode, roleCode: currentStaffStore.value && currentStaffStore.value.roleCode, dark: props.dark
 }))
+// #ifdef MP-WEIXIN
+const openCare = () => uni.navigateTo({ url: '/pages/notice/care-chat' })
+// #endif
 const fabFrom = computed(() => fabSessionFrom(experience.account && experience.account.id))
 // 小钮的高度：页面内容是从状态栏往下排的，所以从状态栏往下量，各种手机上不滑动时压到的东西都差不多（逐页量过，forms-batch/fab-overlap.json，这两带多是留白和卡片边）。
 // 窗口不到 640 高的小屏要让开页面最后的提交按钮，放高一点；再矮也不碰底部操作条（最高到底部 142）

@@ -1,91 +1,110 @@
 <template>
-  <view class="k-page merchant-work">
-    <k-topbar title="首页" />
+  <view class="k-page staff-surface merchant-work">
+    <k-topbar title="门店工作台" />
     <view class="k-body k-pad-tab">
-      <view class="store" :hover-class="canSwitch ? 'k-press-s' : 'none'" @click="switchStore">
-        <view class="store__copy"><text class="eyebrow">合作商家</text><text class="store-name">{{ identity.name }}</text><text v-if="identity.scope" class="identity-scope">{{ identity.scope }}</text></view>
+      <view class="store staff-pass" :aria-role="canSwitch ? 'button' : 'text'" :aria-disabled="!canSwitch" :hover-class="canSwitch ? 'k-press-s' : 'none'" @click="switchStore">
+        <view class="store__copy"><text class="eyebrow">合作商家</text><text class="store-name">{{ identity.scope }}</text><text class="identity-scope">{{ identity.name }}{{ canSwitch ? ' · 切换工作身份' : '' }}</text></view>
+        <image class="staff-pass__mark" src="/static/user-icons/roo-mark.png" mode="aspectFit" aria-hidden="true"/>
         <k-icon v-if="canSwitch" name="chevron-down" :size="18" color="muted" />
       </view>
 
-      <!-- 2026-11-03 主人圈掉标题右边那颗反馈小按钮：左边常驻的「客服」按钮已经能找人工 -->
-      <button class="review-entry" hover-class="k-press-s" @click="open(R.staffApplications + '?jobType=online&status=submitted')">
-        <k-icon name="clipboard-check" :size="22" color="red" />
-        <view class="link__copy"><text class="review-entry__title">线上任务报名审核</text><text class="hint">处理本店报名，通过或驳回接单申请</text></view>
+      <view class="desk-segments" role="tablist" aria-label="商家工作分类">
+        <button v-for="tab in merchantTabs" :key="tab.key" class="desk-segment t-M-staff-merchant-tab" :class="{ 'is-current': merchantTab === tab.key }" role="tab" :aria-selected="merchantTab === tab.key" hover-class="k-press" @click="merchantTab = tab.key">{{ tab.label }}</button>
+      </view>
+      <button class="review-entry" hover-class="k-press-s" @click="open('/pages/host/store-changes?role=merchant')">
+        <k-icon name="building-2" :size="22" color="red" />
+        <view class="link__copy"><text class="review-entry__title">门店资料与岗位</text><text class="hint">申请修改、查看审核进度和记录</text></view>
         <k-icon name="chevron-right" :size="12" color="red" />
       </button>
-      <view class="links fulfillment-links">
-        <button v-for="entry in fulfillmentLinks" :key="entry.label" class="link" hover-class="k-press-s" @click="open(entry.route)">
-          <k-icon :name="entry.icon" :size="18" color="ink2" />
-          <view class="link__copy"><text>{{ entry.label }}</text><text class="hint">{{ entry.desc }}</text></view>
-          <k-icon name="chevron-right" :size="12" color="muted" />
+      <template v-if="merchantTab === 'work'">
+        <!-- 2026-11-03 主人圈掉标题右边那颗反馈小按钮：左边常驻的「客服」按钮已经能找人工 -->
+        <view class="heading"><text>报名与在岗</text></view>
+        <button class="review-entry" hover-class="k-press-s" @click="open(R.staffApplications + '?jobType=online&status=submitted')">
+          <k-icon name="clipboard-check" :size="22" color="red" />
+          <view class="link__copy"><text class="review-entry__title">线上任务报名审核</text><text class="hint">处理本店报名，通过或驳回接单申请</text></view>
+          <k-icon name="chevron-right" :size="12" color="red" />
         </button>
-      </view>
+        <view class="links fulfillment-links">
+          <button v-for="entry in fulfillmentLinks" :key="entry.label" class="link" hover-class="k-press-s" @click="open(entry.route)">
+            <k-icon illustrated :name="entry.icon" :size="18" color="ink2" />
+            <view class="link__copy"><text>{{ entry.label }}</text><text class="hint">{{ entry.desc }}</text></view>
+            <k-icon name="chevron-right" :size="12" color="muted" />
+          </button>
+        </view>
 
-      <view v-if="recruitmentEnabled" class="heading"><text>发布需求</text></view>
-      <view v-if="recruitmentEnabled" class="boards">
-        <view v-for="b in boards" :key="b.kind" class="board" hover-class="k-press-s" @click="openBoard(b.kind)">
-          <view class="board__icon"><k-icon :name="b.icon" :size="22" color="red" :stroke="1.8" /></view>
-          <text class="board__label">{{ b.label }}</text>
-          <k-icon name="chevron-right" :size="12" color="muted" />
-        </view>
-      </view>
-      <!-- 代运营、抖音卖房单独两个入口（10-31 主人：从「线上任务」里拿出来），不再三选一 -->
-      <view class="applies">
-        <view v-for="entry in applyBoards" :key="entry.kind" class="apply" hover-class="k-press-s" @click="openBoard(entry.kind)">
-          <view class="board__icon"><k-icon :name="entry.icon" :size="22" color="red" :stroke="1.8" /></view>
-          <view class="link__copy"><text class="board__label">{{ entry.label }}</text><text class="hint">{{ entry.desc }}</text></view>
-          <k-icon name="chevron-right" :size="12" color="muted" />
-        </view>
-      </view>
-      <!-- 2026-11-03 主人：简化商家端文案，商家看到的一律叫「袋鼠工作人员」 -->
-      <text v-if="recruitmentEnabled" class="boards-tip">招募填好提交后，袋鼠工作人员会核实并上架；线上任务也由袋鼠工作人员核实后上架。</text>
-      <!-- 活动入口紧跟四个板块：「我发布的」列表可能很长，放在列表下面商家要滑好几屏 -->
-      <view class="links">
-        <view class="link" hover-class="k-press" @click="open('/pages/governance/mediation')"><k-icon name="scale" :size="18" color="ink2"/><view class="link__copy"><text>纠纷调解</text><text class="hint">查看本店调解通知，补充材料并查看进度</text></view><k-icon name="chevron-right" :size="12" color="muted"/></view>
-        <view v-for="entry in activityLinks" :key="entry.label" class="link" hover-class="k-press-s" @click="open(entry.route)">
-          <k-icon :name="entry.icon" :size="18" color="ink2" />
-          <view class="link__copy"><text>{{ entry.label }}</text><text class="hint">{{ entry.desc }}</text></view>
-          <k-icon name="chevron-right" :size="12" color="muted" />
-        </view>
-      </view>
-
-      <!-- 2026-11-03 主人：统一叫法——商家看到的叫「我的需求」 --><view class="heading"><text>我的需求</text><view class="refresh" hover-class="k-press-s" @click="load"><text>刷新</text></view></view>
-      <view v-if="metrics.length" class="request-metrics">
-        <view v-for="metric in metrics" :key="metric.label"><text>{{ metric.label }}</text><text>{{ metric.value }}</text></view>
-      </view>
-      <view class="request-tabs">
-        <button v-for="tab in requestTabs" :key="tab.label" :class="{ active: requestType === tab.value }" @click="selectRequestType(tab.value)">{{ tab.label }}</button>
-      </view>
-      <text v-if="error" class="error" @click="load">{{ error }} · 点击重试</text>
-      <view v-if="rows.length" class="requests">
-        <view v-for="r in rows" :key="r.requestId" class="request" hover-class="k-press-s" @click="openRequest(r)">
-          <image v-if="r.cover || r.images?.length" class="request__cover" :src="absUrl(r.cover || r.images[0])" mode="aspectFill" />
-          <view v-else class="request__cover request__fallback"><k-icon :name="r.jobId ? 'briefcase-business' : 'clipboard-list'" :size="20" color="muted" /></view>
-          <view class="request__body">
-            <view class="request__head"><text class="request__title">{{ r.title }}</text><text class="request__status" :class="'is-' + toneOf(r.status, r.jobStatus)">{{ staffWording(r.statusLabel) }}</text></view>
-            <text class="request__meta">{{ [r.city, r.typeLabel, r.headcount == null ? '' : r.headcount + ' 人'].filter(Boolean).join('　|　') }}</text>
-            <view v-if="r.jobId && r.applicationCount != null" class="request__stats"><text>报名 {{ r.applicationCount }}</text><text v-if="r.match != null">匹配率 {{ r.match }}%</text><text v-if="r.shareVisits != null">分享访问 {{ r.shareVisits }}</text></view>
-            <text v-else class="request__time">{{ dayOf(r.createTime) }} 提交</text>
-            <text v-if="r.returnReason" class="request__reason">退回原因：{{ r.returnReason }}</text>
+        <view v-if="recruitmentEnabled" class="heading"><text>发布需求</text></view>
+        <view v-if="recruitmentEnabled" class="boards">
+          <view v-for="b in boards" :key="b.kind" class="board" hover-class="k-press-s" @click="openBoard(b.kind)">
+            <view class="board__icon"><k-icon illustrated :name="b.icon" :size="22" color="red" :stroke="1.8" /></view>
+            <text class="board__label">{{ b.label }}</text>
+            <k-icon name="chevron-right" :size="12" color="muted" />
           </view>
         </view>
-        <view v-if="hasMore" class="more" hover-class="k-press-s" @click="loadMore"><text>{{ loadingMore ? '正在读取…' : '查看更多' }}</text></view>
-      </view>
-      <view v-else-if="loaded && !error" class="empty"><text>暂无需求记录。</text></view>
-
-      <!-- 招募和线上任务的后续（岗位状态、报名、成果验收、登记付款）沿用原来的页面；老的草稿没有需求行，也从这里看 -->
-      <view class="links">
-        <view v-for="entry in otherLinks" :key="entry.label" class="link" hover-class="k-press-s" @click="open(entry.route)">
-          <k-icon :name="entry.icon" :size="18" color="ink2" />
-          <view class="link__copy"><text>{{ entry.label }}</text><text class="hint">{{ entry.desc }}</text></view>
-          <k-icon name="chevron-right" :size="12" color="muted" />
+        <!-- 代运营、抖音卖房单独两个入口（10-31 主人：从「线上任务」里拿出来），不再三选一 -->
+        <view class="applies">
+          <view v-for="entry in applyBoards" :key="entry.kind" class="apply" hover-class="k-press-s" @click="openBoard(entry.kind)">
+            <view class="board__icon"><k-icon illustrated :name="entry.icon" :size="22" color="red" :stroke="1.8" /></view>
+            <view class="link__copy"><text class="board__label">{{ entry.label }}</text><text class="hint">{{ entry.desc }}</text></view>
+            <k-icon name="chevron-right" :size="12" color="muted" />
+          </view>
         </view>
-      </view>
+        <!-- 2026-11-03 主人：简化商家端文案，商家看到的一律叫「袋鼠工作人员」 -->
+        <text v-if="recruitmentEnabled" class="boards-tip">招募填好提交后，袋鼠工作人员会核实并上架；线上任务也由袋鼠工作人员核实后上架。</text>
+        <!-- 活动入口紧跟四个板块：「我发布的」列表可能很长，放在列表下面商家要滑好几屏 -->
+        <view class="heading"><text>门店与活动</text></view>
+        <view class="links">
+          <view class="link" hover-class="k-press" @click="open('/pages/governance/mediation')"><k-icon name="scale" :size="18" color="ink2"/><view class="link__copy"><text>纠纷调解</text><text class="hint">查看本店调解通知，补充材料并查看进度</text></view><k-icon name="chevron-right" :size="12" color="muted"/></view>
+          <view v-for="entry in activityLinks" :key="entry.label" class="link" hover-class="k-press-s" @click="open(entry.route)">
+            <k-icon illustrated :name="entry.icon" :size="18" color="ink2" />
+            <view class="link__copy"><text>{{ entry.label }}</text><text class="hint">{{ entry.desc }}</text></view>
+            <k-icon name="chevron-right" :size="12" color="muted" />
+          </view>
+        </view>
+
+        <view class="heading"><text>岗位与服务</text></view>
+        <!-- 招募和线上任务的后续（岗位状态、报名、成果验收、登记付款）沿用原来的页面；老的草稿没有需求行，也从这里看 -->
+        <view class="links">
+          <view v-for="entry in otherLinks" :key="entry.label" class="link" hover-class="k-press-s" @click="open(entry.route)">
+            <k-icon illustrated :name="entry.icon" :size="18" color="ink2" />
+            <view class="link__copy"><text>{{ entry.label }}</text><text class="hint">{{ entry.desc }}</text></view>
+            <k-icon name="chevron-right" :size="12" color="muted" />
+          </view>
+        </view>
+      </template>
+      <template v-else>
+        <!-- 2026-11-03 主人：统一叫法——商家看到的叫「我的需求」 --><view class="heading"><text>需求记录</text><view class="refresh" hover-class="k-press-s" @click="load"><text>刷新</text></view></view>
+        <view v-if="metrics.length" class="request-metrics">
+          <view v-for="metric in metrics" :key="metric.label"><text>{{ metric.label }}</text><text>{{ metric.value }}</text></view>
+        </view>
+        <view class="request-tabs">
+          <button v-for="tab in requestTabs" :key="tab.label" :class="{ active: requestType === tab.value }" @click="selectRequestType(tab.value)">{{ tab.label }}</button>
+        </view>
+        <text v-if="error" class="error" @click="load">{{ error }} · 点击重试</text>
+        <view v-if="rows.length" class="requests">
+          <view v-for="r in rows" :key="r.requestId" class="request" hover-class="k-press-s" @click="openRequest(r)">
+            <image v-if="r.cover || r.images?.length" class="request__cover" :src="absUrl(r.cover || r.images[0])" mode="aspectFill" />
+            <view v-else class="request__cover request__fallback"><k-icon :name="r.jobId ? 'briefcase-business' : 'clipboard-list'" :size="20" color="muted" /></view>
+            <view class="request__body">
+              <view class="request__head"><text class="request__title">{{ r.title }}</text><text class="request__status" :class="'is-' + toneOf(r.status, r.jobStatus)">{{ staffWording(r.statusLabel) }}</text></view>
+              <text class="request__meta">{{ [r.city, r.typeLabel, r.headcount == null ? '' : r.headcount + ' 人'].filter(Boolean).join('　|　') }}</text>
+              <view v-if="r.jobId && r.applicationCount != null" class="request__stats"><text>报名 {{ r.applicationCount }}</text><text v-if="r.match != null">匹配率 {{ r.match }}%</text><text v-if="r.shareVisits != null">分享访问 {{ r.shareVisits }}</text></view>
+              <text v-else class="request__time">{{ dayOf(r.createTime) }} 提交</text>
+              <text v-if="r.returnReason" class="request__reason">退回原因：{{ r.returnReason }}</text>
+              <button v-if="editableRequest(r)" class="request-edit" @click.stop="open('/pages/host/store-changes?role=merchant&jobId=' + r.jobId)">申请修改</button>
+            </view>
+          </view>
+          <view v-if="hasMore" class="more" hover-class="k-press-s" @click="loadMore"><text>{{ loadingMore ? '正在读取…' : '查看更多' }}</text></view>
+        </view>
+        <view v-else-if="loaded && !error" class="empty"><text>暂无需求记录。</text></view>
+        <view v-if="!loaded && !error && !rows.length" class="empty">正在读取需求…</view>
+      </template>
+      <k-subscribe workbench label="订阅工作提醒" />
     </view>
     <k-tabbar mode="staff" active="work" />
   </view>
 </template>
 <script setup>
+import { chooseDesk as switchStore } from '@/common/staff-desk.js'
 import { recruitmentEnabled } from '@/common/features.js'
 // 商家端首页（2026-10-30 主人：四个板块 + 体验反馈小按钮；底栏 首页 / 消息 / 我的）。
 // 需求进度读取 /app/staff/merchant/requests；线上报名审核放在身份卡下方，始终带上当前门店。
@@ -93,10 +112,9 @@ import { recruitmentEnabled } from '@/common/features.js'
 // 10-31 主人：「申请代运营」「抖音卖房」（内部编码还是 cloud_chain）单独放两个入口；点「线上任务」直接进发布，不再弹三选一。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { experience, currentStaffStore, staffStores, staffIdentities, staffIdentityLabel, selectStaffStore, setStaffStore, ensureSession, getSessionRevision, staffStoreUrl } from '@/common/experience.js'
+import { experience, currentStaffStore, staffStores, staffIdentities, setStaffStore, ensureSession, getSessionRevision, staffStoreUrl } from '@/common/experience.js'
 import { get } from '@/common/request.js'
 import { absUrl } from '@/common/upload.js'
-import { pickPaged } from '@/common/ui.js'
 import { toast } from '@/common/screen.js'
 import { goFromWorkbench as go } from '@/common/visit-subscriptions.js'
 import R from '@/common/routes.js'
@@ -143,12 +161,15 @@ const links = [
   { label: '评价管理', desc: '看换工和接单人的评价、写回复', route: R.staffReviews, icon: 'star' }
 ]
 const activityLinks = links.slice(0, 4), otherLinks = computed(() => links.slice(4).filter(x => recruitmentEnabled.value || x.route !== R.staffJobs))
+const merchantTabs = [{ key: 'work', label: '办理业务' }, { key: 'requests', label: '我的需求' }]
+const merchantTab = ref('work')
 const rows = ref([]), loaded = ref(false), error = ref(''), hasMore = ref(false), loadingMore = ref(false)
 let pageNum = 1, seq = 0
 const canSwitch = computed(() => staffIdentities.value.length > 1)
 const toneOf = requestTone
 const dayOf = (t) => String(t || '').slice(0, 10)
 const open = (url) => go(staffStoreUrl(url))
+const editableRequest = r => r.jobId && ['volunteer','parttime','fulltime'].includes(r.requestType) && ['published','paused'].includes(r.jobStatus)
 const openRequest = (r) => go(REQUEST_PAGE + '?id=' + r.requestId + '&storeId=' + r.storeId)
 
 function openBoard(kind) {
@@ -198,20 +219,15 @@ async function loadMore() {
     if (id === seq) loadingMore.value = false
   }
 }
-async function switchStore() {
-  const choices = staffIdentities.value.slice()
-  if (choices.length < 2) return
-  const i = await pickPaged(choices.map(staffIdentityLabel), '选择工作身份')
-  if (i < 0) return
-  await selectStaffStore(choices[i])
-  uni.reLaunch({ url: R.staff })
-}
 // 需求进度的消息带着 ?storeId=（一个人有几家店时点开就是那一家）；不是自己的门店就不管
 async function applyMessageStore() {
   await ensureSession()
   const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
   const wanted = pages[pages.length - 1]?.options?.storeId
-  if (wanted && String(wanted) !== String(currentStaffStore.value?.storeId) && staffStores.value.some(g => String(g.storeId) === String(wanted))) setStaffStore(wanted)
+  const merchant = wanted && staffStores.value.find(g => g.roleCode === 'merchant' && String(g.storeId) === String(wanted))
+  if (!merchant) return
+  if (String(wanted) !== String(currentStaffStore.value?.storeId)) setStaffStore(merchant)
+  merchantTab.value = 'requests'
 }
 onMounted(() => applyMessageStore().then(load))
 onShow(load)
@@ -284,4 +300,6 @@ onBeforeUnmount(() => { seq++ })
 .link__copy{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 .hint{font-size:12px;line-height:17px;color:var(--k-muted);font-weight:400}
 .error{display:block;margin:0 0 8px;font-size:12px;color:var(--k-alert)}
+.request-edit{margin:8px 0 0 auto;padding:0 13px;line-height:34px;font-size:13px;font-weight:600;border-radius:18px;color:#794421;background:#fbefdf}
+.request-edit::after{border:none}
 </style>

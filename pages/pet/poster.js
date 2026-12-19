@@ -1,7 +1,7 @@
 import { asset } from './catalog.js'
 import { absUrl } from '@/common/upload.js'
 
-function canvasOf(width,height) {
+export function canvasOf(width,height) {
   let canvas
   // #ifdef MP-WEIXIN
   canvas=wx.createOffscreenCanvas({type:'2d',width,height})
@@ -12,7 +12,7 @@ function canvasOf(width,height) {
   canvas.width=width;canvas.height=height
   return canvas
 }
-function loadImage(canvas,src) {
+export function loadImage(canvas,src) {
   return new Promise((resolve,reject)=>{
     let img
     // #ifdef H5
@@ -60,13 +60,13 @@ function cover(ctx,img,w,h) {
 }
 export async function makePoster(find,portrait,cut,name) {
   const canvas=canvasOf(600,840),ctx=canvas.getContext('2d')
-  const bg=await loadImage(canvas,find.photo?absUrl(find.photo):asset(find.kind==='photo'?'visit':'postcard'))
+  const bg=await loadImage(canvas,find.photo?absUrl(find.photo):asset(find.kind==='photo'?'visit':'room','jpg'))
   cover(ctx,bg,600,654)
   const person=await loadImage(canvas,portrait)
   const surface=cut?cutPortrait(person):person
   const scale=Math.min(300/surface.width,400/surface.height)
   ctx.drawImage(surface,95,650-surface.height*scale,surface.width*scale,surface.height*scale)
-  const pet=await loadImage(canvas,asset('idle'))
+  const pet=await loadImage(canvas,asset('idle-poster','png'))
   ctx.drawImage(pet,353,492,pet.width/pet.height*158,158)
   ctx.fillStyle='#fff8ea';ctx.fillRect(0,654,600,186)
   ctx.fillStyle='#55422d';ctx.font='bold 35px sans-serif';ctx.fillText(find.city+' · 我也去了',30,715,545)
@@ -75,14 +75,29 @@ export async function makePoster(find,portrait,cut,name) {
   return canvas.toDataURL('image/png')
   // #endif
   // #ifdef MP-WEIXIN
-  return new Promise((resolve,reject)=>wx.canvasToTempFilePath({canvas,fileType:'png',success:r=>resolve(r.tempFilePath),fail:()=>reject(new Error('生成海报失败，请重试'))}))
+  return exportCanvas(canvas,{fileType:'png'},'生成海报失败，请重试')
   // #endif
 }
-export async function savePoster(path) {
+// 小程序：画布导出成临时文件；老基础库不支持离屏画布导出时，退回 dataURL 写临时文件（和 common/poster.js 同一办法）
+export function exportCanvas(canvas,opts,failText) {
+  return new Promise((resolve,reject)=>wx.canvasToTempFilePath({canvas,...opts,success:r=>resolve(r.tempFilePath),fail:()=>{
+    try{
+      const path=wx.env.USER_DATA_PATH+'/pet-'+Date.now()+'.png'
+      wx.getFileSystemManager().writeFileSync(path,canvas.toDataURL('image/png').replace(/^data:image\/\w+;base64,/,''),'base64')
+      resolve(path)
+    }catch(e){reject(new Error(failText))}
+  }}))
+}
+export async function savePoster(path,name='我也去了.png') {
   // #ifdef H5
-  const link=document.createElement('a');link.download='我也去了.png';link.href=path;link.click()
+  const link=document.createElement('a');link.download=name;link.href=path;link.click()
   // #endif
   // #ifdef MP-WEIXIN
-  await new Promise((resolve,reject)=>uni.saveImageToPhotosAlbum({filePath:path,success:resolve,fail:()=>reject(new Error('请允许保存到相册后重试'))}))
+  // 拒绝过一次相册权限后微信不会再弹授权，只能去设置页打开；弹过框的错误带 shown，调用方不再叠提示
+  await new Promise((resolve,reject)=>uni.saveImageToPhotosAlbum({filePath:path,success:resolve,fail:e=>{
+    if(!/auth|deny/i.test(e?.errMsg||''))return reject(new Error('没存上，请重试'))
+    uni.showModal({title:'需要相册权限',content:'请在设置里打开「保存到相册」，再点一次保存',confirmText:'去设置',success:r=>{if(r.confirm)uni.openSetting({fail(){}})}})
+    reject(Object.assign(new Error('请在设置里允许保存到相册'),{shown:true}))
+  }}))
   // #endif
 }

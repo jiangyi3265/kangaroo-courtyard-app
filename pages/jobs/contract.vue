@@ -2,7 +2,7 @@
   <view class="k-page contract-page" :class="[$userSurface, { 'contract-page--bar': s === 1 || s === 4 || (s === 2 && !c.tripartite) }]">
     <k-topbar :title="s === 4 && !groupChatEnabled ? '到店准备' : titles[s - 1]" back custom-back @back="onBack" />
     <view class="contract-flow"><job-flow-steps :current="flowCurrent" :arrival-enabled="canOpenArrival" compact @arrival="openArrival" :end-enabled="arrived" @end="go(R.jobInterview + '?appId=' + appId + '&focus=workEnd')" /></view>
-    <departure-notice v-if="application?.jobType === 'volunteer'" ref="departureNotice" :app-id="appId" />
+    <departure-notice v-if="application?.jobType === 'volunteer'" ref="departureNotice" :app-id="appId" show-status :return-label="s === 2 ? '返回签署页' : '返回当前页面'" :return-hint="s === 2 && c.tripartite ? storeHint : ''" />
     <k-order-mediation v-if="s !== 5" order-type="application" :order-id="appId" :volunteer-dispute="application?.jobType === 'volunteer'" />
 
     <view v-if="s === 1" class="read-body" :class="{ 'read-body--empty': !terms.length && appId, 'read-body--noapp': !terms.length && !appId }">
@@ -12,7 +12,7 @@
       <view class="read-done"><k-icon name="shield-check" :size="16" :color="c.sign || canSignRead ? 'green' : 'muted'" /><text :class="{ 'read-done--ok': c.sign || canSignRead }">{{ c.sign ? '责任书已签署，可继续订票与到店准备' : remaining > 0 ? '请阅读至少 ' + AGREEMENT_READ_SECONDS + ' 秒，还剩 ' + remaining + ' 秒' : canSignRead ? '已读完全部条款，可以签署' : '往下滑读完全部条款即可签署' }}</text></view><k-bottom flat pad="12px 16px"><view class="k-flex1"><k-button block :disabled="!c.sign && !canSignRead" :type="c.sign || canSignRead ? 'primary' : 'secondary'" :label="c.sign ? '下一步：订票与到店信息' : '已阅读，去签署'" @click="toSign" /></view></k-bottom>
     </view>
 
-    <tripartite-sign v-else-if="s === 2 && c.tripartite" :app-id="appId" :doc="c.tripartite" :before-sign="confirmDeparture" @refresh="load" @next="continueArrival" />
+    <tripartite-sign v-else-if="s === 2 && c.tripartite" :app-id="appId" :doc="c.tripartite" :before-sign="confirmDeparture" :reload="load" @store-hint="storeHint = $event" @refresh="load" @next="continueArrival" />
     <view v-else-if="s === 2" class="sign-body">
       <text class="screen-title">请确认信息并签署</text>
       <!-- 2026-11-03 主人：简化 —— 姓名、证件后四位直接在卡片里填（原来各弹一个系统输入框，改名还要再弹一次）；已签署的只读 -->
@@ -24,7 +24,7 @@
 
     <view v-else-if="s === 3" class="arrival-body">
       <text class="screen-title departure-title">订票与出发准备</text>
-      <safety-share v-if="appId" compact :app-id="appId" :status="c.status" @ready="onTrip" />
+      <safety-share v-if="appId" compact :app-id="appId" :status="c.status" :refresh-key="contactRefresh" @ready="onTrip" />
       <text class="field-title departure-arrival">订好票后，填写到店信息</text>
       <!-- 2026-11-03 主人：简化 —— 到达日期点开月历、到达时间是时间滚轮（原样）；交通方式改成按钮组、车次 / 航班改成输入框（原来一个弹菜单、一个弹系统输入框） -->
       <view class="arrival card"><view class="arrival-row" @click="editArrival(arrival[0])"><k-icon :name="arrival[0].icon" :size="18" color="muted" /><text>{{ arrival[0].label }}</text><text>{{ arrival[0].value }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view><picker mode="time" :value="arr.arriveTime || '14:00'" @change="arr.arriveTime = $event.detail.value"><view class="arrival-row"><k-icon :name="arrival[1].icon" :size="18" color="muted" /><text>{{ arrival[1].label }}</text><text>{{ arrival[1].value }}</text><k-icon name="chevron-right" :size="12" color="muted" /></view></picker><view class="arrival-row arrival-row--pills"><k-icon :name="arrival[2].icon" :size="18" color="muted" /><text>{{ arrival[2].label }}</text><view class="arrival-pills"><view v-for="t in TRANSPORTS" :key="t" class="arrival-pill" :class="{ on: arr.transport === t }" hover-class="k-press-s" @click="arr.transport = t"><text>{{ t }}</text></view></view></view><view class="arrival-row arrival-row--input"><k-icon :name="arrival[3].icon" :size="18" color="muted" /><text>{{ arrival[3].label }}</text><input v-model="arr.transportNo" class="arrival-input" maxlength="32" placeholder="选填，例如 G1234" placeholder-class="k-placeholder" /></view></view>
@@ -35,18 +35,24 @@
 
     <view v-else-if="s === 4" class="finish-body">
       <travel-id-card :status="c.status" :job-type="application?.jobType || ''" />
-      <view class="insurance" :class="{ 'insurance--active': ins && ins.policyIssued }"><view class="insurance__icon"><k-icon name="shield-check" :size="20" :color="ins && ins.policyIssued ? 'green' : 'red'" /></view><view><text>{{ insTitle }}</text><text>{{ insSub }}</text></view></view>
-      <view class="policy card"><text class="screen-title">保单信息</text><view v-for="item in policy" :key="item.label"><text>{{ item.label }}</text><text>{{ item.value }}</text></view><view class="policy-link" @click="showPolicy"><text>查看完整保障详情</text><k-icon name="chevron-right" :size="12" color="red" /></view></view>
+      <view v-if="policyState !== 'ready'" class="insurance"><view class="insurance__icon"><k-icon name="shield-check" :size="20" color="muted" /></view><view><text>{{ policyState === 'loading' ? '正在核对投保状态…' : '暂时无法核对投保状态' }}</text><text>保障以保险公司出具的保单为准</text></view></view>
+      <view v-else class="insurance" :class="{ 'insurance--active': ins && ins.policyIssued }"><view class="insurance__icon"><k-icon name="shield-check" :size="20" :color="ins && ins.policyIssued ? 'green' : 'red'" /></view><view><text>{{ insTitle }}</text><text>{{ insSub }}</text></view></view>
+      <view class="policy card"><text class="screen-title">保单信息</text><view v-for="item in policy" :key="item.label"><text>{{ item.label }}</text><text>{{ item.value }}</text></view><view class="policy-link" @click="refreshPolicy(true)"><text>{{ policyState === 'error' ? '重新获取保障详情' : '查看完整保障详情' }}</text><k-icon name="chevron-right" :size="12" color="red" /></view></view>
       <view class="contact card"><text class="screen-title">商家联系方式</text><view><view class="contact__icon"><k-icon name="store" :size="18" color="red" /></view><view @click="openMap"><text>{{ storeLine }}</text><text>{{ storePhone || '门店电话待登记' }}</text><view><k-icon name="map-pin" :size="14" color="muted" /><text>{{ c.address ? (c.latitude ? mapTip : '工作地点：') + c.address : '门店还没有登记地址，可在消息里联系门店' }}</text></view></view><view class="call" @click="call"><k-icon name="phone" :size="18" color="green" /></view></view></view>
       <region-group-card v-if="appId && groupChatEnabled" :app-id="appId" />
-      <view class="trip-card card local-activities" @click="openLocalActivities"><view class="trip-card__icon"><k-icon name="party-popper" :size="18" color="green" /></view><view><text>当地活动</text><text>看看岗位所在地区的活动，约伙伴一起参加</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view><k-bottom flat pad="12px 16px"><view class="k-flex1"><k-button block label="下一步：到店确认" @click="openArrival" /></view></k-bottom>
+      <safety-share v-if="appId && contractVisible" arrival-help :app-id="appId" :status="c.status" :refresh-key="contactRefresh" />
+      <view class="trip-card card local-activities" @click="openLocalActivities"><view class="trip-card__icon"><k-icon name="party-popper" :size="18" color="green" /></view><view><text>当地活动</text><text>看看岗位所在地区的活动，约伙伴一起参加</text></view><k-icon name="chevron-right" :size="12" color="muted" /></view><k-bottom flat pad="12px 16px"><view class="k-flex1"><k-button block :label="arrivalEnded ? '查看报名结束状态' : '下一步：到店确认'" @click="openArrival" /></view></k-bottom>
     </view>
     <view v-else-if="s === 5" class="arrival-confirm-body">
-      <view class="arrival-status card" :class="{ 'arrival-status--done': arrived }"><view class="arrival-status__icon"><k-icon :name="arrived ? 'circle-check' : 'clock-3'" :size="20" :color="arrived ? 'green' : 'red'" /></view><view><text>{{ arrivalEnded ? '本次报名已结束' : arrived ? '已完成到店确认' : '等待门店确认到店' }}</text><text>{{ arrivalEnded ? '到店流程已停止，如有异议可联系门店或申请调解' : arrived ? '门店已确认你的到店状态，报名进度已同步' : '到店后请联系门店核对，门店确认后这里会同步更新' }}</text></view></view>
+      <view class="arrival-status card" :class="{ 'arrival-status--done': arrived }"><view class="arrival-status__icon"><k-icon :name="arrived ? 'circle-check' : 'clock-3'" :size="20" :color="arrived ? 'green' : 'red'" /></view><view><text>{{ arrivalEnded ? (c.status === 'terminated' ? '本次报名已终止' : '本次报名已结束') : arrived ? '已完成到店确认' : '等待门店确认到店' }}</text><text>{{ arrivalEnded ? '到店流程已停止，如有异议可联系门店或申请调解' : arrived ? '门店已确认你的到店状态，报名进度已同步' : '到店后请联系门店核对，门店确认后这里会同步更新' }}</text></view></view>
       <view class="arrival-summary card"><view class="arrival-summary__head"><text class="screen-title">本次到店信息</text><view class="arrival-refresh"><k-button block type="secondary" size="sm" icon="refresh-cw" :disabled="refreshingArrival" :label="refreshingArrival ? '正在更新…' : '刷新确认状态'" @click="refreshArrival" /></view></view><text class="arrival-job">{{ displayWording(c.jobTitle || application?.jobTitle, [c.storeName]) || '岗位信息待加载' }}</text><view><text>接待门店</text><text>{{ c.storeName || '待登记' }}</text></view><view><text>预计到店</text><text>{{ [c.arrival?.arriveDate, c.arrival?.arriveTime].filter(Boolean).join(' ') || '尚未填写' }}</text></view><view v-if="arrived"><text>确认时间</text><text>{{ confirmedArrivalTime || '以门店记录为准' }}</text></view></view>
       <view class="arrival-actions"><k-button v-if="!arrived && !arrivalEnded" block icon="message-circle" label="联系门店确认到店" @click="contactStore" /></view>
-      <view class="arrival-dispute card"><text class="screen-title">到店遇到问题？</text><text>如无法确认到店，或接待、岗位安排与约定不符，可关联本次报名申请纠纷调解。</text><departure-notice v-if="application?.jobType === 'volunteer'" ref="departureNotice" :app-id="appId" />
-    <k-order-mediation order-type="application" :order-id="appId" :volunteer-dispute="application?.jobType === 'volunteer'" /></view>
+      <view class="arrival-dispute card">
+        <text class="screen-title">到店遇到问题？</text>
+        <safety-share v-if="appId && contractVisible" arrival-help :app-id="appId" :status="c.status" :refresh-key="contactRefresh" />
+        <text>{{ arrivalEnded ? '本次到店流程已停止，如有疑问请联系工作人员。' : application?.jobType === 'volunteer' ? (arrived ? '接待或岗位安排与约定不符，可以申请纠纷调解。' : '确认到店后可以申请纠纷调解。') : '如无法确认到店，或接待、岗位安排与约定不符，可关联本次报名申请纠纷调解。' }}</text>
+        <k-order-mediation order-type="application" :order-id="appId" :volunteer-dispute="application?.jobType === 'volunteer'" />
+      </view>
       <text class="arrival-insurance-note">到店确认与投保分别记录，保障状态以保险公司保单为准。</text>
       <k-bottom flat pad="12px 16px"><view class="k-flex1"><k-button block type="outline" label="查看我的行程" @click="go(R.trip)" /></view></k-bottom>
     </view>
@@ -55,7 +61,7 @@
 </template>
 
 <script setup>
-import { groupChatEnabled } from '@/common/features.js'
+import { groupChatEnabled, recruitmentEnabled } from '@/common/features.js'
 import { displayWording } from '@/common/display-wording.js'
 // ---------------------------------------------------------------------------
 // 签约到店接入情况（?appId= 必带）：
@@ -68,6 +74,7 @@ import { displayWording } from '@/common/display-wording.js'
 // ---------------------------------------------------------------------------
 import DepartureNotice from './components/departure-notice.vue'
 const departureNotice = ref(null)
+const storeHint = ref('')
 import { ref, computed, watch, onBeforeUnmount, getCurrentInstance, nextTick } from 'vue'
 import { onPageScroll, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import { useScreen, back, go, replace, toast } from '@/common/screen.js'
@@ -94,7 +101,7 @@ const appId = ref(0)
 const application = ref(null)
 const trip = ref(null)
 const onTrip = value => { trip.value = value }
-onShareAppMessage(() => tripShareMessage(trip.value, jobShareFallback(application.value?.jobId, application.value?.jobTitle)))
+onShareAppMessage(() => tripShareMessage(trip.value, jobShareFallback(application.value?.jobId, application.value?.jobTitle, recruitmentEnabled.value)))
 const s = useScreen(5, {
   onLoad: async (q) => {
     const request = ++landingRequest
@@ -138,31 +145,48 @@ const canOpenArrival = computed(() => ['onboarded', 'completed'].includes(c.valu
 const arrived = computed(() => ['onboarded', 'completed'].includes(c.value.status))
 const arrivalEnded = computed(() => ['withdrawn', 'terminated', 'review_rejected'].includes(c.value.status))
 const confirmedArrivalTime = computed(() => c.value.onboardTime || application.value?.onboardTime || '')
-const openArrival = () => { if (canOpenArrival.value) s.value = 5; else toast('请先完成责任书签署') }
+function showArrival() {
+  if (canOpenArrival.value || arrivalEnded.value) s.value = 5
+  else toast('请先完成责任书签署')
+}
+function openArrival() {
+  // 进到店页会取消保险页的在途请求。先等这次核对结果，避免显示门店确认前的状态。
+  if (s.value === 4 && (pendingPolicy || policyState.value === 'error')) return refreshPolicy(false, true)
+  showArrival()
+}
 const refreshingArrival = ref(false)
 const refreshArrival = async () => {
   if (refreshingArrival.value || !appId.value) return
   refreshingArrival.value = true
+  contactRefresh.value++
   const scope = contractScope
   try { await load() } finally { if (scope === contractScope) refreshingArrival.value = false }
 }
-let contractVisible = false, returnToApplications = false
+const contractVisible = ref(false)
+let returnToApplications = false
+const contactRefresh = ref(0)
 onShow(() => {
-  contractVisible = true
+  contactRefresh.value++
+  contractVisible.value = true
   if (returnToApplications) {
     returnToApplications = false
-    replace(R.opportunities)
-  } else if (landing && (s.value === 5 || (c.value.tripartite && s.value <= 2))) refreshArrival()
+    replace(recruitmentEnabled.value ? R.opportunities : R.orders)
+  } else if (landing && s.value === 4) refreshPolicy()
+  else if (landing && (s.value === 5 || (c.value.tripartite && s.value <= 2))) refreshArrival()
 })
-onHide(() => { contractVisible = false })
+onHide(() => { contractVisible.value = false })
 const confirmDeparture = () => departureNotice.value?.confirm()
 async function continueArrival() { await load(); if (c.value.sign) s.value = 3; else toast('等待店家确认完成后再继续') }
 let contractLoadSeq = 0
-async function load() {
+let loadingContract = false
+async function load(options) {
+  const quiet = options?.checkStore === true
+  loadingContract = true
   const seq = ++contractLoadSeq, loadingAppId = appId.value
   try {
     const data = (await apiContract(loadingAppId)).data
     if (seq !== contractLoadSeq || loadingAppId !== appId.value) return
+    if (quiet && (!contractVisible.value || s.value !== 2 || !storeHint.value || !data?.tripartite?.status)) return
     c.value = data
     name.value = (c.value.sign && c.value.sign.signerName) || c.value.signerDefault || ''
     Object.assign(arr.value, {
@@ -170,10 +194,30 @@ async function load() {
       transportNo: c.value.arrival.transportNo || '',
       tickets: String(c.value.arrival.tickets || '').split(',').filter(Boolean), note: c.value.arrival.note || ''
     })
+    return data.tripartite
   } catch (e) {
-    if (seq === contractLoadSeq && loadingAppId === appId.value) toast(errText(e, '加载失败'))
+    if (!quiet && seq === contractLoadSeq && loadingAppId === appId.value) toast(errText(e, '加载失败'))
+  } finally {
+    if (seq === contractLoadSeq) loadingContract = false
   }
 }
+
+// 只在缺门店资料的签署页短时复查。手动刷新仍可随时发起，并优先采用最新结果。
+watch([contractVisible, s, appId, storeHint], ([visible, step, id, hint], _, cleanup) => {
+  if (!visible || step !== 2 || !id || !hint) return
+  const delays = [15000, 30000, 60000, 120000]
+  let timer, stopped = false
+  function schedule() {
+    if (stopped || !delays.length) return
+    timer = setTimeout(async () => {
+      if (stopped) return
+      if (!loadingContract && !refreshingArrival.value) await load({ checkStore: true })
+      schedule()
+    }, delays.shift())
+  }
+  cleanup(() => { stopped = true; clearTimeout(timer) })
+  schedule()
+})
 
 // ---------------- s=1 阅读 ----------------
 // 2026-11-03 主人：「不要弹窗确认的，往下滑到底就百分百了」。之前要逐条点开、在弹窗里看完才算读过；现在条款全文直接铺在页面上，
@@ -186,7 +230,10 @@ const clock = readingClock(seconds => { remaining.value = seconds })
 let readPageVisible = true, readerAlive = true, readRevision = 0
 onHide(() => { readPageVisible = false; readRevision++; clock.pause() })
 onShow(() => { readPageVisible = true; scheduleRead() })
-watch(s, screen => { if (screen !== 1) clock.pause() })
+watch(s, screen => {
+  if (screen !== 1) clock.pause()
+  if (screen !== 2) storeHint.value = ''
+})
 let readStarted = false
 watch([appId, () => c.value.hash || JSON.stringify(c.value.terms || [])], () => { readRevision++; clock.reset(); readMax.value = 0; readStarted = false; agreed.value = false }, { flush: 'sync' })
 const readPct = computed(() => (terms.value.length ? readMax.value : 0))
@@ -320,7 +367,7 @@ watch(() => [appId.value, arr.value.tickets.join(',')], async () => {
     tickets.value = urls
   } catch (e) { if (seq === ticketSeq) toast(errText(e, '票据读取失败，请重新进入或上传')) }
 })
-onBeforeUnmount(() => { landingRequest++; contractScope++; contractLoadSeq++; ticketSeq++; releaseArrivalImages(tickets.value) })
+onBeforeUnmount(() => { contractVisible.value = false; landingRequest++; contractScope++; contractLoadSeq++; ticketSeq++; releaseArrivalImages(tickets.value) })
 const addingTicket = ref(false)
 async function addTicket() {
   if (arr.value.tickets.length >= 6) return toast('最多 6 张')
@@ -341,6 +388,7 @@ async function addTicket() {
 const previewTicket = (i) => uni.previewImage({ urls: tickets.value, current: i })
 async function saveArrival() {
   if (savingArrival.value) return
+  if (arrivalEnded.value) return toast('本次报名已结束，无法再保存到店信息')
   if (addingTicket.value) return toast('请等待票据上传完成')
   // 和服务端同一口径（2026-11-09 验收）：签署责任书后才能填；到达日期不能早于今天（之前保存过的旧日期原样再存可以）
   if (!c.value.sign && !['contract_signed', 'onboarded', 'completed'].includes(c.value.status)) return toast('请先签署责任书，再填写到店信息')
@@ -370,6 +418,8 @@ async function saveArrival() {
 watch(appId, () => {
   contractScope++
   contractLoadSeq++
+  loadingContract = false
+  storeHint.value = ''
   ticketSeq++
   releaseArrivalImages(tickets.value)
   tickets.value = []
@@ -386,12 +436,51 @@ watch(() => experience.account?.id, (id, previous) => {
   if (previous == null || !appId.value) return
   landingRequest++
   appId.value = 0
-  if (contractVisible) replace(R.opportunities)
+  if (contractVisible.value) replace(recruitmentEnabled.value ? R.opportunities : R.orders)
   else returnToApplications = true
 }, { flush: 'sync' })
 
 // ---------------- s=4 保险与完成 ----------------
-const ins = computed(() => c.value.insurance)
+const policyState = ref('ready')
+let pendingPolicy = null
+// 返回时和主动查看详情时均核对最新记录。若用户立即点详情，就复用正在进行的刷新。
+async function refreshPolicy(open = false, arrivalRequested = false) {
+  if (!contractVisible.value || s.value !== 4 || !appId.value) return
+  if (pendingPolicy) {
+    if (arrivalRequested) pendingPolicy.arrivalRequested = true
+    if (open) pendingPolicy.open = true
+    return
+  }
+  const request = { open, arrivalRequested }
+  pendingPolicy = request
+  // 刚从到店确认页返回时，之前发起的状态请求可能比本次保单请求更晚返回。
+  contractLoadSeq++
+  loadingContract = false
+  policyState.value = 'loading'
+  try {
+    const { data } = await apiContract(appId.value)
+    if (pendingPolicy !== request) return
+    if (!data?.status) throw new Error('未读取到本次报名')
+    c.value = data
+    policyState.value = 'ready'
+    if (request.arrivalRequested) showArrival()
+    else if (request.open) showPolicy()
+  } catch (e) {
+    if (pendingPolicy === request) {
+      policyState.value = 'error'
+      toast(errText(e, '获取保障详情失败，请重试'))
+    }
+  } finally {
+    if (pendingPolicy === request) pendingPolicy = null
+  }
+}
+watch([contractVisible, s, appId], ([visible, step], [, previousStep]) => {
+  // 离开、切换报名时让迟到的旧响应失效，页内从到店确认返回也要刷新。
+  pendingPolicy = null
+  policyState.value = 'ready'
+  if (visible && previousStep === 5 && step === 4) refreshPolicy()
+}, { flush: 'sync' })
+const ins = computed(() => policyState.value === 'ready' ? c.value.insurance : null)
 // 提前续保：服务端给的是今天正在保障的那张保单，续保申请挂在 renewal 里。之前只给最近一条（续保申请），老保单还在保障期也显示成「待登记保单」
 const renewal = computed(() => (ins.value && ins.value.renewal) || null)
 const day10 = (v) => (v ? String(v).slice(0, 10) : '')
@@ -402,7 +491,7 @@ const renewalText = computed(() => {
 })
 const insTitle = computed(() => (!ins.value ? '门店尚未提交投保' : (ins.value.statusLabel || '投保状态待确认')))
 const insSub = computed(() => {
-  if (!ins.value) return '可联系主理人在入职前办理，请勿将入职状态视为已投保'
+  if (!ins.value) return '可联系门店在入职前办理，请勿将入职状态视为已投保'
   if (ins.value.policyIssued && renewal.value) return `当前保单保障到 ${day10(ins.value.endDate)}，续保情况见下方`
   return ins.value.policyIssued ? '按保单起止日期核对保障，下方信息以保险公司保单为准' : (ins.value.handleNote || '投保申请尚未出单，不代表已有保障')
 })

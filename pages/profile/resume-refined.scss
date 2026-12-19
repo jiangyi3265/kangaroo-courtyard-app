@@ -706,22 +706,52 @@
 .k-page.resume .resume-home .resume-opportunities__desc { align-self:stretch;display:block;min-height:0;margin:4px 0 0 52px;overflow:visible;-webkit-line-clamp:unset;font-size:12px;line-height:18px;color:var(--k-muted); }
 .k-page.resume .resume-home .resume-opportunities__main :deep(.k-button) { width:auto;height:32px;margin:12px 0 0;padding:0 16px;border:1px solid var(--k-red-line);border-radius:16px;background:var(--k-paper);box-shadow:none;color:var(--k-red-deep);font-size:13px;font-weight:500;line-height:30px;box-sizing:border-box; }
 .k-page.resume .resume-home .privacy-note { justify-content:center;gap:4px;margin-top:16px;padding:0 0 12px;font-size:12px;line-height:18px; }
-/* 2 基本信息：导入是一行横幅（白卡 12 16，标题 14 / 500，说明 12 灰，右边 28 高浅棕小按钮） */
-.k-page.resume .resume-editor .resume-import { padding:12px 16px;border:0;border-radius:12px;background:var(--k-paper);box-shadow:none; }
-.k-page.resume .resume-editor .resume-import > view > text:first-child { font-size:14px;font-weight:500;line-height:20px;color:var(--k-ink); }
-.k-page.resume .resume-editor .resume-import > view > text:last-child { font-size:12px;line-height:18px;color:var(--k-muted); }
-.k-page.resume .resume-editor .resume-import > text { height:28px;padding:0 12px;border:0;border-radius:14px;background:var(--k-red-soft);color:var(--k-red-deep);font-size:12px;font-weight:500;line-height:28px; }
-/* 单行字段一律「名字在左、取值在右」的整行：行高 52、发丝线分隔、值 15 号右对齐墨色，不要灰底块；性别是行右侧 28 高的分段控件 */
-.k-page.resume .resume-editor .form { gap:0;margin-top:12px;padding:0 16px;border:0;border-radius:12px;background:var(--k-paper);box-shadow:none; }
+/* 基本信息编辑。导入入口与分组标题使用同一组手绘图标。 */
+.k-page.resume .resume-editor {
+  .resume-import {
+    gap: 10px; padding: 15px 14px; border: 0; border-radius: 14px; box-shadow: none;
+    background: linear-gradient(110deg, #F8E5CE, #FFF8EF);
+  }
+  .resume-import > .resume-import__art {
+    flex: 0 0 40px; height: 40px; align-items: center; justify-content: center;
+    border-radius: 12px; background: var(--k-paper); transform: rotate(-6deg);
+  }
+  .resume-import > view > text:first-child { font-size: 15px; font-weight: 600; line-height: 22px; color: var(--k-ink); }
+  .resume-import > view > text:last-child { font-size: 12px; line-height: 18px; color: var(--k-ink2); }
+  .resume-import > text {
+    height: 34px; padding: 0 13px; border: 0; border-radius: 10px; background: var(--k-red);
+    color: var(--k-paper); font-size: 13px; font-weight: 600; line-height: 34px;
+  }
+  .resume-section-head { align-items: center; gap: 7px; margin: 22px 2px 10px; }
+  .resume-section-title { font-size: 17px; line-height: 24px; font-weight: 700; color: var(--k-ink); }
+  .resume-section-head > text:last-child { margin-left: auto; font-size: 12px; }
+  .resume-section-head > .resume-required:last-child { color: var(--k-red-deep); font-weight: 600; }
+  .form { gap: 0; margin-top: 0; padding: 0 16px; border: 0; border-radius: 12px; background: var(--k-paper); box-shadow: none; }
+  .form__input > .k-flex1.city-empty { color: var(--k-light); }
+  .form__row:focus-within .form__label, .editor-field:focus-within .editor-count { color: var(--k-red-deep); font-weight: 600; }
+  .editor-field textarea { background: var(--k-page); line-height: 1.65; border-radius: 10px; }
+  .editor-field textarea:focus { box-shadow: inset 0 0 0 1px var(--k-red-line); }
+  .editor-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; line-height: 22px; }
+  .editor-caption--media { margin-top: 16px; }
+  .editor-count { flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--k-muted); }
+  .resume-media__add { flex-direction: row; min-height: 54px; border: 1px dashed var(--k-red-line); background: var(--user-icon-field, var(--k-paper2)); }
+  .resume-uploaded { min-height: 56px; gap: 10px; }
+  .resume-uploaded .resume-thumb {
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 36px; height: 36px; border-radius: 8px; background: var(--k-red-soft);
+  }
+  .resume-photo { margin-top: 16px; }
+}
+/* 单行字段左侧为名称，右侧是数值和选择控件。 */
 .k-page.resume .resume-editor .form__row { position:relative;display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:12px;min-height:52px;margin:0;padding:0; }
 .k-page.resume .resume-editor .form__row + .form__row::before { content:"";position:absolute;left:0;right:0;top:0;height:1px;background:var(--k-line);transform:scaleY(.5); }
 .k-page.resume .resume-editor .form__label { flex:0 0 auto;width:auto;font-size:15px;font-weight:400;line-height:21px;color:var(--k-ink); }
 .k-page.resume .resume-editor .form__input { flex:1 1 0;width:auto;min-width:0;min-height:52px;height:52px;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;justify-content:flex-end;gap:4px; }
 .k-page.resume .resume-editor .form__input input { width:100%;text-align:right;font-size:15px;color:var(--k-ink); }
 .k-page.resume .resume-editor .form__input > .k-flex1 { text-align:right;font-size:15px;line-height:21px;color:var(--k-ink); }
-.k-page.resume .resume-editor .form__row > .k-row { flex:0 0 auto;flex-wrap:nowrap;gap:0;height:28px;margin-left:auto;padding:2px;border-radius:14px;background:var(--k-fill);box-sizing:border-box; }
-.k-page.resume .resume-editor .gender { min-width:0;width:48px;height:24px;min-height:24px;padding:0;border:0;border-radius:12px;background:transparent;box-shadow:none;color:var(--k-ink2);font-size:13px;font-weight:400; }
-.k-page.resume .resume-editor .gender.on { background:var(--k-paper);color:var(--k-ink);font-weight:600;box-shadow:0 1px 2px rgba(58,50,43,.08); }
+.k-page.resume .resume-editor .form__row > .k-row { flex:0 0 auto;flex-wrap:nowrap;gap:0;height:36px;margin-left:auto;padding:3px;border-radius:11px;background:var(--k-page);box-sizing:border-box; }
+.k-page.resume .resume-editor .gender { min-width:0;width:52px;height:30px;min-height:30px;padding:0;border:0;border-radius:9px;background:transparent;box-shadow:none;color:var(--k-ink2);font-size:14px;font-weight:400; }
+.k-page.resume .resume-editor .gender.on { background:var(--k-paper);color:var(--k-red-deep);font-weight:600;box-shadow:0 1px 4px rgba(83,58,37,.12); }
 @media (max-width:359px) {
   .k-page.resume .resume-editor .form__label { font-size:14px; }
   .k-page.resume .resume-editor .form__input input, .k-page.resume .resume-editor .form__input > .k-flex1 { font-size:14px; }
@@ -777,7 +807,9 @@
 @media (max-width:359px) {
   .k-page.resume .resume-editor .editor-card > .editor-field > text { font-size:14px; }
   .k-page.resume .resume-editor .editor-field--line > .k-input input { font-size:14px; }
-  /* 导入横幅：右边小按钮左右收到 8，说明「支持 PDF / DOCX / TXT，5MB 以内」一行放下 */
+  .k-page.resume .resume-editor .resume-import { padding:12px 10px;gap:7px; }
+  .k-page.resume .resume-editor .resume-import > .resume-import__art { flex-basis:32px;height:34px; }
+  .k-page.resume .resume-editor .resume-import > view > text:first-child { font-size:14px; }
   .k-page.resume .resume-editor .resume-import > text { padding:0 8px; }
   .k-page.resume .resume-editor .resume-import > view > text:last-child { font-size:11px; }
 }

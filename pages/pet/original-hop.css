@@ -1,0 +1,44 @@
+/* 原有普通跳的 39 帧。九列六行图集的裁边和每帧位置与 PetHabitat 一致。 */
+.original-hop{position:absolute;inset:0;pointer-events:none;overflow:hidden;display:block}
+.original-hop__sheet{position:absolute;left:-1.25%;top:-1.02302%;max-width:none;width:922.5%;height:612.27621%;animation:original-hop-frames .64s steps(1,end) both}
+@keyframes original-hop-frames{
+0%{transform:translate(0.00000%,0.00000%)}
+2.5641%{transform:translate(-11.11111%,0.00000%)}
+5.12821%{transform:translate(-22.22222%,0.00000%)}
+7.69231%{transform:translate(-33.33333%,0.00000%)}
+10.25641%{transform:translate(-44.44444%,0.00000%)}
+12.82051%{transform:translate(-55.55556%,0.00000%)}
+15.38462%{transform:translate(-66.66667%,0.00000%)}
+17.94872%{transform:translate(-77.77778%,0.00000%)}
+20.51282%{transform:translate(-88.88889%,0.00000%)}
+23.07692%{transform:translate(0.00000%,-16.66667%)}
+25.64103%{transform:translate(-11.11111%,-16.66667%)}
+28.20513%{transform:translate(-22.22222%,-16.66667%)}
+30.76923%{transform:translate(-33.33333%,-16.66667%)}
+33.33333%{transform:translate(-44.44444%,-16.66667%)}
+35.89744%{transform:translate(-55.55556%,-16.66667%)}
+38.46154%{transform:translate(-66.66667%,-16.66667%)}
+41.02564%{transform:translate(-77.77778%,-16.66667%)}
+43.58974%{transform:translate(-88.88889%,-16.66667%)}
+46.15385%{transform:translate(0.00000%,-33.33333%)}
+48.71795%{transform:translate(-11.11111%,-33.33333%)}
+51.28205%{transform:translate(-22.22222%,-33.33333%)}
+53.84615%{transform:translate(-33.33333%,-33.33333%)}
+56.41026%{transform:translate(-44.44444%,-33.33333%)}
+58.97436%{transform:translate(-55.55556%,-33.33333%)}
+61.53846%{transform:translate(-66.66667%,-33.33333%)}
+64.10256%{transform:translate(-77.77778%,-33.33333%)}
+66.66667%{transform:translate(-88.88889%,-33.33333%)}
+69.23077%{transform:translate(0.00000%,-50.00000%)}
+71.79487%{transform:translate(-11.11111%,-50.00000%)}
+74.35897%{transform:translate(-22.22222%,-50.00000%)}
+76.92308%{transform:translate(-33.33333%,-50.00000%)}
+79.48718%{transform:translate(-44.44444%,-50.00000%)}
+82.05128%{transform:translate(-55.55556%,-50.00000%)}
+84.61538%{transform:translate(-66.66667%,-50.00000%)}
+87.17949%{transform:translate(-77.77778%,-50.00000%)}
+89.74359%{transform:translate(-88.88889%,-50.00000%)}
+92.30769%{transform:translate(0.00000%,-66.66667%)}
+94.87179%{transform:translate(-11.11111%,-66.66667%)}
+97.4359%{transform:translate(-22.22222%,-66.66667%)}
+100%{transform:translate(0.00000%,0.00000%)}}

@@ -12,6 +12,40 @@ const src = (rel) => fs.readFileSync(path.join(APP, rel), 'utf8')
 const norm = (s) => s.replace(/\r\n/g, '\n')
 const sfc = (rel) => parse(src(rel)).descriptor
 
+test('一键多投：住宿、排班逐项比较，穷举 28 种原岗位与 28 种候选组合', () => {
+  const rooms = ['single', 'double', 'triple', 'quad']
+  const rests = ['1-2', '1-1', '2-1', '3-1', '4-1', '5-2', '6-1']
+  assert.equal(M.ROOM_RULE, '单人间 ＞ 双人间 ＞ 三人间 ＞ 四人间')
+  assert.equal(M.REST_RULE, '做一休二 ＞ 做一休一 ＞ 做二休一 ＞ 做三休一 ＞ 做四休一 ＞ 做五休二 ＞ 做六休一')
+  const all = rooms.flatMap(roomType => rests.map(restMode => ({ roomType, restMode, jobId: roomType + restMode, status: 'published' })))
+  for (const source of all) {
+    const conditions = M.multiConditions(source)
+    const ri = rooms.indexOf(source.roomType), si = rests.indexOf(source.restMode)
+    assert.equal(conditions.params.roomTypes, rooms.slice(0, ri + 1).join(','))
+    assert.equal(conditions.params.restModes, rests.slice(0, si + 1).join(','))
+    const actual = M.candidates(all.concat([
+      { jobId: 'missing-room', restMode: '1-2', status: 'published' },
+      { jobId: 'missing-rest', roomType: 'single', status: 'published' },
+      { jobId: 'unknown', roomType: 'multi', restMode: '3-2', status: 'published' }
+    ]), { conditions })
+    assert.deepEqual(actual, all.filter(row => rooms.indexOf(row.roomType) <= ri && rests.indexOf(row.restMode) <= si))
+  }
+  assert.deepEqual(M.multiConditions({ roomType: '', restMode: '3-2' }).params, { restModes: '3-2' })
+  assert.deepEqual(M.multiConditions({ roomType: 'multi', restMode: '' }).params, { roomTypes: 'multi' })
+  assert.deepEqual(M.multiConditions({ roomType: '', restMode: '' }).params, {})
+})
+
+test('一键多投：在原页面内选择城市，可以搜索、选择全部、关闭和重试', () => {
+  const multi = src('pages/jobs/components/multi-apply.vue')
+  const city = src('pages/jobs/components/multi-apply-city.vue')
+  assert.match(multi, /listOpen \? '一键多投'/)
+  assert.match(multi, /只推荐住宿和排班都不低于已投岗位/)
+  assert.match(multi, /<multi-apply-city v-if="cityOpen".+@choose="pickCity"/)
+  assert.match(city, /searchPickerEntries\(entries.value, keyword.value, true\)/)
+  for (const action of ["emit('choose', '')", "emit('choose', item.name)", "emit('close')", '@click="load"']) assert.ok(city.includes(action))
+  assert.doesNotMatch(multi + city, /selectCity\(|navigateTo\(|pages\/home\/city-picker/)
+})
+
 test('候选：当前岗位、投过（含已结束）、暂停、满员、线上任务都排除；名额没给的不算满员', () => {
   const rows = [
     { jobId: 1, jobType: 'volunteer', status: 'published', remainingCount: 3 },

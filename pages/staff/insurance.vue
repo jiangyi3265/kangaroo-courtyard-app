@@ -1,9 +1,40 @@
 <template>
-  <view class="k-page insurance-orders">
+  <view class="k-page staff-surface insurance-orders">
     <template v-if="s===1">
-      <k-topbar title="待申请保险" back />
-    <k-subscribe scenes="insurance" label="订阅保险办理提醒" />
-      <view class="pending-page k-pad-tab"><button class="finance-entry" hover-class="k-press" @click="openInsuranceFinance()"><text>投保缴费、退费与本人保险余额</text><k-icon name="chevron-right" :size="12" color="muted" /></button><view class="deadline-tip" @click="openDeadlineTip"><k-icon name="circle-alert" :size="16" color="ochre" /><text>投保办理：选择人员 → 店家缴费 → 登记保单</text><k-icon name="chevron-right" :size="12" color="muted" /></view><view class="pending-tabs"><text :class="{active:tab==='all'}" @click="tab='all'">全部 {{ tb.counts.all }}</text><text :class="{active:tab==='within7'}" @click="tab='within7'">7日内到店 {{ tb.counts.within7 }}</text><text :class="{active:tab==='overdue'}" @click="tab='overdue'">超时 {{ tb.counts.overdue }}</text></view><view class="selected-row"><text>已选择 {{ selected.length }} 项</text><text @click="onSelectedAction">{{ selected.length ? '清空' : '投保记录 〉' }}</text></view><view v-if="!pending.length" class="list-empty">{{ tbLoading ? '正在读取待申请名单…' : (tab === 'all' ? '暂无待申请保险的人员' : '这一栏暂无人员') }}</view><view v-for="(p,i) in pending" :key="p.appId" class="pending-card" @click="toggle(p.appId)"><view class="select-box" :class="{checked:selected.includes(p.appId)}"><k-icon v-if="selected.includes(p.appId)" name="check" :size="13" color="white" :stroke="2.6" /></view><image :src="absUrl(p.avatar)" mode="aspectFill" /><view class="pending-name"><text>{{p.name}}</text><text>{{p.job}}</text></view><view class="pending-meta"><text>{{p.store}}</text><text>{{p.date}}</text><text :class="{late:p.late}">{{p.left}}</text></view></view><view v-if="!canBuy && !tbLoading" class="insurance-readonly">由合作店家提交申请并缴费，换工主理人登记真实保单。</view><view class="buy-row"><view class="select-box" :class="{checked:allSelected}" @click="toggleAll" /><text @click="toggleAll">全选</text><button :disabled="!canBuy || batchSubmitting" :style="canBuy ? '' : 'opacity:.5'" @click="openInsuranceFinance()"><text>选择人员并缴费</text></button></view></view><k-tabbar mode="staff" active="work" />
+      <k-topbar title="保险管理" back />
+      <k-subscribe scenes="insurance" label="订阅保险办理提醒" />
+      <view class="pending-page k-pad-tab">
+        <view class="deadline-tip">
+          <view class="tip-title"><k-icon name="circle-alert" :size="16" color="ochre" /><text>办理说明</text></view>
+          <text><text class="tip-label">上保与解除保险　</text>周末、节假日及每天 18:00 后不办理。<text v-if="exportAllowed">在下方「待申请」或「待过期」栏点「一键导出」，将名单发到指定保险群。</text><text v-else>请由有导出权限的经办人一键导出名单，发到指定保险群。</text></text>
+          <text><text class="tip-label">续保与替换　</text>请在到期前 3 个工作日询问义工是否续保。不续保可将名额换给其他义工。已出险的名额一年内仅限本人，不得替换。</text>
+          <text><text class="tip-label">出险流程　</text>义工本人拨打保单上的保险公司报案电话，再按指引通过小程序报险。请到二甲及以上医院就诊，保留所有发票。具体要求以保单为准。</text>
+          <text><text class="tip-label">办理与查询　</text>确认录用后，人员会列入待申请。保单即将到期或已过期、仍需保障的人员列入待过期。</text>
+          <text v-if="canExport">一键导出当前栏全部人员的姓名、身份证号和{{ tab === 'new' ? '到岗时间' : '到期时间' }}。仅供投保使用，请妥善保管。</text>
+          <text>合作商家点人员，选方案和拟起保日期后申请缴费。城市鼠在「投保记录」查看进度、登记保单号。缴费后请核对保单，保障时间以保险公司出具的保单为准。</text>
+        </view>
+        <view class="pending-tabs">
+          <text class="t-M-staff-insurance-L6-2" v-for="item in insuranceTabs" :key="item.key" :class="{ active: tab === item.key }" @click="changeInsuranceTab(item.key)">{{ item.label }} {{ item.count }}</text>
+        </view>
+        <view class="selected-row">
+          <text>共 {{ pending.length + covered.length }} 人</text>
+          <text @click="showPolicies">投保记录 〉</text>
+        </view>
+        <button v-if="canExport && pending.length" class="insurance-export" :disabled="exporting" @click="exportRoster">{{ exporting ? '正在导出…' : '一键导出' }}</button>
+        <view v-if="!pending.length && !covered.length" class="list-empty">{{ tbLoading ? '正在读取保险名单…' : (tab === 'all' ? '暂无保险人员' : '这一栏暂无人员') }}</view>
+        <view v-for="p in pending" :key="p.appId" class="pending-card" @click="openCandidate(p)">
+          <image :src="absUrl(p.avatar)" mode="aspectFill" />
+          <view class="pending-name"><text>{{p.name}}</text><text>{{p.job}}</text></view>
+          <view class="pending-meta"><text>{{p.store}}</text><text>{{p.date}}</text><text :class="{late:p.late}">{{p.left}}</text></view>
+          <k-icon v-if="canBuy" name="chevron-right" :size="12" color="muted" />
+        </view>
+        <view v-for="r in covered" :key="r.appId" class="pending-card">
+          <image :src="absUrl(r.avatar || DEFAULT_AVATAR)" mode="aspectFill"/>
+          <view class="pending-name"><text>{{r.name}}</text><text>{{r.jobTitle}}</text></view>
+          <view class="pending-meta"><text>{{coverState(r)}}</text><text>{{r.storeName}}</text></view>
+        </view>
+      </view>
+      <k-tabbar mode="staff" active="work" />
     </template>
     <template v-else-if="s===2">
       <k-topbar title="投保记录" back custom-back @back="backFrom(2)" />
@@ -14,8 +45,8 @@
       <view class="resale k-pad-tab"><view class="policy-search" @click="askResaleKeyword"><k-icon name="search" :size="16" color="muted" /><text>{{ rq.keyword || '搜索商品 / 用户 / 订单号 / 门店' }}</text></view><view class="policy-filters"><view class="pf-dd" hover-class="k-press" @click="pickRsStatus"><text>{{ rsStatusLabel.replace('⌄', '') }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view><view class="pf-dd pf-dd--store" hover-class="k-press" @click="pickRsStore"><text>{{ rsStoreLabel.replace('⌄', '') }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view><view class="pf-dd" hover-class="k-press" @click="pickRsDays"><text>{{ rsDaysLabel.replace('⌄', '') }}</text><k-icon name="chevron-down" :size="12" color="muted" /></view><view class="pf-sort" @click="pickRsBiz"><text>{{ rq.biz ? (rq.biz === 'stay' ? '住宿' : '服务') : '筛选' }}</text><k-icon name="list-filter" :size="14" color="ink2" /></view></view><view class="resale-tabs"><text class="active" :style="rq.tab === 'unused' ? '' : rsOff" @click="setRsTab('unused')">{{ rsTabText(0) }}</text><text :class="{ active: rq.tab === 'used' }" @click="setRsTab('used')">{{ rsTabText(1) }}</text><text :class="{ active: rq.tab === 'refunded' }" @click="setRsTab('refunded')">{{ rsTabText(2) }}</text></view><view v-if="rsLoaded && !orders.length" class="list-empty">暂无{{ rsStatusLabel.replace('⌄', '') }}的订单</view><view v-for="o in orders" :key="o.no" class="order-card"><view class="order-head"><text>订单号：{{o.no}}</text><text :class="o.tone">{{o.status}}</text></view><view class="order-main"><image :src="o.img" mode="aspectFill" /><view><text>{{o.title}}</text><text>用户：{{o.user}}</text><text>{{o.date}}</text><text>门店：{{o.store}}</text><text v-if="o.staff">核销员：{{o.staff}}</text></view></view><view class="order-bottom"><text>¥{{o.price}}</text><button :class="{disabled:o.disabled}" @click="onOrderBtn(o)"><text>{{o.button}}</text></button></view></view></view><k-tabbar mode="staff" active="work" />
     </template>
     <template v-else>
-      <k-topbar title="扫码核销与退款" back custom-back @back="backFrom(4)" />
-      <view class="verify k-pad-tab"><view class="verify-tabs"><text class="active" :style="vTab === 'verify' ? '' : vOff" @click="openVerifyTab">核销</text><text :class="{ active: vTab === 'refund' }" @click="openRefundTab">{{ refundTabText }}</text></view><view v-if="vTab === 'verify'" class="scanner" @click="scan"><view class="scan-frame"><view class="corner tl" /><view class="corner tr" /><view class="corner bl" /><view class="corner br" /></view><text>请将二维码 / 条形码置于框内</text><view class="lamp"><k-icon name="lightbulb" :size="22" color="white" /></view></view><text v-if="vTab === 'verify'" class="or">或　手动输入核销码</text><view v-if="vTab === 'verify'" class="code-row"><text :style="code ? { color: 'var(--k-ink)' } : ''" @click="inputCode">{{ code || '请输入 10 位核销码' }}</text><button @click="resolveCode"><text>核销</text></button></view><text class="verify-title">{{ vTab === 'verify' ? '订单核对' : (platformReview ? '退款申请（平台审核中，门店无需处理）' : '待审批退款') }}</text><view v-for="c in cards" :key="c.key" class="verify-order" @click="tapCard(c)"><image :src="c.img" mode="aspectFill" /><view><text>{{ c.title }}</text><text>订单号：{{ c.no }}</text><text>用户：{{ c.user }}</text><text>{{ c.line }}</text><text>{{ c.amountLabel }} <text>{{ c.amount }}</text></text></view><text>{{ c.state }}</text></view><text v-if="vTab === 'verify'" class="verify-title">核销员</text><view v-if="vTab === 'verify'" class="staff-card"><image :src="absUrl(me.avatar)" mode="aspectFill" /><view><text>{{ me.name }}</text><text>门店　{{ me.store }}</text></view></view><button v-if="vTab === 'verify'" class="confirm" @click="confirmVerify"><text>{{ verifiedDone ? '扫下一单' : '确认核销' }}</text></button></view><k-tabbar mode="staff" active="work" />
+      <k-topbar :title="canReadRefunds ? '扫码核销与退款' : '扫码核销'" back custom-back @back="backFrom(4)" />
+      <view class="verify k-pad-tab"><view v-if="canReadRefunds" class="verify-tabs"><text class="active" :style="vTab === 'verify' ? '' : vOff" @click="openVerifyTab">核销</text><text :class="{ active: vTab === 'refund' }" @click="openRefundTab">{{ refundTabText }}</text></view><view v-if="vTab === 'verify'" class="scanner" @click="scan"><view class="scan-frame"><view class="corner tl" /><view class="corner tr" /><view class="corner bl" /><view class="corner br" /></view><text>请将二维码 / 条形码置于框内</text><view class="lamp"><k-icon name="lightbulb" :size="22" color="white" /></view></view><text v-if="vTab === 'verify'" class="or">或　手动输入核销码</text><view v-if="vTab === 'verify'" class="code-row"><text :style="code ? { color: 'var(--k-ink)' } : ''" @click="inputCode">{{ code || '请输入 10 位核销码' }}</text><button @click="resolveCode"><text>核销</text></button></view><text class="verify-title">{{ vTab === 'verify' ? '订单核对' : (platformReview ? '退款申请（平台审核中，门店无需处理）' : '待审批退款') }}</text><view v-for="c in cards" :key="c.key" class="verify-order" @click="tapCard(c)"><image :src="c.img" mode="aspectFill" /><view><text>{{ c.title }}</text><text>订单号：{{ c.no }}</text><text>用户：{{ c.user }}</text><text>{{ c.line }}</text><text>{{ c.amountLabel }} <text>{{ c.amount }}</text></text></view><text>{{ c.state }}</text></view><text v-if="vTab === 'verify'" class="verify-title">核销员</text><view v-if="vTab === 'verify'" class="staff-card"><image :src="absUrl(me.avatar)" mode="aspectFill" /><view><text>{{ me.name }}</text><text>门店　{{ me.store }}</text></view></view><button v-if="vTab === 'verify'" class="confirm" @click="confirmVerify"><text>{{ verifiedDone ? '扫下一单' : '确认核销' }}</text></button></view><k-tabbar mode="staff" active="work" />
     </template>
   </view>
 </template>
@@ -23,8 +54,7 @@
 <script setup>
 // ---------------------------------------------------------------------------
 // 保险与二消订单（员工端）接入情况：
-//   s=1 待申请保险：本店已确认录用、还没投保的人，以及保单 7 天内到期 / 已到期待续保的在岗人员（apiStaffInsuranceToBuy），按到店 / 到期日期排；
-//       勾选后选择方案并逐条提交投保申请；此操作不付款，真实保单号由平台后台或本店换工主理人登记
+//   s=1 保险管理：按当前门店、当前栏整份导出。单人办理仍从卡片进入保险缴费页。
 //   s=2 投保记录：投保申请列表（状态 / 门店 / 时间 / 排序、搜索），凭证与通知记录都来自真实数据；
 //       待处理的申请，该门店换工主理人可以直接登记保单号（之前只能平台在后台登记），其他角色只能看
 //   s=3 二消订单：住宿订单 + 加购服务订单合并（apiStaffResaleOrders），按待使用 / 已核销 / 已退款分组
@@ -42,14 +72,18 @@ import {
 } from '@/common/api.js'
 import { experience, getSessionRevision, ensureSession, hasStaffAccess, currentStaffStoreId, staffStores, currentStaffStore } from '@/common/experience.js'
 import { errText, confirm, alert, prompt, sheet, pickPaged, serverTs, yuan } from '@/common/ui.js'
-import { absUrl } from '@/common/upload.js'
+import { absUrl, downloadDoc } from '@/common/upload.js'
 import { staffCan, loadStaffPerms } from '@/common/staff-perms.js'
 
+function openCandidate(candidate) {
+  if (!canBuy.value || !pending.value.some(row => row.appId === candidate.appId)) return
+  openInsuranceFinance({appId:candidate.appId})
+}
 function openInsuranceFinance(row) {
   if (!currentInsuranceScope(insuranceScope())) return
   if (s.value === 1 && wrongMerchantEntry()) return toast('该门店暂无员工授权，请从本店工作台进入')
   const store = row?.storeId || insuranceScopeId()
-  go('/pages/staff/insurance-account?storeId=' + encodeURIComponent(store || '') + (row?.applyId ? '&applyId=' + encodeURIComponent(row.applyId) : '') + (row?.registrationViaFinance && currentStaffStore.value?.roleCode === 'city_lead' ? '&registrationRole=city_lead' : ''))
+  go('/pages/staff/insurance-account?storeId=' + encodeURIComponent(store || '') + (row?.appId ? '&appId=' + encodeURIComponent(row.appId) : '') + (row?.applyId ? '&applyId=' + encodeURIComponent(row.applyId) : '') + (row?.registrationViaFinance && currentStaffStore.value?.roleCode === 'city_lead' ? '&registrationRole=city_lead' : ''))
 }
 const DEFAULT_AVATAR = '/static/media/profile-avatar.jpg'
 // 面试页"保险办理"里的三个页签会带 ?tab= 过来
@@ -105,7 +139,11 @@ async function loadScreen(v) {
   if (v === 1) loadToBuy()
   if (v === 2) loadPolicies()
   if (v === 3) no ? focusResaleOrder(no) : loadResale()
-  if (v === 4) no ? focusRefund(no) : loadRefunds()
+  if (v === 4) {
+    if (!canReadRefunds.value) vTab.value = 'verify'
+    else if (no) focusRefund(no)
+    else loadRefunds()
+  }
   if (v === 4 && deepVerifyCode) {
     code.value = deepVerifyCode
     deepVerifyCode = ''
@@ -122,7 +160,13 @@ const backFrom = (n) => {
 
 // ---------------- s=1 待申请保险 ----------------
 const tb = ref({ counts: { all: 0, within7: 0, overdue: 0 }, rows: [] })
-const tab = ref('all')
+const tab = ref('new')
+watch(() => s.value, () => { selected.value = [] })
+const insuranceTabs = computed(() => {
+  const rows = tb.value.rows || [], renewals = rows.filter(r => r.renew).length
+  return [{key:'new', label:'待申请', count:rows.length-renewals}, {key:'renew', label:'待过期', count:renewals}, {key:'all', label:'全部', count:rows.length+(tb.value.covered?.length||0)}]
+})
+function changeInsuranceTab(key) { tab.value = key; selected.value = [] }
 const selected = ref([])
 const leftText = (r) => {
   const ts = serverTs(r.arrivalDate + ' 00:00:00')
@@ -136,30 +180,38 @@ const leftText = (r) => {
 // 现在列回来，按到期日说明，已过期的算「超时」。「7日内到店」只放新录用的
 const renewText = (r) => {
   const n = Number(r.daysLeft) || 0
-  return n > 0 ? n + ' 天后到期·待续保' : (n === 0 ? '今天到期·待续保' : '已过期 ' + (-n) + ' 天·待续保')
+  return n > 0 ? n + ' 天后到期' : (n === 0 ? '今天到期' : '已过期 ' + (-n) + ' 天')
 }
 const pending = computed(() => (tb.value.rows || [])
-  .filter(r => tab.value === 'all' || (tab.value === 'within7' ? !r.renew && r.daysLeft >= 0 && r.daysLeft <= 7 : r.daysLeft < 0))
+  .filter(r => tab.value === 'all' || (tab.value === 'renew' ? r.renew : !r.renew))
   .map(r => ({
     appId: r.appId, avatar: r.avatar || DEFAULT_AVATAR, name: r.name, job: r.jobTitle || '', store: r.storeName || '',
-    date: r.renew ? '保单到期　' + (r.lastEnd || '') : '到店日期　' + (r.arrivalDate || ''),
+    date: r.renew ? '保单到期　' + (r.lastEnd || '') : '到岗时间　' + (r.arrivalDate || '待确认'),
     left: r.renew ? renewText(r) : leftText(r), late: r.daysLeft < 0
   })))
-const allSelected = computed(() => pending.value.length > 0 && pending.value.every(p => selected.value.includes(p.appId)))
-const toggle = (id) => {
-  const i = selected.value.indexOf(id)
-  if (i >= 0) selected.value.splice(i, 1)
-  else selected.value.push(id)
+const covered = computed(()=>tab.value==='all' ? (tb.value.covered || []) : [])
+const coverState=r=>({pending:'待登记保单',pending_payment:'待缴费',refunding:'退费中',effective:'已投保',rejected:'审核未通过',cancelled:'已取消'})[r.coverageStatus] || '暂无需申请'
+function showPolicies() {
+  pq.value.storeId = insuranceScopeId()
+  s.value = 2
 }
-const toggleAll = () => { selected.value = allSelected.value ? [] : pending.value.map(p => p.appId) }
-// 顶部提示条（右侧有箭头，之前点了没反应）：说明投保时效，并把已超时未投保的人筛出来
-async function openDeadlineTip() {
-  await alert('保险怎么办理', '由本店有权限的员工或换工主理人办理投保。\n1. 人员经本店确认录用后，会出现在待申请名单；姓名等信息沿用报名资料。\n2. 勾选人员，点击提交投保申请，再选择平台上架的保险方案。起保日默认取到店日与今天较晚的一天，续保接在上一张保单后。\n3. 提交后可在投保记录查看进度。平台或本店有保险审核权限的人员拿到保险公司出具的保单后登记保单号。\n提交申请不等于保障生效，保障时间以真实保单为准。')
-}
-// 「已选择」行右侧：有勾选时是「清空」，没勾选时是去「投保记录」（待购页之前没有任何去投保记录的入口）
-const onSelectedAction = () => {
-  if (selected.value.length) selected.value = []
-  else { pq.value.storeId = insuranceScopeId(); s.value = 2 }
+const exportAllowed = ref(false)
+const exporting = ref(false)
+const canExport = computed(() => exportAllowed.value && (tab.value === 'new' || tab.value === 'renew'))
+async function exportRoster() {
+  if (!canExport.value || exporting.value || !pending.value.length || s.value !== 1) return
+  const scope = insuranceScope(), storeId = insuranceScopeId()
+  if (!storeId || !currentInsuranceScope(scope) || wrongMerchantEntry()) return
+  const kind = tab.value
+  exporting.value = true
+  try {
+    await downloadDoc('/app/staff/insurance/export.xlsx?storeId=' + encodeURIComponent(storeId) + '&tab=' + kind,
+      'xlsx', (kind === 'renew' ? '待过期' : '待申请') + '保险名单.xlsx')
+  } catch (e) {
+    if (currentInsuranceScope(scope)) toast(errText(e, '名单导出失败，请稍后重试'))
+  } finally {
+    if (currentInsuranceScope(scope)) exporting.value = false
+  }
 }
 // 提交投保申请服务端要「保险管理·编辑」（apply-batch 逐条按报名所在门店再判一次），没有权限的按钮置灰并说明
 const canBuy = ref(false)
@@ -185,6 +237,7 @@ const currentInsuranceScope = scope => insurancePageActive && !!getToken() && !!
   && hasStaffAccess.value && scope.epoch === insuranceEpoch && scope.key === insuranceContextKey()
 function clearInsuranceState() {
   insuranceEpoch++; toBuyRequest++; policiesRequest++; policyNoticeRequest++
+  exportAllowed.value = false; exporting.value = false
   tb.value = emptyToBuy(); selected.value = []; canBuy.value = false; batchSubmitting.value = false; tbLoading.value = false
   pol.value = { rows: [] }
   rsRequest++; rfRequest++; verifyRequest++; focusRequest++
@@ -195,19 +248,21 @@ function clearInsuranceState() {
 async function loadToBuy() {
   const scope = insuranceScope(), request = ++toBuyRequest
   const current = () => currentInsuranceScope(scope) && s.value === 1 && request === toBuyRequest
-  canBuy.value = false; tb.value = emptyToBuy(); selected.value = []
+  canBuy.value = false; exportAllowed.value = false; tb.value = emptyToBuy(); selected.value = []
   if (!current()) return
   tbLoading.value = true
   try {
     if (wrongMerchantEntry()) throw new Error('该门店暂无员工授权，请从本店工作台进入')
     const storeId = insuranceScopeId()
-    const grant = staffStores.value.find(g => String(g.storeId) === String(storeId))
+    const grant = staffStores.value.find(g => String(g.storeId) === String(storeId)
+      && g.roleCode === currentStaffStore.value?.roleCode && !g.sharedRecruitment && g.active !== false)
     if (!grant) throw new Error('该门店暂无员工授权')
     const [data, permissions] = await Promise.all([apiStaffInsuranceToBuy(storeId), loadStaffPerms(grant)])
     if (!current()) return
     if (!permissions) throw new Error('投保权限读取失败，请重新进入')
     tb.value = data.data || emptyToBuy()
     canBuy.value = ['yes', 'part'].includes((permissions.insurance || [])[1])
+    exportAllowed.value = (permissions.insurance || [])[4] === 'yes'
     tbLoading.value = false
   } catch (e) {
     if (!current()) return
@@ -526,7 +581,7 @@ const orders = computed(() => (rs.value.rows || []).map((o, i) => ({
   ...o, no: o.orderNo, status: o.statusLabel, rawStatus: o.status, tone: RS_TONE[o.status] || 'gray',
   img: o.cover ? absUrl(o.cover) : '/static/media/cover-empty.png', date: o.dateText, store: o.storeName || '—',
   staff: rq.value.tab === 'used' ? (o.verifiedBy || '—') : '', price: yuan(o.payFen),
-  button: rq.value.tab === 'unused' ? '去核销' : (o.status === 'refund_pending' && !rs.value.platformReview ? '去审批' : '查看详情'),
+  button: rq.value.tab === 'unused' ? '去核销' : (o.status === 'refund_pending' && canReadRefunds.value && !rs.value.platformReview ? '去审批' : '查看详情'),
   disabled: false
 })))
 async function onOrderBtn(o) {
@@ -543,7 +598,7 @@ async function onOrderBtn(o) {
     return
   }
   // 新角色阶段退款由平台审：不跳审批页，往下走看详情
-  if (o.rawStatus === 'refund_pending' && !rs.value.platformReview) {
+  if (o.rawStatus === 'refund_pending' && canReadRefunds.value && !rs.value.platformReview) {
     s.value = 4
     vTab.value = 'refund'
     focusNo.value = o.no
@@ -568,7 +623,12 @@ async function onOrderBtn(o) {
 }
 
 // ---------------- s=4 扫码核销与退款审批 ----------------
-const vTab = ref('verify')
+const canReadRefunds = computed(() => ['keeper', 'city_lead', 'manager'].includes(currentStaffStore.value?.roleCode))
+const requestedVerifyTab = ref('verify')
+const vTab = computed({
+  get: () => canReadRefunds.value ? requestedVerifyTab.value : 'verify',
+  set: value => { requestedVerifyTab.value = value }
+})
 // 刚核销成功：底部按钮变成「扫下一单」
 const verifiedDone = ref(false)
 const code = ref('')
@@ -581,6 +641,7 @@ const platformReview = ref(false)
 const focusNo = ref('')
 let rfRequest = 0
 async function loadRefunds(storeId = rsStoreId(), quiet) {
+  if (!canReadRefunds.value) return null
   const scope = financialScope(), request = ++rfRequest
   focusRequest++
   const current = () => currentFinancialScope(scope) && s.value === 4 && request === rfRequest && String(storeId) === String(scope.storeId)
@@ -600,6 +661,7 @@ async function loadRefunds(storeId = rsStoreId(), quiet) {
 }
 // 消息深链里的退款单：当前门店的待审批里没有，就到其他已授权门店找，找到了把本页门店筛选换成那家
 async function focusRefund(no) {
+  if (!canReadRefunds.value) return
   focusNo.value = no
   const scope = financialScope(), request = ++focusRequest
   const current = () => currentFinancialScope(scope) && s.value === 4 && request === focusRequest && focusNo.value === no
@@ -626,7 +688,11 @@ async function focusRefund(no) {
 // 切换后城市负责人的权限表里 财务·支付 也是「能」，但服务端 needManager 只认切换前的换工主理人（manager），他点了必 403：这里同时要求是 manager
 const canApprove = computed(() => { const g = grantAt(rsStoreId()); return !!g && g.roleCode === 'manager' && staffCan('finance', 'pay', g) })
 const openVerifyTab = () => { vTab.value = 'verify' }
-const openRefundTab = () => { vTab.value = 'refund'; loadRefunds() }
+const openRefundTab = () => {
+  if (!canReadRefunds.value) return
+  vTab.value = 'refund'
+  loadRefunds()
+}
 const refundTabText = computed(() => '退款申请' + (refunds.value.length ? ' ' + refunds.value.length : ''))
 // 微信打开扫码界面时本页会先 onHide、扫完再 onShow。之前 onHide 一律清空并作废进行中的操作，
 // 扫完回来结果被当成过期丢掉：扫码后订单核对一直停在「等待扫码」。扫码期间的这次隐藏不清空；
@@ -785,11 +851,11 @@ button{margin:0;padding:0;border:0;background:transparent}
 /* 空状态放进白卡（词典「空状态」） */
 .list-empty{margin-bottom:8px;padding:28px 12px;border-radius:12px;background:var(--k-paper);text-align:center;color:var(--k-ink2);font-size:14px;font-weight:500}
 /* 1 待申请保险 */
-.deadline-tip{position:relative;min-height:44px;padding:0 12px;border-radius:0 0 12px 12px;background:var(--k-paper);display:flex;align-items:center;gap:8px;color:var(--k-ink2);font-size:12px}
+.deadline-tip{margin-top:8px;padding:12px;border-radius:12px;background:var(--k-paper);display:flex;flex-direction:column;gap:5px;color:var(--k-ink2);font-size:12px;line-height:1.6}
+.tip-title{display:flex;align-items:center;gap:6px;color:var(--k-ink);font-size:14px;font-weight:600}
+.tip-label{font-weight:600;color:var(--k-ink)}
 /* 11-18：「投保缴费…」和「投保办理…」两条拼成一张卡（词典「列表行」），中间一条左缩进 12 的发丝线；投保记录页那条单独的入口不变 */
 .pending-page .finance-entry{margin:8px 0 0;min-height:48px;border-radius:12px 12px 0 0;font-size:14px;color:var(--k-ink)}
-.deadline-tip::before{content:'';position:absolute;left:12px;right:0;top:0;height:1px;background:var(--k-line);transform:scaleY(.5)}
-.deadline-tip>text{min-width:0;flex:1}
 .pending-tabs{height:44px;display:flex;gap:6px;align-items:center}
 /* 二消订单的第一个页签一直带 active，没选中时由脚本里的行内样式（rsOff：白底、深色字）盖回去，所以选中态只动底色和字色 */
 .pending-tabs text,.resale-tabs text{height:28px;flex:1;border-radius:999px;background:var(--k-paper);display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--k-ink)}
@@ -799,8 +865,6 @@ button{margin:0;padding:0;border:0;background:transparent}
 .selected-row{height:34px;padding:0 2px;display:flex;align-items:center;justify-content:space-between;font-family:var(--k-sans);font-size:14px;font-weight:600}
 .selected-row text:last-child{color:var(--k-red-deep);font-size:12px;font-weight:400}
 .pending-card{min-height:68px;margin-bottom:8px;padding:10px 12px;border-radius:12px;background:var(--k-paper);display:flex;align-items:center;gap:10px}
-.select-box{width:20px;height:20px;flex:0 0 auto;border:1px solid var(--k-line2);border-radius:4px;background:var(--k-paper);display:flex;align-items:center;justify-content:center}
-.select-box.checked{background:var(--k-red);border-color:var(--k-red)}
 .pending-card image{flex-shrink:0;width:44px;height:44px;border-radius:50%;background:var(--k-paper2)}
 .pending-name{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
 .pending-name text:first-child{font-family:var(--k-sans);font-size:14px;font-weight:600}
@@ -809,8 +873,8 @@ button{margin:0;padding:0;border:0;background:transparent}
 .pending-meta{min-width:0;max-width:46%;display:flex;flex-direction:column;gap:3px;color:var(--k-muted);font-size:11px;text-align:right}
 .pending-meta text:last-child{color:var(--k-green);font-size:12px;font-weight:500}
 .pending-meta text.late{color:var(--k-alert)}
-.buy-row{height:52px;display:flex;align-items:center;gap:10px;font-size:13px}
-.buy-row>button{height:44px;margin-left:auto;width:218px;border-radius:22px;background:linear-gradient(135deg,#B5814D,#8E5E33);color:#fff;font-family:var(--k-sans);font-size:15px;font-weight:600}
+.insurance-export{width:100%;min-height:44px;margin-bottom:10px;border-radius:22px;background:linear-gradient(135deg,#B5814D,#8E5E33);color:#fff;font-family:var(--k-sans);font-size:15px;font-weight:600}
+.insurance-export[disabled]{opacity:.6}
 /* 2 投保记录 */
 .policy-search{height:36px;padding:0 12px;border-radius:18px;background:var(--k-paper);display:flex;align-items:center;gap:8px;color:var(--k-muted);font-size:13px}
 /* 筛选：和评价管理、房源管理同一种白色小胶囊（28 高），右边的小箭头是图标，不再用「⌄」这个字（有的手机显示成方块）。按字数分宽度，门店名长也尽量显示全 */
@@ -889,7 +953,7 @@ button{margin:0;padding:0;border:0;background:transparent}
 .staff-card>view text:last-child{color:var(--k-muted);font-size:11px}
 .confirm{width:100%;height:44px;margin-top:12px;border-radius:22px;background:linear-gradient(135deg,#B5814D,#8E5E33);color:#fff;font-family:var(--k-sans);font-size:16px;font-weight:600}
 /* 全局 button 的 line-height 是 inherit，不居中的话「核销」「确认核销」「去核销」「提交投保申请」的字贴在按钮顶上 */
-.buy-row>button,.order-bottom button,.code-row button,.confirm{display:flex;align-items:center;justify-content:center}
+.insurance-export,.order-bottom button,.code-row button,.confirm{display:flex;align-items:center;justify-content:center}
 /* 小程序的 text 里只能放文字，漏斗图标塞在里面真机不显示；筛选格改成 view 包「文字 + 图标」，文字过长时省略 */
 .policy-filters>.pf-sort{flex:1 0 auto;min-width:0;height:28px;padding:0 8px;box-sizing:border-box;border-radius:999px;background:var(--k-paper);display:flex;align-items:center;justify-content:center;gap:4px;font-size:12px;color:var(--k-ink2)}
 .pf-sort>text{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

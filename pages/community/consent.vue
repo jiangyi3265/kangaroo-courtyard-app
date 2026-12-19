@@ -16,8 +16,13 @@ import { ref, getCurrentInstance } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { apiCommunityRules, apiCommunityConsent } from '@/common/api.js'
 import { getToken } from '@/common/request.js'
+import { back } from '@/common/screen.js'
 const instance = getCurrentInstance(), doc = ref(null), loading = ref(false), error = ref(''), saving = ref(false), readComplete = ref(false), agreed = ref(false)
 let key = '', session = '', alive = true, completed = false
+function notifyOpener(accepted) {
+  const channel = instance?.proxy?.getOpenerEventChannel?.()
+  if (typeof channel?.emit === 'function') channel.emit('done', accepted)
+}
 const markRead = value => { readComplete.value = value; if (!value) agreed.value = false }
 async function load() {
   loading.value = true; doc.value = null; error.value = ''; markRead(false)
@@ -36,11 +41,11 @@ async function accept() {
     if (latest?.content !== doc.value.content) { doc.value = latest; markRead(false); throw new Error('须知已更新，请重新阅读') }
     await apiCommunityConsent(key)
     if (!alive || session !== getToken()) return
-    completed = true; instance.proxy.getOpenerEventChannel().emit('done', true); uni.navigateBack()
+    completed = true; notifyOpener(true); back()
   } catch(e) { if (alive) error.value = e.message || '确认失败' } finally { if (alive) saving.value = false }
 }
 onLoad(q => { key = q?.doc || ''; session = getToken(); load() })
-onUnload(() => { alive = false; if (!completed) instance.proxy.getOpenerEventChannel().emit('done', false) })
+onUnload(() => { alive = false; if (!completed) notifyOpener(false) })
 </script>
 <style scoped>
 .consent-body{padding:16px 20px 36px;font-size:14px;line-height:1.8}.consent-check{display:flex;align-items:flex-start;gap:8px;margin:20px 0}.k-alert{display:block;margin-top:12px}

@@ -42,28 +42,13 @@
         <text class="form__title">{{ latest ? '再提交一份申请' : '入驻申请' }}</text>
         <text class="form__tip">提交资料后由平台审核，通过后开通商家身份并通知你。</text>
         <view class="draft-tools">
-          <text class="draft-note" :class="{ 'draft-note--error': draftError }" role="status">{{ draftError || draftNotice || '填写内容自动保存在本机，返回本页可继续。' }}</text>
+          <text class="draft-note" :class="{ 'draft-note--error': draftError }" role="status">{{ draftError || draftNotice || '除手机号外，申请内容自动保存在本机。' }}</text>
           <view class="draft-actions"><button :disabled="submitting" @click="saveDraft(true)">保存草稿</button><button :disabled="submitting" @click="discardDraft">清空草稿</button></view>
         </view>
         <k-field v-model="form.contactName" row label="联系人" required placeholder="怎么称呼你" :maxlength="32" />
-        <view class="verify">
-          <view class="verify__text">
-            <text>门店联系电话</text>
-            <text class="verify__number">{{ verifiedPhone ? verifiedPhone + '　已验证' : '尚未验证' }}</text>
-            <text class="verify__hint">{{ verifiedPhone ? '提交申请时会使用这个号码。' : '用微信验证本人手机号后，可继续提交申请。' }}</text>
-          </view>
-          <!-- #ifdef MP-WEIXIN -->
-          <view v-if="phoneConsentVersions && !alreadyConsented" class="verify__legal">
-            <text>请阅读</text>
-            <text v-for="item in phoneDocs" :key="item.key" class="k-link" @click="openPhoneDoc(item.key)">《{{ item.title }}》{{ phoneReads[item.key] ? '✓' : '' }}</text>
-          </view>
-          <button v-if="phoneConsentFailed" class="verify__go" @click="loadPhoneConsent">重新加载协议</button>
-          <button v-else class="verify__go" :disabled="submitting || phoneBusy" :open-type="canAuthorizePhone ? 'getPhoneNumber' : ''" @click="explainPhoneConsent" @getphonenumber="verifyMerchantPhone">{{ phoneBusy ? '正在验证…' : alreadyConsented ? (verifiedPhone ? '更换手机号' : '微信验证手机号') : (verifiedPhone ? '同意协议并更换手机号' : '同意协议并验证手机号') }}</button>
-          <!-- #endif -->
-          <!-- #ifndef MP-WEIXIN -->
-          <text class="verify__hint">请在微信小程序内验证或更换手机号。</text>
-          <!-- #endif -->
-          <text v-if="phoneError" class="verify__error" role="alert">{{ phoneError }}</text>
+        <view>
+          <k-field v-model="contactPhone" label="门店联系电话" required type="number" placeholder="请输入11位手机号" :maxlength="11" :readonly="submitting" :error="phoneTouched ? phoneProblem : ''" />
+          <text class="contact-hint">可填副号，仅用于门店联系，不会更改账号绑定。草稿不保存手机号，恢复后请重新填写。</text>
         </view>
         <view class="pick pick--row">
           <view class="pick__label"><text>城市</text><text class="req">*</text></view>
@@ -77,8 +62,8 @@
         </view>
         <k-field v-model="form.storeName" row label="店铺名称" required placeholder="例如：喜洲·云边小院" :maxlength="64" />
         <k-field v-model="form.intro" label="简单介绍" hint="（选填）" type="textarea" counter placeholder="店在哪、有几间房 / 几个座位、店里的氛围，想找什么样的人" :maxlength="500" />
-        <k-button block class="submit" :disabled="submitting || phoneBusy" :label="submitting ? '提交中…' : '提交审核'" @click="submit" />
-        <text class="foot">提交即表示同意平台审核这些资料，并用你验证过的手机号联系你。审核通过前不会开通商家身份。</text>
+        <k-button block class="submit" :disabled="submitting" :label="submitting ? '提交中…' : '提交审核'" @click="submit" />
+        <text class="foot">提交即表示同意平台按填写的门店联系电话核实资料。审核通过后才会开通商家身份。</text>
       </view>
       <view v-else-if="!loaded" class="state"><text class="k-meta">{{ loadError || '正在读取…' }}</text><k-button v-if="loadError" type="ghost" size="sm" label="重新加载" @click="load" /></view>
     </view>
@@ -87,25 +72,15 @@
 </template>
 
 <script setup>
-// ---------------------------------------------------------------------------
-// 成为商家（2026-10-18，V56；2026-10-30 主人：去掉「想招的人」，填完即通过，V63）：袋鼠合作介绍 + 入驻申请表。
-//   GET /app/merchant/apply 读我最近一份申请（latest 为 null = 没交过）和店铺类型选项；POST 同一个地址提交。
-//   approved = true：门店和合作商家授权已开通，刷新账号后直接进商家端。
-//   approved = false：合作商家授权被撤销过或门店被停用，落「待联系」等后台处理，这时只显示进度。
-//   后台「袋鼠小院 → 商家入驻申请」照旧能看能跟进。
-// ---------------------------------------------------------------------------
+// 门店联系手机仅随本次入驻申请提交，不读取或改动账号的绑定号码。
 import { ref, reactive, computed, watch } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { toast } from '@/common/screen.js'
-import { apiLegal, apiMeAuthorizations, apiMerchantApply, apiSubmitMerchantApply } from '@/common/api.js'
-import { bindWechatPhone } from '@/common/phone-binding.js'
-import { loadLegalVersions } from '@/common/legal-state.js'
-import { post } from '@/common/request.js'
+import { apiMerchantApply, apiSubmitMerchantApply } from '@/common/api.js'
 import { ensureSession, experience, refreshAccount, setStaffStore, staffStores, switchMode } from '@/common/experience.js'
 import { alert, confirm, errText } from '@/common/ui.js'
 import { emptyMerchantForm, readMerchantDraft, saveMerchantDraft, removeMerchantDraft } from './merchant-draft.js'
 import { selectCity } from '@/common/city-picker.js'
-import R from '@/common/routes.js'
 
 const PERKS = [
   { icon: 'handshake', title: '直营或合作', text: '直营、合作两种方式，按门店情况沟通' },
@@ -122,16 +97,25 @@ const latest = ref(null)
 const storeTypes = ref(STORE_TYPES)
 const form = reactive(emptyMerchantForm())
 const draftNotice = ref(''), draftError = ref('')
-const phoneBusy = ref(false), phoneError = ref('')
-const phoneDocs = [{ key: 'terms', title: '用户协议' }, { key: 'privacy', title: '隐私政策' }]
-const phoneConsentVersions = ref(null), phoneReads = ref({}), alreadyConsented = ref(false), phoneConsentFailed = ref(false)
-let consentRequest = 0
-let applicationRequest = 0
-const verifiedPhone = computed(() => experience.account?.phoneVerified === true && /^1\d{2}\*{4}\d{4}$/.test(experience.account.phone) ? experience.account.phone : '')
-const canAuthorizePhone = computed(() => !!phoneConsentVersions.value && phoneDocs.every(({ key }) => phoneReads.value[key] === phoneConsentVersions.value[key + 'Version']))
+// 单独保存于页面内存，不能进入自动保存的 form 或从草稿预填。
+const contactPhone = ref(''), phoneTouched = ref(false)
+const phoneProblem = computed(() => {
+  const phone = String(contactPhone.value).trim()
+  if (!phone) return '请填写门店联系电话'
+  return /^1[3-9]\d{9}$/.test(phone) ? '' : '请填写正确的11位手机号'
+})
+function resetPhone() {
+  contactPhone.value = ''; phoneTouched.value = false
+}
+let applicationRequest = 0, accountRevision = 0
+function currentOwner() {
+  const owner = draftOwner, revision = accountRevision
+  return () => alive && !!owner && owner === experience.account?.id && revision === accountRevision
+}
 let draftOwner = null, draftReady = false, initialized = false, submitted = false, alive = true
 function restoreDraft() {
   draftReady = false; submitted = false
+  resetPhone()
   draftOwner = experience.account?.id || null
   draftNotice.value = ''; draftError.value = ''
   Object.assign(form, emptyMerchantForm())
@@ -161,10 +145,11 @@ function saveDraft(manual = false) {
   }
 }
 async function discardDraft() {
-  const owner = draftOwner
-  if (!owner || !await confirm('清空草稿', '清空本机保存的入驻申请，重新填写？') || !alive || owner !== experience.account?.id) return
+  const owner = draftOwner, current = currentOwner()
+  if (!owner || !await confirm('清空草稿', '清空本机保存的入驻申请，重新填写？') || !current()) return
   try {
     removeMerchantDraft(owner)
+    resetPhone()
     draftReady = false; Object.assign(form, emptyMerchantForm()); draftReady = true
     draftError.value = ''; draftNotice.value = '草稿已清空。'
   } catch { draftError.value = '草稿清空失败，请重试。' }
@@ -172,77 +157,18 @@ async function discardDraft() {
 watch(form, () => saveDraft(), { deep: true, flush: 'sync' })
 watch(() => experience.account?.id, () => {
   if (!initialized || !alive) return
-  consentRequest++
-  phoneConsentVersions.value = null; phoneReads.value = {}; alreadyConsented.value = false; phoneError.value = ''; phoneConsentFailed.value = false
+  accountRevision++; applicationRequest++
+  submitting.value = false; entering.value = false
   restoreDraft(); latest.value = null; loaded.value = false; waiting.value = false
   if (draftOwner) load()
 }, { flush: 'sync' })
 onHide(() => saveDraft())
-onUnload(() => { saveDraft(); alive = false; draftReady = false })
+onUnload(() => { saveDraft(); resetPhone(); alive = false; draftReady = false })
 const submitting = ref(false)
 const entering = ref(false)
 // 审核中或已联系时只显示进度。
 const waiting = ref(false)
 const merchantGrant = computed(() => staffStores.value.find(g => g.roleCode === 'merchant') || null)
-async function loadPhoneConsent() {
-  const owner = experience.account?.id
-  const request = ++consentRequest
-  const current = () => alive && owner === experience.account?.id && request === consentRequest
-  phoneConsentVersions.value = null; phoneReads.value = {}; alreadyConsented.value = false
-  phoneConsentFailed.value = false; phoneError.value = ''
-  if (!owner) return
-  try {
-    const [versions, auth] = await Promise.all([loadLegalVersions(apiLegal), apiMeAuthorizations()])
-    if (!current()) return
-    const reads = {}
-    for (const { key } of phoneDocs) {
-      const version = versions[key + 'Version']
-      if (auth.data?.consents?.some(c => c.doc === key && c.version === version)) reads[key] = version
-    }
-    phoneReads.value = reads
-    alreadyConsented.value = phoneDocs.every(({ key }) => !!reads[key])
-    phoneConsentVersions.value = versions
-  } catch (e) {
-    if (current()) { phoneConsentFailed.value = true; phoneError.value = errText(e, '协议加载失败，请重试') }
-  }
-}
-function openPhoneDoc(key) {
-  const versions = phoneConsentVersions.value
-  const owner = experience.account?.id
-  if (!versions || !owner) return
-  uni.navigateTo({ url: R.legal + '?key=' + key, events: { read: doc => {
-    if (!alive || owner !== experience.account?.id || versions !== phoneConsentVersions.value || doc?.key !== key) return
-    if (doc.version === versions[key + 'Version']) {
-      phoneReads.value = { ...phoneReads.value, [key]: doc.version }
-    } else {
-      loadPhoneConsent()
-    }
-  } } })
-}
-function explainPhoneConsent() {
-  if (!canAuthorizePhone.value) toast(phoneConsentVersions.value ? '请打开两份协议，读完后返回验证' : '正在读取协议，请稍候')
-}
-async function verifyMerchantPhone(event) {
-  if (submitting.value || phoneBusy.value || !canAuthorizePhone.value) return
-  const owner = experience.account?.id
-  const versions = phoneConsentVersions.value
-  if (!owner || owner !== draftOwner) return
-  const current = () => alive && owner === experience.account?.id && owner === draftOwner
-  phoneBusy.value = true; phoneError.value = ''
-  try {
-    const account = await bindWechatPhone(event, { agreed: true, isCurrent: current, beforeVerify: async () => {
-      try { await post('/app/me/consent/legal', versions) }
-      catch (error) { if (current() && error?.code === 409) await loadPhoneConsent(); throw error }
-    } })
-    if (!current()) return
-    if (account.phoneVerified !== true || !verifiedPhone.value) throw new Error('尚未确认手机号已验证，请重试')
-    alreadyConsented.value = true
-    toast('手机号已验证，可以继续填写')
-  } catch (error) {
-    if (current()) phoneError.value = errText(error, '验证失败，请再试一次')
-  } finally { phoneBusy.value = false }
-}
-
 const statusMeta = computed(() => {
   const x = latest.value || {}
   return [x.city, x.createTime ? String(x.createTime).slice(0, 10) + ' 提交' : ''].filter(Boolean).join(' · ')
@@ -266,10 +192,8 @@ async function load() {
     // 后台刚把申请改成「已入驻」并开通了商家身份，本机的账号还是旧的：先读一次账号，进商家端的按钮才出来，不再露出申请表
     if (d.latest && d.latest.merchantActive && !merchantGrant.value) await refreshAccount().catch(() => {})
     if (!current()) return
+    if (waiting.value || merchantGrant.value) resetPhone()
     loaded.value = true
-    // #ifdef MP-WEIXIN
-    if (!merchantGrant.value && !waiting.value && !phoneConsentVersions.value && !phoneConsentFailed.value) loadPhoneConsent()
-    // #endif
   } catch (e) {
     if (current()) loadError.value = errText(e, '读取失败，请重试')
   }
@@ -288,14 +212,14 @@ onShow(() => {
 })
 
 async function pickCity() {
-  const owner = experience.account?.id
+  const current = currentOwner()
   const v = await selectCity({ title: '店在哪个城市', value: form.city })
-  if (v !== null && alive && owner === experience.account?.id) form.city = v
+  if (v !== null && current()) form.city = v
 }
 // 前端先挡一遍常见漏填（服务端照样每一项都校验）
 function check() {
-  if (!verifiedPhone.value) return '请先验证手机号'
   if (!form.contactName.trim()) return '请填写联系人'
+  if (phoneProblem.value) return phoneProblem.value
   if (!form.city) return '请选择城市'
   if (!form.storeType) return '请选择店铺类型'
   if (!form.storeName.trim()) return '请填写店铺名称'
@@ -304,8 +228,7 @@ function check() {
 // 进商家端：先把新授权读回来，当前门店切到开通的这家，再换成员工身份（商家端是员工身份下的三页）
 async function enterMerchant(storeId = latest.value?.merchantActive ? latest.value.storeId : null) {
   if (entering.value) return
-  const owner = experience.account?.id
-  const current = () => alive && owner === experience.account?.id
+  const current = currentOwner()
   entering.value = true
   try {
     await refreshAccount()
@@ -318,27 +241,30 @@ async function enterMerchant(storeId = latest.value?.merchantActive ? latest.val
   } catch (e) {
     if (current()) toast(errText(e, '进入商家端失败，请重试'))
   } finally {
-    entering.value = false
+    if (current()) entering.value = false
   }
 }
 async function submit() {
-  if (waiting.value || submitting.value || phoneBusy.value) return
+  if (waiting.value || submitting.value || merchantGrant.value) return
+  const owner = draftOwner, current = currentOwner()
+  if (!current()) return toast('请先登录后再提交')
+  phoneTouched.value = true
   const bad = check()
   if (bad) return toast(bad)
   submitting.value = true
-  const owner = experience.account?.id
   try {
     const { contactName, city, storeType, storeName, intro } = form
-    const res = await apiSubmitMerchantApply({ contactName, city, storeType, storeName, intro, useVerifiedPhone: true, expectedPhoneMask: verifiedPhone.value })
-    if (!alive || owner !== experience.account?.id) return
+    const res = await apiSubmitMerchantApply({ contactName, city, storeType, storeName, intro, phone: String(contactPhone.value).trim(), useVerifiedPhone: false })
+    if (!current()) return
     applicationRequest++
+    resetPhone()
     submitted = true
     try { removeMerchantDraft(owner) } catch { draftError.value = '申请已提交，本机旧草稿清理失败。' }
     const d = res.data || {}
     latest.value = d.latest || null
     if (d.approved) {
       await alert('已开通', d.message || '已通过，可以开始发布招募了')
-      if (!alive || owner !== experience.account?.id) return
+      if (!current()) return
       await enterMerchant(d.storeId)
       return
     }
@@ -346,16 +272,16 @@ async function submit() {
     toast(d.message || '已提交')
     uni.pageScrollTo({ scrollTop: 0, duration: 200 })
   } catch (e) {
-    if (!alive || owner !== experience.account?.id) return
-    if (e?.code === 428 || e?.code === 409) {
+    if (!current()) return
+    if (e?.code === 409) {
       await refreshAccount().catch(() => {})
-      if (!alive || owner !== experience.account?.id) return
-      if (e.code === 409) await load()
-      if (!alive || owner !== experience.account?.id) return
+      if (!current()) return
+      await load()
+      if (!current()) return
     }
     toast(errText(e, '提交失败，请重试'))
   } finally {
-    submitting.value = false
+    if (current()) submitting.value = false
   }
 }
 </script>
@@ -415,14 +341,8 @@ async function submit() {
 .draft-note--error{color:var(--k-alert)}
 .draft-actions{display:flex;gap:12px;margin-top:8px}
 .draft-actions button{margin:0;padding:8px 14px;min-height:40px;font-size:13px;line-height:1.6;border:1px solid var(--k-line2);border-radius:10px;background:var(--k-paper);color:var(--k-red-deep)}
-.draft-actions button::after,.verify__go::after{border:0}
-.verify__hint{display:block;margin-top:4px;font-size:12px;color:var(--k-muted)}
-.verify__number{display:block;margin-top:4px;color:var(--k-ink);font-weight:600}
-.verify__legal,.verify__error{width:100%;font-size:12px;line-height:1.6}
-.verify__legal{display:flex;flex-wrap:wrap;gap:4px}.verify__error{color:var(--k-alert)}
-.verify { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: #FBF1E4; }
-.verify__text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.5; color: #74502F; }
-.verify__go { flex: 0 0 auto; margin:0; padding:10px; min-height:44px; line-height:1.6; border:1px solid var(--k-red-line); border-radius:10px; background:var(--k-paper); font-size: 14px; font-weight: 600; color: var(--k-red-deep); }
+.draft-actions button::after{border:0}
+.contact-hint { display: block; margin-top: 6px; font-size: 12px; line-height: 1.6; color: var(--k-muted); }
 .enter { margin-top: 14px; }
 .foot { font-size: 12px; line-height: 1.6; color: var(--k-muted); text-align: center; }
 .state { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px 0; }

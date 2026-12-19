@@ -6,7 +6,7 @@
        只在小程序里加：H5 的 page-meta 关弹窗时清不掉这条样式，顶栏会从此不吸顶（H5 用 lockPageScroll 锁 body） -->
   <!-- #endif -->
   <k-feature-gate feature="recruitment">
-  <view class="k-page staff-jobs">
+  <view class="k-page staff-surface staff-jobs">
     <template v-if="entryLoading || jobsScopeChanged || (jobsError && !submitted && !formOpen)">
       <k-topbar title="岗位管理" back />
       <view class="jobs-retry"><text>{{ entryLoading ? '正在读取门店岗位…' : jobsError || '门店身份已变化，请重新读取岗位' }}</text><k-button v-if="!entryLoading" label="重试" @click="retryJobs" /></view>
@@ -14,9 +14,17 @@
     <template v-else-if="s===1">
       <k-topbar title="岗位列表" back />
       <view class="jobs-list k-pad-tab">
+        <view v-if="addressStores.length > 1" class="address-store">
+          <text>{{ addressStoreName }}</text>
+          <button class="address-action" :disabled="savingAddress" @click="chooseJobsStore">切换门店</button>
+        </view>
         <view class="search-row"><view class="search-box" hover-class="k-press-s" @click="askKeyword"><k-icon name="search" :size="16" color="muted" /><text>{{ keyword || '搜索岗位 / 关键词 / 地点 / 编号' }}</text></view><button class="filter-button" @click="pickStatus"><text>{{ statusFilterLabel }}</text></button></view>
         <!-- 补填筛选条件（10-16 跟进）：已上架的线下岗位里，性别 / 排班 / 住宿 / 在店一项都没填的有几个（服务端按全店数，不受下面的筛选影响）。
              这些岗位在用户按条件筛时看不到；只给有岗位编辑权限的人看，点「去补填」打开最新的那一个 -->
+        <view v-if="showContractAddressHint" class="cond-banner" role="status">
+          <text class="cond-banner__text">{{ contractAddressHint }}</text>
+          <button v-if="canFillAddress" class="address-action" :disabled="savingAddress" @click="fillContractAddress">{{ savingAddress ? '处理中…' : '补填地址' }}</button>
+        </view>
         <view v-if="draftRows.length" class="cond-banner"><k-icon name="store" :size="16" color="red" /><text class="cond-banner__text">{{ draftRows.length }} 个商家岗位等你完善并上架</text><view class="cond-banner__btn" hover-class="k-press-s" @click="jobActions(draftRows[0])"><text>去处理</text></view></view>
         <view v-if="canEdit && missingCount > 0" class="cond-banner"><k-icon name="list-filter" :size="16" color="red" /><text class="cond-banner__text">{{ missingCount }} 个岗位还没填排班 / 住宿等条件，补上后更容易被用户筛到</text><view class="cond-banner__btn" hover-class="k-press-s" @click="fillFirstMissing"><text>去补填</text></view></view>
         <!-- 2026-11-03 主人：简化商家端。合作商家不看四个指标（缺人中 / 匹配率这些是内部运营看的），卡片只留状态 + 报名数，按钮直接摆在卡片上 -->
@@ -27,7 +35,7 @@
           <view v-if="merchantStaff" class="job-acts" @click.stop><template v-if="merchantActs(j).length"><view v-for="a in merchantActs(j)" :key="a" class="job-act" :class="{ 'job-act--main': a === '分享' }" hover-class="k-press-s" @click="merchantAct(j, a)"><text>{{ a }}</text></view></template><text v-else-if="j.rawStatus === 'draft'" class="job-acts__tip">{{ MERCHANT_DRAFT_TIP }}</text></view>
         </view></view>
         <!-- 没有岗位编辑权限的角色：两个按钮都淡显，点了说明原因（之前「发布岗位」是 disabled 却仍是实心红色，点了没有任何反应）。合作商家没有「批量管理」（2026-11-03 主人：简化） -->
-        <view class="list-actions"><button v-if="!merchantStaff" :class="{ off: !canEdit }" @click="batchManage"><text>批量管理</text></button><button :class="{ off: !canEdit }" @click="startPublish"><text>发布岗位</text></button></view>
+        <view v-if="currentStaffStore?.roleCode !== 'manager'" class="list-actions"><button v-if="!merchantStaff" :class="{ off: !canEdit }" @click="batchManage"><text>批量管理</text></button><button :class="{ off: !canEdit }" @click="startPublish"><text>发布岗位</text></button></view>
       </view><k-tabbar mode="staff" active="work" />
       <!-- 补填筛选条件弹层：选项、适用范围和发布页同一组（性别偏好只有换宿、住宿条件只有包住、最短在店 7 / 15 / 20 / 30 / 不限），打开时带出当前值。
            标题和按钮区不随内容滚、拖动时拦住；中间的选项区超高时自己滚（320 宽、640 高也放得下按钮） -->
@@ -103,17 +111,17 @@
           </view>
         </view>
         <view class="pub-flow"><view v-for="(st, i) in FLOW_STEPS" :key="st" class="pub-flow__step"><text class="pub-flow__num">{{ i + 1 }}</text><text class="pub-flow__text">{{ st }}</text><k-icon v-if="i < FLOW_STEPS.length - 1" name="chevron-right" :size="12" color="light" /></view></view>
-        <view class="pub-note"><k-icon name="store" :size="16" color="red" /><text>{{ STORE_NOTE }}</text></view>
+        <view v-if="currentStaffStore?.roleCode==='manager'" class="pub-note"><k-icon name="store" :size="16" color="red" /><text>{{ STORE_NOTE }}</text></view>
       </view>
       <!-- 提交成功：说清楚接下来是平台审核，审核通过才对用户公示；可以回列表看「待平台审核」，也可以接着再发一个 -->
       <view v-else-if="submitted" class="pub-done k-pad-tab">
         <view class="pub-done__card">
           <view class="pub-done__icon"><k-icon name="check" :size="30" color="white" :stroke="2.6" /></view>
           <text class="pub-done__title">{{ submitted.message ? '已提交' : '已提交，等平台审核' }}</text>
-          <text class="pub-done__sub">{{ submitted.message ? '「' + submitted.title + '」' + staffWording(submitted.message) + '；首页「我的需求」能看进度。' : '「' + submitted.title + '」已交给平台审核，通过后对用户公示；在岗位列表里能看到它的状态。' }}</text>
+          <text class="pub-done__sub">{{ submitted.message ? '「' + submitted.title + '」' + staffWording(submitted.message) + '。审核待办不会派给提交人，进度请看商家「我的需求」。' : '「' + submitted.title + '」已交给平台审核，通过后对用户公示；在岗位列表里能看到它的状态。' }}</text>
           <view class="pub-done__flow"><view v-for="(st, i) in FLOW_STEPS" :key="st" class="pub-done__step" :class="{ done: i === 0, now: i === 1 }"><view class="pub-done__dot"><k-icon v-if="i === 0" name="check" :size="12" color="white" :stroke="3" /></view><text>{{ st }}</text></view></view>
         </view>
-        <view class="pub-done__actions"><view class="pub-btn pub-btn--ghost" hover-class="k-press-s" @click="doneToList"><text>{{ merchantStaff ? '回首页看进度' : '回岗位列表' }}</text></view><view class="pub-btn" hover-class="k-press-s" @click="publishAnother"><text>再发一个</text></view></view>
+        <view class="pub-done__actions"><view class="pub-btn pub-btn--ghost" hover-class="k-press-s" @click="doneToList"><text>{{ merchantStaff ? '查看我的需求' : '回岗位列表' }}</text></view><view class="pub-btn" hover-class="k-press-s" @click="publishAnother"><text>再发一个</text></view></view>
       </view>
       <!-- 填写屏（2026-10-31 R7 改版，主人：看起来很乱，用的人有年龄大的，要干净成熟）：一组一块通栏白底、选项是平的奶油色方块、选中整块实心棕、不常用的收进「更多设置」。
            字段一个没少；样式 form-clean.scss；字段名 16px、选项 15px、说明 14px，能点的高度不低于 44。字段的取舍见 DESIGN.md「填写页」。
@@ -121,6 +129,14 @@
            分三步——第 1 步选模板（job-templates.js，点一下全填好）→ 第 2 步必填信息 → 第 3 步时间和待遇（模板已选好，看一眼）；住宿照片、宠物、要求、福利都收进「更多设置（选填）」。
            看不懂的项下面一行小字说明；底部提交栏一直写着还差什么，不用等点了提交才知道。提交给服务端的内容一项没变 -->
       <view v-else class="fc-form">
+        <view v-if="form.jobType === 'volunteer' && !draftJob" class="publish-draft">
+          <view class="publish-draft__copy">
+            <text :class="{ 'publish-draft__error': draftError }">{{ draftError || draftStatus || '退出时自动保存到本机' }}</text>
+            <text v-if="assistedDraft?.memberCode" class="publish-draft__hint">续填请重新确认店家。证照和店长资料不存入草稿。</text>
+          </view>
+          <view v-if="hasLocalDraft" class="publish-draft__clear" role="button" hover-class="k-press" @click="clearPublishDraft">清空草稿</view>
+        </view>
+        <assisted-store v-if="currentStaffStore?.roleCode==='manager' && !draftJob" :key="draftGeneration" ref="assistedStore" :store-id="currentStaffStoreId()" :store-name="currentStaffStore.storeName" :draft-seed="assistedDraft" @draft-change="onAssistedDraft"/>
         <view v-if="form.jobType === 'fulltime'" class="fc-block">
           <text class="fc-group__title">粘贴全职招聘文案</text>
           <textarea v-model="recruitmentText" class="fc-area" maxlength="2000" placeholder="例如：招聘民宿前台2人，月薪5000元，包吃包住，双休，负责接待客人" />
@@ -161,6 +177,10 @@
           </view>
           <!-- 工作地点（V42）：不选就用门店地址；小程序里可以在地图上搜索选点，也能手填。手填没坐标时才多一句说明 -->
           <view id="pf-address" class="fc-row" :class="{ 'fc-row--err': err.address }" hover-class="k-press" @click="pickPlace"><view class="fc-row__copy"><view class="fc-row__head"><text class="fc-row__k">工作地点</text><text v-if="!storeAddress" class="fc-req">必填</text></view><text class="fc-row__long" :class="{ 'fc-row__long--empty': !form.address && !storeAddress }">{{ placeText }}</text><text v-if="placeTyped" class="fc-note">{{ placeHint }}</text><text v-if="err.address" class="fc-err">{{ err.address }}</text></view><k-icon name="chevron-right" :size="18" color="muted" /></view>
+          <view v-if="form.jobType === 'volunteer' && contractAddressHint" class="cond-banner" role="status">
+            <text class="cond-banner__text">{{ contractAddressHint }}</text>
+            <button v-if="canFillAddress" class="address-action" :disabled="savingAddress" @click="fillContractAddress">{{ savingAddress ? '处理中…' : '补填地址' }}</button>
+          </view>
           <view id="pf-work" class="fc-field">
             <view class="fc-label"><text class="fc-label__t">工作内容</text><text class="fc-req">必填</text><view class="fc-act" hover-class="k-press" @click="generate"><text>{{ generating ? '正在写…' : '帮我起草' }}</text></view></view>
             <textarea v-if="editing === 'work'" class="fc-area" :value="gen.work || ''" maxlength="300" :placeholder="KIND_META[form.jobType].workHint" placeholder-class="fc-ph" :focus="true" auto-focus :show-confirm-bar="false" @input="setGen('work', $event.detail.value)" @blur="endEdit('work', $event)" />
@@ -237,18 +257,18 @@
         <!-- 更多设置（选填）：新发布默认收起；打开时里面已有内容（完善商家岗位）就默认展开。提交报错绝不藏住：折叠区有错自动展开并滚过去，又手动收起时头上写红字。
              2026-11-03 住宿照片视频、宠物也收进来（都是选填，第一次发布看着太长） -->
         <view class="fc-block">
-          <view class="fc-more" :class="{ 'fc-more--open': moreOpen }" hover-class="k-press" @click="moreOpen = !moreOpen">
-            <view class="fc-more__copy"><text class="fc-more__t">更多设置<text class="fc-more__n">（选填，{{ moreCount }} 项{{ moreFilled ? '，已填 ' + moreFilled + ' 项' : '' }}）</text></text><text v-if="!moreOpen && foldErrText" class="fc-more__sum fc-more__sum--err">{{ foldErrText }}</text><text v-else-if="!moreOpen" class="fc-more__sum">{{ moreSummary }}</text></view>
-            <view class="fc-more__act"><text>{{ moreOpen ? '收起' : '展开' }}</text><k-icon :name="moreOpen ? 'chevron-up' : 'chevron-down'" :size="18" color="#8A5E36" /></view>
-          </view>
-          <view v-if="moreOpen">
             <!-- R4 住宿照片或视频：包住才有，最多 9 张照片、1 段视频（小院视频规则 3 分钟、200MB），都选填 -->
             <view v-if="housing" class="fc-field">
               <view class="fc-label"><text class="fc-label__t">住宿照片或视频</text><text class="fc-count">照片 {{ form.lodgingImages.length }}/{{ PHOTO_MAX }} · 视频 {{ form.lodgingVideo ? 1 : 0 }}/1</text></view>
               <view class="fc-photos"><view v-for="(url, i) in form.lodgingImages" :key="url" class="fc-photo" hover-class="k-press-s" @click="photoActions(form.lodgingImages, i, false)"><image class="fc-photo__img" :src="absUrl(url)" mode="aspectFill" /><view class="fc-photo__del" hover-class="k-press" hover-stop-propagation @click.stop="removePhoto(form.lodgingImages, i)"><view class="fc-photo__x"><k-icon name="x" :size="13" color="white" :stroke="2.5" /></view></view></view><view v-if="form.lodgingImages.length < PHOTO_MAX" class="fc-photo" hover-class="k-press-s" @click="addPhotos(form.lodgingImages)"><view class="fc-photo__add"><k-icon name="plus" :size="24" color="ink2" :stroke="1.8" /><text>照片</text></view></view><view v-if="form.lodgingVideo" class="fc-photo" hover-class="k-press-s" @click="lodgingVideoActions(form)"><image v-if="form.lodgingVideoCover" class="fc-photo__img" :src="absUrl(form.lodgingVideoCover)" mode="aspectFill" /><view class="fc-photo__play"><k-icon name="play" :size="16" color="white" fill /></view><view class="fc-photo__del" hover-class="k-press" hover-stop-propagation @click.stop="removeLodgingVideo(form)"><view class="fc-photo__x"><k-icon name="x" :size="13" color="white" :stroke="2.5" /></view></view></view><view v-else class="fc-photo" hover-class="k-press-s" @click="addLodgingVideo(form)"><view class="fc-photo__add"><k-icon name="plus" :size="24" color="ink2" :stroke="1.8" /><text>视频</text></view></view></view>
               <text class="fc-note">{{ videoUploading ? VIDEO_BUSY_NOTE : VIDEO_NOTE }}</text>
             </view>
-            <!-- R3 宠物：只给招募换工。都不选 = 没填，不挡提交；选「有」才出现传照片，最多 6 张，也是选填 -->
+          <view class="fc-more" :class="{ 'fc-more--open': moreOpen }" hover-class="k-press" @click="moreOpen = !moreOpen">
+            <view class="fc-more__copy"><text class="fc-more__t">更多设置<text class="fc-more__n">（选填，{{ moreCount }} 项{{ moreFilled ? '，已填 ' + moreFilled + ' 项' : '' }}）</text></text><text v-if="!moreOpen && foldErrText" class="fc-more__sum fc-more__sum--err">{{ foldErrText }}</text><text v-else-if="!moreOpen" class="fc-more__sum">{{ moreSummary }}</text></view>
+            <view class="fc-more__act"><text>{{ moreOpen ? '收起' : '展开' }}</text><k-icon :name="moreOpen ? 'chevron-up' : 'chevron-down'" :size="18" color="#8A5E36" /></view>
+          </view>
+          <view v-if="moreOpen">
+<!-- R3 宠物：只给招募换工。都不选 = 没填，不挡提交；选「有」才出现传照片，最多 6 张，也是选填 -->
             <view v-if="form.jobType==='volunteer'" class="fc-field">
               <view class="fc-label"><text class="fc-label__t">店里有宠物吗</text></view>
               <view class="fc-seg fc-seg--2"><view v-for="petItem in PET_OPTS" :key="petItem[1]" class="fc-seg__item" :class="{ on: form.petStatus === petItem[1] }" hover-class="k-press" @click="setPet(form, petItem[1])"><text>{{ petItem[0] }}</text></view></view>
@@ -276,15 +296,12 @@
               <view class="fc-label"><text class="fc-label__t">食宿说明</text></view>
               <input class="fc-input" :value="form.boardDesc" maxlength="60" placeholder="例如：独立单间，三餐和店里一起" placeholder-class="fc-ph" @input="form.boardDesc = $event.detail.value" />
             </view>
-            <!-- 换宿的补贴是选填的开关 -->
-            <template v-if="form.jobType==='volunteer'">
-              <view class="fc-row" :class="{ 'fc-row--open': form.salaryEnabled }" hover-class="k-press" @click="toggleSalary"><text class="fc-row__k">另有补贴</text><view class="fc-switch" :class="{ on: form.salaryEnabled }"><view class="fc-switch__dot" /></view></view>
-              <view v-if="form.salaryEnabled" id="pf-salary" class="fc-sub">
-                <view class="fc-seg fc-seg--4"><view v-for="o in SALARY_OPTIONS" :key="o.value" class="fc-seg__item" :class="{ on: form.salaryType === o.value }" hover-class="k-press" @click="form.salaryType = o.value"><text>{{ o.label }}</text></view></view>
-                <view class="fc-gap"><view class="fc-money" :class="{ 'fc-money--err': err.salary }"><text class="fc-money__sign">¥</text><input class="fc-money__input" type="digit" :value="form.salary || ''" maxlength="9" :placeholder="'例如 ' + salaryOption(form.salaryType).example" placeholder-class="fc-ph" @input="form.salary = $event.detail.value" /><text class="fc-money__unit">{{ salaryOption(form.salaryType).unit }}</text></view></view>
-                <text v-if="err.salary" class="fc-err">{{ err.salary }}</text>
-              </view>
-            </template>
+            <!-- 换工只展示可选福利 -->
+            <view v-if="form.jobType === 'volunteer'" class="fc-row" hover-class="k-press" @click="toggleRedpacket"><text class="fc-row__k">做满一个月可能有红包</text><view class="fc-switch" :class="{ on: form.monthRedpacket }"><view class="fc-switch__dot" /></view></view>
+            <view v-if="form.jobType === 'volunteer'" class="fc-field">
+              <view class="fc-label"><text class="fc-label__t">额外福利（选填）</text></view>
+              <textarea class="fc-area fc-area--short" v-model="form.bonusDesc" maxlength="120" placeholder="如体验当地手作、赠送景区门票。换工不填写薪资或金额" placeholder-class="fc-ph" />
+            </view>
             <template v-if="form.jobType === 'fulltime'">
               <view class="fc-field">
                 <view class="fc-label"><text class="fc-label__t">试用期</text></view>
@@ -296,6 +313,7 @@
               </view>
             </template>
             <!-- 福利：满月红包（V44，只是标记）、奖金、提成；保险（为录用人员安排）；安心商家认证由门店统一提供 -->
+            <template v-if="form.jobType !== 'volunteer'">
             <view class="fc-row" hover-class="k-press" @click="toggleRedpacket"><text class="fc-row__k">做满一个月有红包</text><view class="fc-switch" :class="{ on: form.monthRedpacket }"><view class="fc-switch__dot" /></view></view>
             <view class="fc-row" :class="{ 'fc-row--open': form.bonusEnabled }" hover-class="k-press" @click="form.bonusEnabled = !form.bonusEnabled"><text class="fc-row__k">奖金</text><view class="fc-switch" :class="{ on: form.bonusEnabled }"><view class="fc-switch__dot" /></view></view>
             <view v-if="form.bonusEnabled" id="pf-bonus" class="fc-sub">
@@ -309,6 +327,7 @@
               <view v-else class="fc-area fc-area--short fc-area--idle" :class="{ 'fc-area--err': err.commission }" hover-class="k-press" @click="editing = 'commissionDesc'"><text :class="{ 'fc-ph': !form.commissionDesc }">{{ form.commissionDesc || '比如按个人销售额的 5%；写清怎么提、什么时候结' }}</text></view>
               <text v-if="err.commission" class="fc-err">{{ err.commission }}</text>
             </view>
+            </template>
             <view class="fc-row" :class="{ 'fc-row--open': form.insuranceFlag === '0' }" hover-class="k-press" @click="toggleInsurance"><text class="fc-row__k">为录用人员安排保险</text><view class="fc-switch" :class="{ on: form.insuranceFlag === '0' }"><view class="fc-switch__dot" /></view></view>
             <!-- 本店商家可进入保险申请；审核出单仍由服务端校验权限。安心商家认证保留原角色限制。 -->
             <view v-if="form.insuranceFlag === '0'" class="fc-sub"><view class="fc-foot"><text class="fc-note">录用后按人办理，以实际保单为准</text><view class="fc-act" hover-class="k-press" @click="goInsurance"><text>保险管理</text></view></view></view>
@@ -319,7 +338,6 @@
         <!-- 门店级资料不在发布表里填（r5 起在电脑后台「门店资料」，袋鼠员工统一填），这里一句说明 -->
         <merchant-agreement v-if="merchantStaff && !draftJob" ref="merchantAgreement" :store-id="currentStaffStoreId()" :type="form.jobType" />
         <merchant-agreement v-if="merchantStaff && !draftJob && form.jobType === 'volunteer'" ref="volunteerNotice" :store-id="currentStaffStoreId()" type="volunteer_notice" />
-        <text class="fc-footnote">{{ STORE_NOTE }}</text>
       </view>
       <!-- 底部操作条只放按钮，流程怎么走提交成功页会说（2026-11-03 起点「提交」不再弹确认框）。按钮上面一行一直写着还差什么（2026-11-03 主人嫌提交了才报错），点了标红并滚到第一项；都填好了写一句可以提交 -->
       <view v-if="formOpen && !submitted && draftJob" class="fc-bar">
@@ -328,7 +346,11 @@
       </view>
       <view v-else-if="formOpen && !submitted" class="fc-bar">
         <view class="fc-bar__todo" :class="{ 'fc-bar__todo--err': errCount, 'fc-bar__todo--ok': !todoKeys.length }" hover-class="k-press" @click="showTodo"><text>{{ todoText }}</text></view>
-        <view class="fc-bar__btns"><fc-kefu /><view class="fc-btn" hover-class="k-press-s" @click="submitJob"><text>{{ merchantStaff ? '提交' : '提交审核' }}</text></view></view>
+        <view class="fc-bar__btns">
+          <fc-kefu />
+          <view v-if="form.jobType === 'volunteer'" class="fc-btn fc-btn--ghost draft-button" role="button" hover-class="k-press-s" @click="savePublishDraft"><text>保存草稿</text></view>
+          <view class="fc-btn" hover-class="k-press-s" @click="submitJob"><text>{{ merchantStaff ? '提交' : '提交审核' }}</text></view>
+        </view>
       </view>
       <k-tabbar v-if="!formOpen || submitted" mode="staff" active="work" />
       <k-date-picker v-if="startCalendar" title="到岗日期" :value="form.startDate || todayCn()" :min-date="todayCn()" @cancel="startCalendar = false" @confirm="confirmStartDate" />
@@ -340,7 +362,7 @@
         <view class="share-card"><text class="share-title">岗位链接</text><view class="link-row"><text class="link-text">{{ share.link || linkHint }}</text><button @click="copyLink"><text>复制</text></button></view><view class="share-poster"><text class="share-title">分享海报</text><view><image :src="absUrl(share.cover) || '/static/media/cover-empty.png'" mode="aspectFill" /><view><text>{{ share.title || '' }}</text><text>{{ share.summary || '' }}</text></view><button @click="savePoster"><text>保存海报</text></button></view></view></view>
         <!-- 2026-11-03 主人：简化商家端。按换工主理人 / 员工 / 渠道的追踪表和员工分享榜是内部看的，合作商家只留链接 + 海报 -->
         <template v-if="!merchantStaff">
-        <text class="track-title">追踪维度</text><view class="track-tabs"><text :class="{active:dim==='manager'}" @click="setDim('manager')">按换工主理人</text><text :class="{active:dim==='staff'}" @click="setDim('staff')">按员工</text><text :class="{active:dim==='channel'}" @click="setDim('channel')">按渠道</text></view>
+        <text class="track-title">追踪维度</text><view class="track-tabs"><text :class="{active:dim==='manager'}" @click="setDim('manager')">按城市鼠</text><text :class="{active:dim==='staff'}" @click="setDim('staff')">按员工</text><text :class="{active:dim==='channel'}" @click="setDim('channel')">按渠道</text></view>
         <view class="data-title"><text>{{ dimTitle }}（近30天）</text><text>· 数据更新：{{ stats.updatedAt || '' }}</text></view>
         <view class="data-table"><view class="thead"><text>{{ dimHead }}</text><text>访问</text><text>报名</text><text>通过</text><text>转化率</text></view><view v-for="r in channelRows" :key="r.name"><text>{{r.name}}</text><text>{{r.visit}}</text><text>{{r.apply}}</text><text>{{r.pass}}</text><text>{{r.rate}}</text></view><view class="total"><text>合计</text><text>{{ statTotal.visit }}</text><text>{{ statTotal.apply }}</text><text>{{ statTotal.pass }}</text><text>{{ statTotal.rate }}</text></view></view>
         <text class="rank-title">员工分享榜 TOP5</text><view class="rank-card"><view class="rank-head"><text></text><text>分享</text><text>报名</text><text>通过</text></view><view v-for="(r,i) in ranks" :key="r.name"><text class="rank-name"><text class="rank-num">{{i+1}}</text>　{{r.name}}（ID: {{r.id}}）</text><text>{{r.share}}</text><text>{{r.apply}}</text><text>{{r.pass}}</text></view></view><view class="full-rank-row"><text class="full-rank" @click="showAllRanks">查看完整榜单</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
@@ -368,6 +390,8 @@ import { parseRecruitmentText } from './recruitment-text.js'
 import { absUrl, chooseImages, uploadTo } from '@/common/upload.js'
 import { ref, computed, watch } from 'vue'
 import { onShareAppMessage, onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import AssistedStore from './assisted-store.vue'
+import { openVolunteerDraft } from './job-publish-draft.js'
 import { useScreen, toast, go, back } from '@/common/screen.js'
 import {
   apiStaffJobs, apiStaffJobKeywords, apiStaffDescribeJob, apiStaffCreateJob, apiStaffBatchJobs,
@@ -471,12 +495,13 @@ const storeCert = ref(false)
 const canEdit = ref(false)
 // 门店地址：发布页「工作地点」不选时写「默认：门店地址 …」；门店登记过坐标的，不选点也会带上门店的点
 const storeAddress = ref('')
+const contractContactHint = ref('')
 const storeHasPoint = ref(false)
 // 模板沿用设计稿字段：status 显示中文状态，原始状态留在 rawStatus
 // 封面：后台上传的是 /profile/... 相对路径，之前原样当图片地址，小程序里显示空白；与用户端岗位列表一样用 absUrl 补全
 // 2026-11-03 主人：简化商家端文案。合作商家看到的「换工主理人 / 商家服务人 / 城市负责人」统一叫「袋鼠工作人员」（服务端给的状态字也一并换），员工自己看的不动。
 // 和 merchant-request-logic.js 的 staffWording 同一条规则（这里不引：沙箱测试里没给的导入会变成永远不返回的函数）
-const staffWording = (t) => String(t == null ? '' : t).replace(/换工主理人|商家服务人|城市负责人/g, '袋鼠工作人员')
+const staffWording = (t) => String(t == null ? '' : t).replace(/换工主理人|城市鼠|商家服务人|城市负责人|大区经理/g, '袋鼠工作人员')
 // 2026-11-03 主人：统一叫法——服务端给商家的岗位状态字「待审核」显示成「待完善」（和上面筛选项一致）
 const merchantJobStatus = (t) => staffWording(t).replace(/待审核/g, '待完善')
 const jobList = computed(() => rows.value.map(r => ({ ...r, img: absUrl(r.img), status: merchantStaff.value ? merchantJobStatus(r.statusLabel) : r.statusLabel, rawStatus: r.status })))
@@ -485,6 +510,76 @@ let jobsRequest = 0
 const jobScope = () => JSON.stringify([experience.account?.id, hasStaffAccess.value, currentStaffStoreId(), currentStaffStore.value?.identityKey, currentStaffStore.value?.roleCode])
 const loadedJobsScope = ref('')
 const jobsScopeChanged = computed(() => !!loadedJobsScope.value && loadedJobsScope.value !== jobScope())
+// 协议按门店登记地址生成，改岗位工作地点不会同步修改门店资料。
+const addressStoreName = ref('')
+const addressAllowed = ref(false)
+const savingAddress = ref(false)
+const addressStores = computed(() => {
+  const identity = currentStaffStore.value
+  if (identity?.roleCode !== 'manager' || identity.sharedRecruitment) return []
+  return (identity.members || []).filter(m => m.active === true && m.roleCode === 'manager' && m.storeId && !m.sharedRecruitment)
+})
+async function chooseJobsStore() {
+  const scope = jobScope()
+  const stores = addressStores.value
+  if (savingAddress.value || s.value !== 1 || stores.length < 2) return
+  const index = await sheet(stores.map(m => (m.storeName || '门店') + '（' + m.storeId + '）'))
+  const storeId = stores[index]?.storeId
+  if (!storeId || String(storeId) === String(currentStaffStoreId()) || !pageAlive || scope !== jobScope() || savingAddress.value) return
+  try {
+    await selectStaffStore({ identityKey: currentStaffStore.value.identityKey, roleCode: 'manager', storeId })
+    if (!pageAlive) return
+    if (String(currentStaffStoreId()) !== String(storeId)) throw new Error('请刷新门店授权后再试')
+    entryScreen = 1
+    entryKind = ''
+    entryQuery = { storeId }
+    keyword.value = statusFilter.value = type.value = ''
+    retryJobs()
+  } catch (e) {
+    if (pageAlive) toast(errText(e, '切换门店失败，请重试'))
+  }
+}
+const contractInfoLoaded = computed(() => !!loadedJobsScope.value && !jobsScopeChanged.value && !jobsError.value)
+const missingContractAddress = computed(() => contractInfoLoaded.value && !storeAddress.value)
+const canFillAddress = computed(() => missingContractAddress.value && addressAllowed.value && canEdit.value &&
+  !!currentStaffStoreId() && !currentStaffStore.value?.sharedRecruitment && ['manager', 'merchant'].includes(currentStaffStore.value?.roleCode))
+const contractAddressHint = computed(() => {
+  if (!contractInfoLoaded.value) return ''
+  const address = storeAddress.value ? '' : canFillAddress.value
+    ? addressStoreName.value + '缺少门店详细地址，报名人暂时无法签约。全店换工岗位只需补填一次。'
+    : '岗位工作地点不会自动填入协议，请联系店家或管理员补齐门店详细地址。'
+  return address + contractContactHint.value
+})
+const showContractAddressHint = computed(() => canFillAddress.value || (!!contractAddressHint.value && rows.value.some(j =>
+  j.jobType === 'volunteer' && ['draft', 'published', 'paused'].includes(j.status))))
+async function fillContractAddress() {
+  if (savingAddress.value || !canFillAddress.value) return
+  const scope = jobScope(), storeId = currentStaffStoreId(), name = addressStoreName.value
+  const current = () => pageAlive && scope === jobScope()
+  savingAddress.value = true
+  try {
+    const value = await prompt('补填门店详细地址', { placeholder: '请填写省市、街道、门牌或地标' })
+    if (value == null || !current() || !canFillAddress.value) return
+    const address = value.trim()
+    if (!address || address.length > 255) return toast('请填写门店详细地址，最多255字')
+    if (!await confirm('确认门店地址', name + '（门店编号 ' + storeId + '）\n' + address +
+      '\n将用于本店的换工协议。保存后如需修改，请联系管理员。')) return
+    if (!current() || !canFillAddress.value) return
+    const { data } = await post('/app/staff/jobs/store-address', { address }, { params: { storeId } })
+    if (!current()) return
+    if (String(data?.storeId) !== String(storeId) || !String(data?.storeAddress || '').trim()) throw new Error('请刷新核实门店地址')
+    ++jobsRequest
+    storeAddress.value = data.storeAddress.trim()
+    addressAllowed.value = false
+    toast('门店地址已补齐')
+  } catch (e) {
+    if (!current()) return
+    if (Number(e?.code) === 409) await loadJobs()
+    if (current()) await alert('未补填地址', errText(e, '请稍后重试'))
+  } finally {
+    savingAddress.value = false
+  }
+}
 async function loadJobs() {
   const request = ++jobsRequest
   let scope
@@ -508,7 +603,13 @@ async function loadJobs() {
     rows.value = data.rows || []
     storeCert.value = !!data.storeCert
     canEdit.value = !!data.canEdit
-    storeAddress.value = data.storeAddress || ''
+    storeAddress.value = String(data.storeAddress || '').trim()
+    const missing = []
+    if (data.missingContractContact === true) missing.push('联系人')
+    if (data.missingContractPhone === true) missing.push('联系电话')
+    contractContactHint.value = missing.length ? '换工协议缺少' + missing.join('和') + '，请联系管理员核实并补齐后再签约。' : ''
+    addressStoreName.value = String(data.storeName || currentStaffStore.value?.storeName || '当前门店')
+    addressAllowed.value = data.canFillStoreAddress === true
     storeHasPoint.value = !!pointOf({ latitude: data.storeLatitude, longitude: data.storeLongitude })
     // 合作商家不补筛选条件（2026-11-03 主人：简化，这页只留状态、报名数和三个按钮）：顶上的「去补填」提示不出
     missingCount.value = merchantStaff.value ? 0 : (Number(data.conditionsMissingCount) || 0)
@@ -574,6 +675,7 @@ const merchantActs = (j) => {
   const canToggle = canEdit.value && staffCan('jobs', 'edit')
   const acts = []
   if (j.rawStatus === 'published' || j.rawStatus === 'paused') acts.push('分享')
+  if (['published','paused'].includes(j.rawStatus) && j.jobType !== 'online') acts.push('申请修改')
   if (j.rawStatus === 'published' && canToggle) acts.push('暂停')
   if (j.rawStatus === 'paused' && canToggle) acts.push('恢复')
   if (j.canArchive) acts.push('删除')
@@ -584,6 +686,7 @@ async function archiveClosed(j) {
   return runBatch([j.jobId], 'archive')
 }
 function merchantAct(j, a) {
+  if (a === '申请修改') return go(staffStoreUrl('/pages/host/store-changes?role=merchant&jobId=' + j.jobId))
   if (a === '删除') return archiveClosed(j)
   if (a === '分享') return openShare(j)
   if (a === '暂停') return runBatch([j.jobId], 'pause')
@@ -603,7 +706,7 @@ async function jobActions(j) {
   if (j.canPublish) acts.push(DRAFT_PUBLISH, DRAFT_EDIT, DRAFT_CLOSE)
   // 线上任务：接单人的成果验收与线下结算在「线上任务」页处理
   if (j.jobType === 'online') acts.push('交付与结算')
-  if (live) acts.push('分享与追踪')
+  if (live) acts.push('近期数据')
   // 暂停 / 恢复走的是和「批量管理」同一个接口，服务端要「岗位管理·编辑」；没有权限的角色不出这两项
   const canToggle = canEdit.value && staffCan('jobs', 'edit')
   if (j.rawStatus === 'published' && canToggle) acts.push('暂停招聘')
@@ -616,12 +719,12 @@ async function jobActions(j) {
   if (canToggle && condEditable(j) && !(merchantStaff.value && j.rawStatus !== 'draft')) acts.push(PHOTO_ACTION)
   // 住宿与宠物（R4）：老岗位在这里补住宿视频、照片和餐补、宠物；把关和换照片一样（服务端同样拒绝合作商家上架后自己改）
   if (canToggle && condEditable(j) && !(merchantStaff.value && j.rawStatus !== 'draft')) acts.push(EXTRAS_ACTION)
-  if (live) acts.push('调整名额 / 紧急招募')
+  if (live && canToggle) acts.push('调整名额', '置顶店铺优先招募')
   if (live) acts.push('查看岗位详情')
   if (!acts.length) return toast(j.rawStatus === 'draft' ? '岗位待平台审核，上架后可分享' : '该岗位已关闭')
   // 系统菜单一页最多 6 项（多了要翻页）：放不下时把改地点 / 补条件 / 换照片收成一项，点了再选
   const edits = acts.filter(x => EDIT_ACTIONS.includes(x))
-  const menu = acts.length > 6 && edits.length > 1 ? acts.filter(x => !EDIT_ACTIONS.includes(x) || x === edits[0]).map(x => (x === edits[0] ? EDIT_MORE : x)) : acts
+  const menu = edits.length > 0 ? acts.filter(x => !EDIT_ACTIONS.includes(x) || x === edits[0]).map(x => (x === edits[0] ? EDIT_MORE : x)) : acts
   const i = await sheet(menu)
   if (i < 0) return
   let a = menu[i]
@@ -635,14 +738,15 @@ async function jobActions(j) {
   if (a === DRAFT_EDIT) return editDraft(j)
   if (a === DRAFT_CLOSE) return closeDraft(j)
   if (a === '交付与结算') return go(R.staffOnline + '?jobId=' + j.jobId)
-  if (a === '分享与追踪') return openShare(j)
+  if (a === '近期数据') return openShare(j)
   if (a === '暂停招聘') return runBatch([j.jobId], 'pause')
   if (a === '恢复招聘') return runBatch([j.jobId], 'resume')
   if (a === '修改工作地点') return movePlace(j)
   if (a === COND_ACTION) return openConditions(j)
   if (a === PHOTO_ACTION) return openPhotos(j)
   if (a === EXTRAS_ACTION) return openExtras(j)
-  if (a === '调整名额 / 紧急招募') return go('/pages/staff/dispatch?s=2&jobId=' + j.jobId)
+  if (a === '置顶店铺优先招募') return go('/pages/staff/dispatch?s=3&jobId=' + j.jobId)
+  if (a === '调整名额') return go('/pages/staff/dispatch?s=2&jobId=' + j.jobId)
   go('/pages/jobs/detail?jobId=' + j.jobId)
 }
 
@@ -723,6 +827,7 @@ async function editDraft(j) {
   }
 }
 function leaveDraft() {
+  releasePublishDraft()
   draftJob.value = null
   formOpen.value = false
   form.value = newForm()
@@ -772,7 +877,7 @@ const KIND_META = {
 }
 // 2026-11-03 主人：简化商家端文案。商家看到的进度条是「已提交 → 袋鼠核实中 → 已上架」（和首页「我发布的」里的进度同一套说法），不提换工主理人；员工的不动
 const FLOW_STEPS = computed(() => merchantStaff.value ? ['已提交', '袋鼠核实中', '已上架'] : ['填写信息', '平台审核', '通过后公示'])
-const STORE_NOTE = '店长介绍、采访视频、该店亮点、交通参考、营业执照、店里日常属于门店资料，由袋鼠员工在电脑后台「门店资料」里统一填写，这里不用填。'
+const STORE_NOTE = '遇到不会操作的店家，城市鼠可协助绑定店家的小程序账号，填写门店资料并发布招募。'
 // 每日工时：兼职、全职、换宿默认不一样（可以改，也可以不填）
 const DEFAULT_HOURS = { volunteer: '每天 4 小时', parttime: '每天 6 小时', fulltime: '每天 8 小时' }
 // R1 主人原话「工作时间:2小时，四小时，六小时，八小时（别出现十小时）」：只留这四个。服务端不校验取值（老版本还在提交每天 10 小时，不能拒），选项只在这里收
@@ -865,6 +970,7 @@ function choosePublish(kind) {
   if (kind === 'online') return staffCan('online', 'edit') ? go(R.staffOnline + '?s=1') : toast('当前角色没有线上任务发布权限')
   if (!KIND_META[kind]) return
   if (!canEdit.value) return toast('当前门店身份没有岗位发布权限')
+  releasePublishDraft()
   recruitmentText.value = ''
   formScope = jobScope()
   form.value = newForm(kind)
@@ -877,24 +983,119 @@ function choosePublish(kind) {
   hoursBefore.value = ''
   resetTemplate()
   formOpen.value = true
+  if (kind === 'volunteer') restorePublishDraft()
   loadKindOptions()
   loadKeywordOptions()
   loadReqOptions()
   loadLastJob(kind)
   if (typeof uni !== 'undefined' && uni.pageScrollTo) uni.pageScrollTo({ scrollTop: 0, duration: 0 })
 }
-// 填了东西再返回：问一句（表单不存草稿，返回就没了）
+// 新建换工的本机草稿与已经提交、等待城市鼠完善的商家岗位分开。
+const assistedDraft = ref(null)
+const draftGeneration = ref(0)
+const draftStatus = ref('')
+const draftError = ref('')
+const hasLocalDraft = ref(false)
+let publishDraftStore = null
+let draftTimer = null
+function cancelDraftTimer() {
+  if (draftTimer !== null) clearTimeout(draftTimer)
+  draftTimer = null
+}
+function releasePublishDraft() {
+  cancelDraftTimer()
+  publishDraftStore = null
+  draftGeneration.value++
+  assistedDraft.value = null
+  hasLocalDraft.value = false
+  draftStatus.value = draftError.value = ''
+}
+function draftActive() {
+  return currentForm(form.value) && !draftJob.value && !submitted.value && form.value.jobType === 'volunteer'
+}
+function onAssistedDraft(value) {
+  if (draftActive()) assistedDraft.value = value
+}
+function restorePublishDraft() {
+  const member = experience.account?.id, store = currentStaffStoreId(), role = currentStaffStore.value?.roleCode
+  if (!member || !store || !role || !hasStaffAccess.value) return
+  try {
+    if (typeof uni.getStorageSync !== 'function') throw new Error('本机存储不可用')
+    publishDraftStore = openVolunteerDraft(uni, member, store, role, form.value)
+    const saved = publishDraftStore.initial
+    if (!saved) return
+    form.value = saved.form
+    gen.value = saved.gen
+    assistedDraft.value = saved.assist
+    moreOpen.value = moreFilledOf(saved.form, saved.gen) > 0
+    hoursBefore.value = legacyHoursOf(saved.form.dailyHours)
+    hasLocalDraft.value = true
+    draftStatus.value = '已恢复本机草稿，可继续填写'
+  } catch {
+    publishDraftStore = null
+    draftError.value = '未能读取本机草稿，请重新进入'
+  }
+}
+function flushPublishDraft() {
+  cancelDraftTimer()
+  if (!draftActive()) return false
+  if (!publishDraftStore) {
+    if (!draftError.value) draftError.value = '当前身份暂时无法保存草稿'
+    return false
+  }
+  try {
+    hasLocalDraft.value = publishDraftStore.save({ form: form.value, gen: gen.value, assist: assistedDraft.value })
+    draftError.value = ''
+    draftStatus.value = hasLocalDraft.value ? '草稿已保存在本机' : ''
+    return true
+  } catch (e) {
+    draftError.value = e?.message === '草稿已在其他页面更新，请重新进入查看' ? e.message : '草稿保存失败，请检查手机存储空间后重试'
+    return false
+  }
+}
+watch([form, gen, assistedDraft], () => {
+  if (!publishDraftStore || !draftActive()) return
+  cancelDraftTimer()
+  draftTimer = setTimeout(flushPublishDraft, 450)
+}, { deep: true })
+function savePublishDraft() {
+  if (submitting) return toast('正在提交，请稍等')
+  if (!flushPublishDraft()) return toast(draftError.value || '门店身份已变化')
+  if (!hasLocalDraft.value) return toast('请先填写招募内容')
+  toast(photoUploading || videoUploading.value ? '已存草稿，上传中的素材请稍后再保存' : '草稿已保存在本机')
+}
+async function clearPublishDraft() {
+  const active = publishDraftStore
+  if (!active || submitting || !draftActive()) return
+  if (!(await confirm('清空这份草稿？', '这家店本次填写的换工招募内容会清空，已提交的岗位不受影响。'))) return
+  if (active !== publishDraftStore || submitting || !draftActive()) return
+  try { active.clear() } catch { return toast('清空失败，请重新进入查看') }
+  choosePublish('volunteer')
+  toast('已清空草稿')
+}
 const formDirty = () => JSON.stringify(form.value) !== JSON.stringify(newForm(form.value.jobType)) || ['title', 'work', 'hope'].some(k => String(gen.value[k] || '').trim())
 async function backFromPublish() {
   // 底部弹层开着时系统返回只收起弹层
   if (sheetKey.value) { sheetKey.value = ''; return }
+  if (startCalendar.value) { startCalendar.value = false; return }
   if (draftJob.value) {
     if (draftSnapshot() !== draftBefore && !(await confirm('先不改了？', '这次改的内容不会保存。'))) return
     leaveDraft()
     return
   }
   if (formOpen.value && !submitted.value) {
-    if (formDirty() && !(await confirm('先不发了？', '已经填的内容不会保存。'))) return
+    if (form.value.jobType === 'volunteer') {
+      if (photoUploading || videoUploading.value) return toast('素材还在上传，请稍等')
+      if (submitting) return toast('正在提交，请稍等')
+      if (formDirty() || assistedDraft.value || hasLocalDraft.value) {
+        const target = form.value
+        if (!flushPublishDraft()) {
+          if (!(await confirm('草稿未保存，仍要退出？', '选「取消」可继续填写并重试保存，确认退出会丢失这次修改。'))) return
+          if (!currentForm(target) || submitting || submitted.value) return
+        } else if (hasLocalDraft.value) toast('已存草稿，下次可继续填写')
+      }
+      releasePublishDraft()
+    } else if (formDirty() && !(await confirm('先不发了？', '已经填的内容不会保存。'))) return
     editing.value = ''
     formOpen.value = false
     if (entryKind) { entryKind = ''; back() }
@@ -904,7 +1105,10 @@ async function backFromPublish() {
   if (entryScreen === 2) return back()
   s.value = 1
 }
-const doneToList = () => { if (merchantStaff.value) return uni.reLaunch({ url: R.staff }); submitted.value = null; formOpen.value = false; s.value = 1; loadJobs() }
+const doneToList = () => {
+  if (merchantStaff.value) return uni.reLaunch({ url: staffStoreUrl(R.staff, submitted.value?.storeId) })
+  submitted.value = null; formOpen.value = false; s.value = 1; loadJobs()
+}
 const publishAnother = () => { submitted.value = null; formOpen.value = false; entryKind = '' }
 // 到岗日期用日历选（之前要手敲 yyyy-MM-dd）
 const startCalendar = ref(false)
@@ -997,16 +1201,17 @@ const moreCount = computed(() => {
   const f = form.value
   // 年龄、性格、技能、其他要求、上班时段、红包、奖金、提成、保险、认证一直有；不包食宿时没有食宿说明。
   // 2026-11-03 住宿照片视频（包住才有）、宠物（只给换工）也收进来；合作商家不出「安心商家认证」那一行（主人：简化）
-  return 10 - (merchantStaff.value ? 1 : 0) + (boardOf(f) !== 'none' ? 1 : 0) + (housingOf(f) ? 1 : 0) + (f.jobType === 'volunteer' ? 2 : 0) + (f.jobType === 'fulltime' ? 2 : 0)
+  return 10 - (merchantStaff.value ? 1 : 0) + (boardOf(f) !== 'none' ? 1 : 0) + (housingOf(f) ? 1 : 0) + (f.jobType === 'volunteer' ? -1 : 0) + (f.jobType === 'fulltime' ? 2 : 0)
 })
-const MORE_SUMMARY = { volunteer: '住宿照片、宠物、年龄、性格、技能、红包、奖金、保险等', parttime: '年龄、性格、技能、住宿照片、红包、奖金、提成、保险等', fulltime: '年龄、性格、技能、试用期、培训、住宿照片、红包、保险等' }
+const MORE_SUMMARY = { volunteer: '住宿照片、宠物、年龄、性格、技能、额外福利、保险等', parttime: '年龄、性格、技能、住宿照片、红包、奖金、提成、保险等', fulltime: '年龄、性格、技能、试用期、培训、住宿照片、红包、保险等' }
 const moreSummary = computed(() => MORE_SUMMARY[form.value.jobType] || '')
 const filledText = (v) => !!String(v || '').trim()
 const moreFilledOf = (f, g) => [
   f.age, (f.personality || []).length, (f.keywords || []).length, filledText(g.hope), filledText(f.shiftTime),
-  boardOf(f) !== 'none' && filledText(f.boardDesc), f.jobType === 'volunteer' && f.salaryEnabled,
+  boardOf(f) !== 'none' && filledText(f.boardDesc), f.jobType === 'volunteer' && filledText(f.bonusDesc),
   f.jobType === 'fulltime' && f.probation, f.jobType === 'fulltime' && filledText(f.trainDesc),
-  f.monthRedpacket, f.bonusEnabled, f.commissionEnabled, f.insuranceFlag === '0',
+  f.monthRedpacket, f.jobType !== 'volunteer' && f.bonusEnabled,
+  f.jobType !== 'volunteer' && f.commissionEnabled, f.insuranceFlag === '0',
   housingOf(f) && ((f.lodgingImages || []).length || f.lodgingVideo), f.jobType === 'volunteer' && f.petStatus
 ].filter(Boolean).length
 const moreFilled = computed(() => moreFilledOf(form.value, gen.value))
@@ -1038,14 +1243,14 @@ function toggleSalary() {
 // ---------------- V48 选填条件：性别偏好 / 休息排班 / 住宿条件 / 最短在店 ----------------
 // 取值和后端约定一致（KgStaffJobService 按白名单校验，超出范围的存成空），和岗位列表筛选面板里的选项是同一组
 const GENDER_OPTS = [['男女不限', ''], ['女', 'F'], ['男', 'M']]
-const REST_MODES = [['做一休一', '1-1'], ['做四休三', '4-3'], ['做二休一', '2-1'], ['做五休二', '5-2'], ['做三休二', '3-2'], ['做三休一', '3-1'], ['做六休一', '6-1']]
-const ROOM_TYPES = [['单人间', 'single'], ['双人间', 'double'], ['三人间', 'triple'], ['多人间', 'multi']]
+const REST_MODES = [['做一休二', '1-2'], ['做一休一', '1-1'], ['做二休一', '2-1'], ['做三休一', '3-1'], ['做四休一', '4-1'], ['做五休二', '5-2'], ['做六休一', '6-1'], ['做四休三', '4-3'], ['做三休二', '3-2']]
+const ROOM_TYPES = [['单人间', 'single'], ['双人间', 'double'], ['三人间', 'triple'], ['四人间', 'quad'], ['多人间', 'multi']]
 const MIN_DAY_OPTS = [['不限', null], ['一周', 7], ['半个月', 15], ['20天', 20], ['一个月', 30]]
 // 包住：换宿旅行（换的就是住宿），或食宿选了包吃包住 / 包住；线上任务不在店里干活，没有住宿
 const housingOf = (f) => f.jobType !== 'online' && (f.jobType === 'volunteer' || ['all', 'room'].includes(boardOf(f)))
 const housing = computed(() => housingOf(form.value))
 // 餐补（R2，主人拍板）：只要不包吃就出现，即 只包住 / 包住 / 不包食宿；包吃包住、包吃没有。和服务端 JobExtras 同一条
-const mealOn = (f) => f.jobType !== 'online' && ['room', 'none'].includes(boardOf(f))
+const mealOn = (f) => !['online','volunteer'].includes(f.jobType) && ['room', 'none'].includes(boardOf(f))
 const mealShown = computed(() => mealOn(form.value))
 const MEAL_UNITS = [['元/天', 'day'], ['元/月', 'month']]
 /** 和服务端同一条规则，就地提示；空着不算错（选填） */
@@ -1189,11 +1394,11 @@ function formErrors(f, g) {
   if (requirementText(f, g.hope).length > 300) e.hope = '要求太长了：连同年龄、性格、技能一共 300 字以内'
   if (!String(g.work || '').trim()) e.work = '请写几句工作内容：用户最想知道每天做什么'
   if (jobBenefits(f).salaryEnabled && parseSalaryAmount(f.salary) === null) {
-    e.salary = f.jobType === 'volunteer' ? '请填写补贴金额（大于 0，最多两位小数），或关掉「另有补贴」' : '请填写薪资金额（大于 0，最多两位小数）'
+    e.salary = '请填写薪资金额（大于 0，最多两位小数）'
   }
   if (mealOn(f) && mealError(f.mealAllowance)) e.meal = mealError(f.mealAllowance)
-  if (f.bonusEnabled && !String(f.bonusDesc || '').trim()) e.bonus = '请写清奖金怎么算，或关掉「奖金」'
-  if (f.commissionEnabled && !String(f.commissionDesc || '').trim()) e.commission = '请写清提成怎么算，或关掉「提成」'
+  if (f.jobType !== 'volunteer' && f.bonusEnabled && !String(f.bonusDesc || '').trim()) e.bonus = '请写清奖金怎么算，或关掉「奖金」'
+  if (f.jobType !== 'volunteer' && f.commissionEnabled && !String(f.commissionDesc || '').trim()) e.commission = '请写清提成怎么算，或关掉「提成」'
   return e
 }
 const err = computed(() => (tried.value && formOpen.value ? formErrors(form.value, gen.value) : {}))
@@ -1423,7 +1628,7 @@ const PHOTO_HINT = '至少上传 1 张，最多 9 张，第一张做封面；点
 const PHOTO_ACTION = '换岗位照片'
 const EXTRAS_ACTION = '住宿与宠物'
 const EDIT_ACTIONS = ['修改工作地点', COND_ACTION, PHOTO_ACTION, EXTRAS_ACTION]
-const EDIT_MORE = '改地点 / 筛选条件 / 照片 / 住宿…'
+const EDIT_MORE = '修改帖子'
 const apiStaffJobImages = (jobId, images) => put('/app/staff/jobs/' + jobId + '/images', { images })
 // 上传中再点「+」会叠着再选一批；保存时还在传也先等等
 let photoUploading = false
@@ -1627,8 +1832,11 @@ const listSheetOpen = () => ((!!condSheet.value || !!photoSheet.value || !!extra
 watch(listSheetOpen, (open) => lockPageScroll(open))
 // 系统返回切走、离开本页：收起弹层、解锁
 watch(s, (v) => { if (v !== 1) { condSheet.value = null; photoSheet.value = null; extrasSheet.value = null } if (v !== 2) { editing.value = ''; sheetKey.value = '' } })
-onHide(() => lockPageScroll(false))
-onUnload(() => { pageAlive = false; lockPageScroll(false) })
+function flushBeforeLeave() {
+  if (draftActive() && publishDraftStore) flushPublishDraft()
+}
+onHide(() => { flushBeforeLeave(); lockPageScroll(false) })
+onUnload(() => { flushBeforeLeave(); cancelDraftTimer(); pageAlive = false; lockPageScroll(false) })
 
 // ---------------- 预设模板，一键填写（2026-11-03） ----------------
 // 主人：「优化界面，现在操作太繁琐了看不懂，增加一个预设模板，一键填写，我只要改一部分就行」。
@@ -1758,6 +1966,7 @@ const jobPayload = (f, title) => ({
   title, intro: '', work: String(gen.value.work || '').trim(), hope: requirementText(f, gen.value.hope)
 })
 // 连点都只提交一次。2026-11-03 主人：简化——底栏一直写着「还差什么 / 可以提交」，点「提交」不再弹「确认提交？」，直接交、落到成功页（原来 2 步 → 1 步）
+const assistedStore=ref(null)
 let submitting = false
 async function submitJob() {
   if (submitting) return
@@ -1786,12 +1995,18 @@ async function submitJob() {
     if (merchantStaff.value && f.jobType === 'volunteer' && !await volunteerNotice.value?.confirm()) return
     if (!currentForm(f)) return
     const title = String(gen.value.title || '').trim()
-    const res = await apiStaffCreateJob(storeId, jobPayload(f, title))
+    if (currentStaffStore.value?.roleCode === 'manager' && !assistedStore.value) return toast('请重新核对店家后再提交')
+    const binding = currentStaffStore.value?.roleCode === 'manager' ? assistedStore.value.payload() : {}
+    const clearSent = draftActive() && publishDraftStore && flushPublishDraft() ? publishDraftStore.afterSubmit() : null
+    const res = await apiStaffCreateJob(storeId, {...jobPayload(f, title), ...binding})
+    let message = res.msg || '已提交平台审核'
+    try { clearSent?.() } catch { message = '已提交，草稿清除失败，请勿重复提交' }
     if (!currentForm(f)) return
-    toast(res.msg || '已提交平台审核')
+    releasePublishDraft()
+    toast(message)
     // 提交成功就清掉这份草稿（连点、返回再点都不会重复建岗位），页面换成「已提交，等平台审核」
     // 商家发的走派单（V63）：服务端说清去向（message），不是平台审核
-    submitted.value = { title, jobId: res.data && res.data.jobId, message: res.data && res.data.message }
+    submitted.value = { title, storeId: merchantStaff.value ? storeId : undefined, jobId: res.data && res.data.jobId, message: res.data && res.data.message }
     form.value = newForm(f.jobType)
     gen.value = {}
     tried.value = false
@@ -1813,8 +2028,8 @@ const share = ref({})
 const shareCodes = ref({})
 const dim = ref('channel')
 const stats = ref({})
-const DIM_TITLE = { channel: '分享渠道数据', staff: '员工分享数据', manager: '换工主理人分享数据' }
-const DIM_HEAD = { channel: '渠道', staff: '员工', manager: '换工主理人' }
+const DIM_TITLE = { channel: '分享渠道数据', staff: '员工分享数据', manager: '城市鼠分享数据' }
+const DIM_HEAD = { channel: '渠道', staff: '员工', manager: '城市鼠' }
 const dimTitle = computed(() => DIM_TITLE[dim.value])
 const dimHead = computed(() => DIM_HEAD[dim.value])
 const channelRows = computed(() => stats.value.rows || [])
@@ -1926,6 +2141,12 @@ onShareAppMessage(() => {
 /* 发布入口（四个板块）、提交成功的样式在 ./publish-form.scss；填写屏（2026-10-31 R7 改版）在 ./form-clean.scss，和创建活动、新增房源、线上任务发布共用 */
 @import './publish-form.scss';
 @import './form-clean.scss';
+.publish-draft{display:flex;align-items:center;gap:12px;padding:2px 16px;background:var(--k-paper2);color:var(--k-red-deep);font-size:14px;line-height:1.5;min-height:44px}
+.publish-draft__copy{flex:1;min-width:0;padding:6px 0}
+.publish-draft__hint{display:block;color:var(--k-muted);font-size:13px}
+.publish-draft__error{color:var(--k-alert)}
+.publish-draft__clear{flex-shrink:0;display:flex;align-items:center;min-height:44px;font-weight:600}
+.fc-btn.draft-button{flex:0 0 32%;font-size:16px}
 /* 2026-11-17 改版「小而精」（岗位列表、分享追踪、三个弹层）：浅灰底、页边距 12；搜索框是 36 高的白色胶囊，四个指标是一张白卡；
    每个岗位一张白卡（12 圆角、不描边），照片 68、8 圆角，状态和「待补条件」是 17 高的小标签；底部两个按钮是 44 高的胶囊，贴着 50 高的底栏。
    合作商家卡片上那排大按钮（44 高、字 16）是 2026-11-03 定的，没动 */
@@ -1991,4 +2212,7 @@ onShareAppMessage(() => {
 .gender-plan__count{display:flex;align-items:center;gap:8px;min-width:0;min-height:48px;padding:0 12px;border-radius:12px;background:var(--k-paper2);font-size:16px;color:var(--k-ink)}
 .gender-plan__input{flex:1;min-width:0;height:48px;text-align:center;font-size:18px;font-weight:600;color:var(--k-red-deep)}
 .paste-action{margin:8px 0 0 auto;width:max-content;padding:0 14px;border-radius:8px;background:var(--k-red-soft);color:var(--k-red-deep);font-size:13px;line-height:32px}.paste-action::after{border:0}
+.address-store{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.staff-jobs .address-action{flex:none;margin:0;padding:0 12px;line-height:38px;font-size:14px;font-weight:500;border-radius:12px;background:var(--k-red-deep);color:var(--k-paper)}
+.staff-jobs .address-store .address-action{background:var(--k-paper);color:var(--k-red-deep)}
 </style>

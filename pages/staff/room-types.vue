@@ -4,7 +4,7 @@
   <!-- page-meta 必须是页面第一个节点。2026-11-03 复查：房态屏的页内日历、点一天的底部面板开着时锁住页面滚动（和 rooms.vue 同一个做法；
        原来房态在 rooms.vue 里有这条，挪到这一页后漏了）。只在小程序里加：H5 的 page-meta 关弹窗时清不掉这条样式 -->
   <!-- #endif -->
-  <view class="k-page rt-page">
+  <view class="k-page staff-surface rt-page">
     <k-topbar :title="s === 3 ? '房态（价格 / 库存 / 关房）' : (s === 1 ? '房型和价格' : (editor && editor.roomTypeId ? '修改房型' : '新增房型'))" back custom-back :fab="false" @back="onBack" />
 
     <view v-if="merchantStaff && s !== 3" class="fc-form rt-agree">

@@ -49,6 +49,7 @@ import { errText, confirm, prompt, sheet } from '@/common/ui.js'
 import R from '@/common/routes.js'
 import { titleOf, kindOf, PUBLISH_KIND, PUBLISH_TYPES } from './community-feed.js'
 import { displayWording } from '@/common/display-wording.js'
+import { recruitmentEnabled } from '@/common/features.js'
 import { linkView } from './post-link.js'
 
 const posts = ref([]), loading = ref(false), error = ref(''), hasMore = ref(true), submittedId = ref(0)
@@ -80,7 +81,7 @@ function endSwipe(event) {
   if (next) return switchKind(next.key)
 }
 // 关联的对象（服务端 link → 页面用的样子，带跳转地址）；没关联、或对象下线了是 null
-const linkOf = (post) => linkView(post && post.link)
+const linkOf = (post) => !recruitmentEnabled.value && post?.link?.type === 'job' ? null : linkView(post && post.link)
 const statusLabel = s => ({ pending: '动态待审核', online: '动态已发布', rejected: '动态未通过', hidden: '动态已隐藏' }[s] || '动态未公开')
 function statusNotice(post) {
   if (post.status === 'pending') return '社区动态待审核，仅自己可见。' + (post.activity ? '活动的报名状态见下方，两个状态分别显示。' : '通过后其他人可在社区看到。')

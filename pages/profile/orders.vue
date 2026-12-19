@@ -53,13 +53,13 @@
           <view v-for="b in o.btns.filter(b => stayBookingEnabled || !b.url?.startsWith('/pages/stays/pay'))" :key="b.label" class="oc__btn" :class="'is-' + b.type" hover-class="k-press" @click="onOrderBtn(b.label, o)"><text>{{ b.label }}</text></view>
         </view>
       </view>
-      <view v-if="!filteredOrders.length" class="empty" @click="retryOrders">
+      <view v-if="!filteredOrders.length && ordersState === 'error'" class="empty" role="button" aria-label="重新加载订单" hover-class="k-press" @click="retryOrders"><view class="empty__ring"><k-icon name="refresh-cw" :size="32" color="red" /></view><text class="k-meta">加载失败，点此重试</text></view>
+      <view v-else-if="!filteredOrders.length" class="empty">
         <view class="empty__ring"><k-icon :name="catIcon" :size="32" color="red" /></view>
-        <text class="k-meta">{{ ordersState === 'loading' ? '正在加载…' : ordersState === 'error' ? '加载失败，点此重试' : emptyText }}</text>
-        <text v-if="ordersState !== 'loading' && ordersState !== 'error'" class="empty__desc">报名、预订或参加活动后，行程会按时间排在这里</text>
+        <text class="k-meta">{{ ordersState === 'loading' ? '正在加载…' : emptyText }}</text>
+        <text v-if="ordersState === 'ok'" class="empty__desc">报名、预订或参加活动后，行程会按时间排在这里</text>
       </view>
     </view>
-
     <!-- 2 评价管理 -->
     <view v-else-if="s === 2" class="k-pad-tab">
       <view class="tip" :class="{ 'tip--empty': !reviewList.length }"><view v-if="!reviewList.length" class="empty__ring"><k-icon name="star" :size="32" color="red" /></view><text>{{ reviewTip }}</text><text v-if="!reviewList.length" class="tip__desc">{{ reviewTab === '待评价' ? '住宿离店、活动或岗位完成后 30 天内可以评价' : reviewTab === '已发布' ? '在「待评价」里写下你的真实体验，发布后会出现在这里' : '用心写的真实评价，有机会被平台精选' }}</text></view>

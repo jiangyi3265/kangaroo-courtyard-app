@@ -1,6 +1,6 @@
 <template>
   <!-- 2026-11-03 主人：「订票以后让他提交这个身份证号」。录用后的到店岗位：没交时是一张填写卡（不弹窗、可以先不填，但每次进来都在），
-       交了以后缩成一行「出行证件已提交 · 脱敏号码」，点「修改」能改。完整号码只有本店换工主理人 / 城市负责人导出名单时看得到。 -->
+       交了以后缩成一行「出行证件已提交 · 脱敏号码」，点「修改」能改。完整号码只有本店城市鼠 / 大区经理导出名单时看得到。 -->
   <view v-if="state === 'failed'" class="tid-retry" role="button" hover-class="k-press-s" @click="load"><k-icon name="refresh-cw" :size="16" color="red" /><text>出行证件状态暂时读不到，点这里重试</text></view>
   <view v-else-if="shown" class="tid" :class="{ 'tid--done': done }">
     <view v-if="done" class="tid-row">

@@ -121,19 +121,23 @@ test('卡片菜单：线下岗位（草稿 / 招聘中 / 暂停）有「补填�
   t.after(h.stop)
   await h.load()
   const menu = async (j) => { await h.run('jobActions(' + JSON.stringify(j) + ')'); return h.log.sheets.at(-1) }
-  // 招聘中 / 暂停的岗位菜单项多（系统菜单一页最多 6 项）：改地点 / 补条件 / 换照片 / 住宿与宠物收成一项，点了再选
-  const EDIT_MORE = '改地点 / 筛选条件 / 照片 / 住宿…'
+  // 员工端已将线下岗位的修改项统一收到「修改帖子」内，草稿也要点开二级菜单。
+  const EDIT_MORE = '修改帖子'
   const r = row(h, 15057)
   assert.ok((await menu(r)).includes(EDIT_MORE))
   assert.ok((await menu(r)).length <= 6)
   assert.ok((await menu({ ...r, rawStatus: 'paused' })).includes(EDIT_MORE))
-  assert.ok((await menu({ ...r, rawStatus: 'draft' })).includes('补填筛选条件'), '草稿菜单项少，直接列出来')
-  assert.ok(!(await menu(row(h, 15060))).includes('补填筛选条件'), '线上任务没有这些条件')
+  const draft = { ...r, rawStatus: 'draft' }
+  assert.ok((await menu(draft)).includes(EDIT_MORE))
+  h.ctl.sheetPick = opts => opts.indexOf(EDIT_MORE)
+  assert.ok((await menu(draft)).includes('补填筛选条件'), '草稿二级菜单可补填')
+  h.ctl.sheetPick = -1
+  assert.ok(!(await menu(row(h, 15060))).some(action => [EDIT_MORE, '补填筛选条件'].includes(action)), '线上任务没有这些条件')
   const before = h.log.sheets.length
   await h.run('jobActions(' + JSON.stringify(row(h, 15061)) + ')')
   assert.equal(h.log.sheets.length, before, '已关闭的岗位没有菜单')
   h.run('canEdit.value = false')
-  assert.ok(!(await menu(r)).includes('补填筛选条件'), '没有岗位编辑权限的角色不出现')
+  assert.ok(!(await menu(r)).some(action => [EDIT_MORE, '补填筛选条件'].includes(action)), '没有岗位编辑权限的角色不出现')
   // 选了这一项就打开弹层
   h.run('canEdit.value = true')
   h.ctl.sheetPick = (opts) => opts.indexOf(opts.includes('补填筛选条件') ? '补填筛选条件' : EDIT_MORE)
@@ -145,7 +149,7 @@ test('卡片菜单：线下岗位（草稿 / 招聘中 / 暂停）有「补填�
   t.after(staffOnly.stop)
   await staffOnly.load()
   await staffOnly.run('jobActions(' + JSON.stringify(row(staffOnly, 15057)) + ')')
-  assert.ok(!staffOnly.log.sheets.at(-1).includes('补填筛选条件'), '本店角色没有「岗位管理·编辑」')
+  assert.ok(!staffOnly.log.sheets.at(-1).some(action => [EDIT_MORE, '补填筛选条件'].includes(action)), '本店角色没有「岗位管理·编辑」')
   staffOnly.run('openConditions(' + JSON.stringify(row(staffOnly, 15057)) + ')')
   assert.equal(staffOnly.run('condSheet.value'), null)
   assert.deepEqual(staffOnly.log.toasts, ['当前角色没有岗位编辑权限'])

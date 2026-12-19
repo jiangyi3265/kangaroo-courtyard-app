@@ -57,7 +57,7 @@ for (const platform of ['H5', 'MP-WEIXIN']) {
     for (const jobId of [undefined, '', '0', '-1', 'Infinity', 'abc']) {
       const h = harness(platform); await h.open({ jobId })
       assert.match(h.run('entryError.value'), /缺少有效岗位/)
-      for (const code of ['openJob()', 'copyLink()', "tapWay('community')", "tapWay('moments')", 'openCompanions()', 'savePoster()']) await h.run(code)
+      for (const code of ['openJob()', 'copyLink()', "tapWay('community')", "tapWay('moments')", 'savePoster()']) await h.run(code)
       assert.equal(h.run('jobReady.value'), false)
       assert.deepEqual(h.log.teams, []); assert.deepEqual(h.log.details, [])
       assert.deepEqual(h.log.routes, []); assert.deepEqual(h.log.copies, []); assert.deepEqual(h.log.writes, [])
@@ -67,10 +67,10 @@ for (const platform of ['H5', 'MP-WEIXIN']) {
   test(`${platform}：暂停岗位游客可查看分享，入口不再要求报名`, async () => {
     const h = harness(platform); await h.open({ jobId: '7' })
     assert.equal(h.run('jobReady.value'), true)
-    assert.match(h.run('entryNotice.value'), /暂停招聘，暂不能报名/)
+    assert.match(h.run('unavailable.value'), /暂停招聘，暂不能报名/)
     assert.equal(h.log.shares().path, '/pages/jobs/detail?jobId=7')
     h.run('copyLink()'); assert.match(h.log.copies[0], /jobId=7/)
-    h.run('openCompanions()'); assert.equal(h.log.routes.at(-1), '/pages/jobs/companions?jobId=7')
+    assert.equal(h.run('typeof openCompanions'), 'undefined')
     assert.deepEqual(h.log.writes, [])
   })
 }

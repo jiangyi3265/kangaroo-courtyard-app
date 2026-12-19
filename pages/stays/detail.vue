@@ -33,7 +33,7 @@
           <view class="info-meta__copy"><view v-if="infoChips.length" class="info-chips"><text v-for="c in infoChips" :key="c.text" class="ichip" :class="'ichip--' + c.tone">{{ c.text }}</text></view><view class="rating" @click="openReviews"><text>{{ ratingMain }}</text><text>{{ ratingSub }}</text><k-icon v-if="ratingMain" name="chevron-right" :size="12" color="muted" /></view></view>
           <view v-if="priceFrom" class="info-price"><view class="info-price__row"><text class="info-price__num">¥{{ priceFrom }}</text><text class="info-price__unit">7晚参考价起</text></view><view v-if="roomCount" class="info-price__pill info-price__link" hover-class="k-press-s" @click="toRooms"><text>{{ roomCount }}种房型可选</text><k-icon name="chevron-right" :size="12" color="red" /></view></view>
         </view>
-        <text v-if="periodSummary.periodText" class="stay-period-options">{{ periodSummary.periodText }}</text><text class="week-price-note">7晚起订，按所选日期计价，最终金额可在确认订单时查看。</text>
+        <text v-if="periodSummary.periodText" class="stay-period-options">{{ periodSummary.periodText }}</text><text v-if="reservation" class="week-price-note">7晚起订，大床房按整间计价，其他房型按单个床位计价。房态请咨询专属客服。</text><text v-else class="week-price-note">7晚起订，按所选日期计价，最终金额可在确认订单时查看。</text>
         <view v-if="promo" class="info-promo"><k-chip tone="ochre" @click="openPromo"><text>{{ promoPrice ? '早鸟 ¥' + promoPrice + '/晚' : '早鸟价' }}</text></k-chip></view>
         <!-- 2026-10-16 主人反馈：之前只有右边小按钮能点；现在整张地址卡都能点（有地图位置打开地图选高德 / 腾讯导航，没有就复制带城市的地址） -->
         <view v-if="locationText || mapPoint" class="location" @click="openMap"><view class="location-pin"><k-icon name="map-pin" :size="14" color="red" /></view><view class="location-copy"><text v-if="d.areaDesc && d.address && d.areaDesc !== d.address" class="location-area">{{ d.areaDesc }}</text><text class="location-main">{{ locationText || '房源位置' }}</text></view><view v-if="locationText" class="location-action" hover-class="k-press-s" @click.stop="copyAddress"><k-icon name="copy" :size="12" color="red" /><text>复制地址</text></view></view>
@@ -114,14 +114,14 @@
         <!-- 2026-10-18 效果图：每个房型一张全宽卡 —— 上面 16:9 大图（有短视频时是视频封面 + 播放钮、左上「≤1分钟」），
              下面房型名 + 该房型的真实评价入口、规格「1人｜独立卫浴｜空调」、价格、余量，右边绿色「选择」 -->
         <view v-if="roomList.length" class="room-stack">
-        <view v-for="r in roomList" :key="r.roomTypeId" :data-room-id="r.roomTypeId" class="rt" :class="{ on: selRoomId === r.roomTypeId, off: !r.bookable }" hover-class="k-press-s" @click="pickRoom(r)">
+        <view v-for="r in roomList" :key="r.roomTypeId" :data-room-id="r.roomTypeId" class="rt" :class="{ on: selRoomId === r.roomTypeId, off: !reservation && !r.bookable }" hover-class="k-press-s" @click="pickRoom(r)">
           <view class="rt__pic">
             <image class="rt__img" :src="absUrl(r.video ? r.video.cover : r.cover) || '/static/media/cover-empty.png'" mode="aspectFill" />
             <text v-if="r.promoPrice" class="room__promo">早鸟 ¥{{ r.promoPrice }}/晚</text>
             <view v-if="r.video" class="rt__play" @click.stop="playVideo(r.video, r.name)"><view class="rt__play-dot"><k-icon name="play" :size="12" color="white" fill /></view><text class="rt__badge">{{ ROOM_VIDEO_BADGE }}</text></view>
           </view>
           <view class="rt__body">
-            <view class="rt__top"><text class="rt__name">{{ r.name }}</text></view>
+            <view class="rt__top"><text class="rt__name">{{ r.name }}</text><text v-if="r.priceUnit" class="rt__basis">{{ r.priceUnit }}</text></view>
             <text v-if="r.line" class="rt__line">{{ r.line }}</text>
             <view v-if="r.ai.ready || r.rate" class="rt__review" :data-room-id="r.roomTypeId" hover-class="k-press-s" @click.stop="openRoomReviews(r)">
               <view v-if="r.ai.ready || r.rate" class="rt__rate"><k-icon name="star" :size="12" color="ochre" fill /><text class="rt__score">{{ r.ai.score || r.rate.score }}分</text><text class="rt__cnt">{{ r.ai.ready ? 'AI总结 · ' : '' }}{{ r.rate ? r.rate.count : r.ai.count }}条本房型评价</text></view>
@@ -129,8 +129,8 @@
               <view class="rt__review-go"><text>查看评价</text><k-icon name="chevron-right" :size="12" color="red" /></view>
             </view>
             <view class="rt__foot">
-              <view class="rt__left"><view class="rt__price"><text class="rt__yen">¥</text><text class="rt__num">{{ r.price }}</text><text class="rt__unit">{{ r.priceLabel }}</text></view><text v-if="r.periodText" class="stay-period-options">{{ r.periodText }}</text><text v-if="r.few" class="rt__few">少量余房</text><text v-else-if="!r.bookable" class="rt__few rt__few--off">{{ r.reason || '所选日期订不了' }}</text><text v-else class="rt__few rt__few--ok">{{ d.onlinePaymentAvailable === false ? '有房' : '可订' }}</text></view>
-              <view class="rt__btn" :class="{ on: selRoomId === r.roomTypeId, off: !r.bookable }"><text>{{ !r.bookable ? '不可订' : (selRoomId === r.roomTypeId ? '已选' : '选择') }}</text></view>
+              <view class="rt__left"><view class="rt__price"><text class="rt__yen">¥</text><text class="rt__num">{{ r.price }}</text><text class="rt__unit">{{ r.priceLabel }}</text></view><text v-if="r.periodText" class="stay-period-options">{{ r.periodText }}</text><text v-if="reservation" class="rt__few">房态以客服确认为准</text><text v-else-if="r.few" class="rt__few">少量余房</text><text v-else-if="!r.bookable" class="rt__few rt__few--off">{{ r.reason || '所选日期订不了' }}</text><text v-else class="rt__few rt__few--ok">{{ d.onlinePaymentAvailable === false ? '有房' : '可订' }}</text></view>
+              <view class="rt__btn" :class="{ on: selRoomId === r.roomTypeId, off: !reservation && !r.bookable }"><text>{{ !reservation && !r.bookable ? '不可订' : (selRoomId === r.roomTypeId ? '已选' : '选择') }}</text></view>
             </view>
           </view>
         </view>
@@ -142,7 +142,7 @@
     <view v-else-if="s === 2" class="rooms-body k-pad-bottom">
       <view class="facilities"><view v-for="item in facilities" :key="item.label"><view class="fac-tile"><k-icon :name="item.icon" :art="item.art" :size="24" color="red" /></view><text>{{ item.label }}</text></view></view>
       <view class="host card"><view class="host-title"><text>{{ host.name ? '主理人 · ' + host.name : '主理人' }}</text><k-chip v-if="d.stayName" tone="ochre"><text>{{ srcLabel(d.operateMode) }}</text></k-chip></view><view class="host-main"><image :src="absUrl(host.avatar) || '/static/media/profile-avatar.jpg'" mode="aspectFill" /><view><text>{{ host.intro || '' }}</text><view @click="showStory"><text>小院故事</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view></view><view class="host-stats"><view class="host-stat"><text class="host-stat__num">{{ d.completedOrders || 0 }} 单</text><text class="host-stat__label">累计接待</text></view><text class="host-stat__rate">{{ goodRateText }}</text></view></view>
-      <view class="section-head"><text>房型预览</text><view @click="toBooking()"><text>查看全部房型</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view><view v-if="d.stayName && !rooms.length" class="list-empty r3-empty"><view class="r3-empty-ic"><k-icon name="bed-double" :size="28" color="red" /></view><text>暂无可订房型</text></view><view class="room-list"><view v-for="room in rooms" :key="room.roomTypeId" class="room card" @click="toBooking(room)"><image :src="absUrl(room.image) || '/static/media/cover-empty.png'" mode="aspectFill" /><text v-if="room.promoPrice" class="room__promo">早鸟 ¥{{ room.promoPrice }}/晚</text><view><text>{{ room.name }}</text><text :class="{ 'is-empty': !room.desc }">{{ room.desc }}</text><view><text>¥{{ room.price }}</text><text>{{ room.priceLabel }}</text></view></view></view></view>
+      <view class="section-head"><text>房型预览</text><view @click="reservation ? (s = 1) : toBooking()"><text>查看全部房型</text><k-icon name="chevron-right" :size="12" color="muted" /></view></view><view v-if="d.stayName && !rooms.length" class="list-empty r3-empty"><view class="r3-empty-ic"><k-icon name="bed-double" :size="28" color="red" /></view><text>暂无可订房型</text></view><view class="room-list"><view v-for="room in rooms" :key="room.roomTypeId" class="room card" @click="reservation ? (s = 1) : toBooking(room)"><image :src="absUrl(room.image) || '/static/media/cover-empty.png'" mode="aspectFill" /><text v-if="room.promoPrice" class="room__promo">早鸟 ¥{{ room.promoPrice }}/晚</text><view><text>{{ room.name }}</text><text :class="{ 'is-empty': !room.desc }">{{ room.desc }}</text><view><text>¥{{ room.price }}</text><text>{{ room.priceLabel }}</text><text v-if="room.priceUnit" class="rt__basis">{{ room.priceUnit }}</text></view></view></view></view>
     </view>
 
     <view v-else-if="s === 3" class="vlogs-body k-pad-bottom">
@@ -161,7 +161,18 @@
     <stay-range-picker v-if="dateOpen" :start="state.checkIn" :end="state.checkOut" :today="todayCn()" :min-date="todayCn()" :max-start="shiftDate(todayCn(), 180)" @cancel="dateOpen = false" @confirm="confirmDates" />
     <stay-video-player :src="playing.url" :poster="playing.cover" :title="playing.title" @close="closeVideo" />
     <!-- 2026-10-18 效果图：底部一条暖棕栏 —— 选了房型「已选：单人间 | 10.17-10.18 | 1晚」+ 价格，没选时「¥6/晚起 · 选择房型与日期」；右边白底「立即预订」 -->
-    <view v-if="s < 4 && d.stayName && !loadError" class="stay-booking-dock"><view v-if="d.onlinePaymentAvailable === false" class="collection-note">本店暂未开通在线收款，可查看房价和房态。</view><view class="pickbar"><view class="picked" :class="{ 'picked--pending': !roomsReady }"><template v-if="!roomsReady"><text class="picked__from">{{ roomsLoading ? '正在查询房型' : '房型信息待确认' }}</text><text class="picked__hint">{{ roomsError ? '请重新加载价格与余量' : '请稍候' }}</text></template><template v-else-if="pickedRoom"><view class="picked__text" :aria-label="pickedText"><text class="picked__seg">已选：</text><text v-for="(p, i) in pickedSegs" :key="i" class="picked__seg">{{ p + (i < pickedSegs.length - 1 ? ' | ' : '') }}</text></view><text class="picked__price">{{ pickedPrice }}</text><text class="picked__hint">{{ pickedRoom.selectedPriceLabel }}</text></template><template v-else><text class="picked__from">{{ pickedPrice || '选好房型再预订' }}</text><text class="picked__hint">{{ priceFrom ? '7晚参考价起 · 选择房型与日期' : '选择房型与日期' }}</text></template></view><view class="book" :class="{ 'book--disabled': !canBook }" role="button" :aria-disabled="!canBook" hover-class="k-press-s" @click="bookNow"><text class="book__main">{{ roomsLoading ? '查询中' : (canBook ? (d.onlinePaymentAvailable === false ? '查看房态' : '立即预订') : '暂不可订') }}</text></view></view></view>
+    <view v-if="s < 4 && d.stayName && !loadError && reservation" class="stay-booking-dock">
+      <view class="pickbar direct-dock">
+        <view class="picked">
+          <text class="picked__from">直营订房客服</text>
+          <text class="picked__hint">在线咨询房型与日期</text>
+        </view>
+        <view class="book" role="button" hover-class="k-press-s" @click="contactBooking">
+          <text class="book__main">联系专属客服</text>
+        </view>
+      </view>
+    </view>
+    <view v-else-if="s < 4 && d.stayName && !loadError" class="stay-booking-dock"><view v-if="d.onlinePaymentAvailable === false" class="collection-note">本店暂未开通在线收款，可查看房价和房态。</view><view class="pickbar"><view class="picked" :class="{ 'picked--pending': !roomsReady }"><template v-if="!roomsReady"><text class="picked__from">{{ roomsLoading ? '正在查询房型' : '房型信息待确认' }}</text><text class="picked__hint">{{ roomsError ? '请重新加载价格与余量' : '请稍候' }}</text></template><template v-else-if="pickedRoom"><view class="picked__text" :aria-label="pickedText"><text class="picked__seg">已选：</text><text v-for="(p, i) in pickedSegs" :key="i" class="picked__seg">{{ p + (i < pickedSegs.length - 1 ? ' | ' : '') }}</text></view><text class="picked__price">{{ pickedPrice }}</text><text class="picked__hint">{{ pickedRoom.selectedPriceLabel }}</text></template><template v-else><text class="picked__from">{{ pickedPrice || '选好房型再预订' }}</text><text class="picked__hint">{{ priceFrom ? '7晚参考价起 · 选择房型与日期' : '选择房型与日期' }}</text></template></view><view class="book" :class="{ 'book--disabled': !canBook }" role="button" :aria-disabled="!canBook" hover-class="k-press-s" @click="bookNow"><text class="book__main">{{ roomsLoading ? '查询中' : (canBook ? (d.onlinePaymentAvailable === false ? '查看房态' : '立即预订') : '暂不可订') }}</text></view></view></view>
   </view>
 </k-feature-gate>
 </template>
@@ -169,7 +180,7 @@
 <script setup>
 import { experience } from '@/common/experience.js'
 import { rememberDestination } from '@/common/camp-history.js'
-import { periodDisplay, lowestPeriods } from './period-price.js'
+import { periodDisplay, lowestPeriods, roomPriceUnit } from './period-price.js'
 import { stayBookingEnabled, refreshFeatures } from '@/common/features.js'
 import { watch as watchStayGate } from 'vue'
 import { publicShare, shareWithCover, timelineShare, showPublicShareMenu } from '@/common/public-share.js'
@@ -196,7 +207,7 @@ import {
 import { storeActivities, stayPastActivitiesUrl } from './stays-activities.js'
 import { errText, alert, prompt, copy, yuan, sheet, pickPaged, confirm, todayCn, shiftDate } from '@/common/ui.js'
 import { stayState, normalizeDates, saveStayState, nightsBetween, dotText } from './stays-state.js'
-import { srcLabel, fewLeft, roomSpec, roomRate, dateRange, pickedLine, pickedParts, bookingQuery, hostFacts, travelRows, scoreText } from './stays-ui.js'
+import { directReservation, srcLabel, fewLeft, roomSpec, roomRate, dateRange, pickedLine, pickedParts, bookingQuery, hostFacts, travelRows, scoreText } from './stays-ui.js'
 import { stayReviewsUrl, contentParts } from './stays-reviews.js'
 import { INTRO_TITLE, INTRO_CAPTION, DIARY_TITLE, DIARY_SUB, ROOM_VIDEO_BADGE, introCard, diaryEntry, entryCount, roomVideo, stayDiaryUrl } from './stays-media.js'
 import StayVideoPlayer from './stay-video-player.vue'
@@ -235,6 +246,10 @@ onShow(() => { if (s.value === 4) barColor(true) })
 onHide(() => { if (s.value === 4) barColor(false) })
 // #endif
 const d = ref({})
+const reservation = computed(() => directReservation(d.value))
+function contactBooking() {
+  if (stayId && reservation.value) go('/pages/stays/booking-chat?stayId=' + stayId)
+}
 const loadError = ref('')
 // 详情读到过才算「加载完」：在这之前「暂无家人评价」「主理人介绍待补充」这类结论性文字都不显示（只是还没读到，不是真的没有）
 const stayLoaded = ref(false)
@@ -413,11 +428,13 @@ const promo = computed(() => {
 })
 const promoPrice = computed(() => (promo.value && Number(promo.value.priceFen) > 0 ? yuan(promo.value.priceFen) : ''))
 const promoRoomId = computed(() => (promoId && promo.value && Number(promo.value.promoId) === promoId ? Number(promo.value.roomTypeId) : 0))
-const rooms = computed(() => (roomsLoaded.value ? roomRows.value : (d.value.roomTypes || [])).slice(0, 2).map(r => ({ roomTypeId: r.roomTypeId, name: r.typeName, desc: r.summary, price: r.displayPriceFen == null ? '--' : yuan(r.displayPriceFen), priceLabel: r.displayPriceLabel || '7晚参考价', ...periodDisplay(r), image: r.cover,
-  promoPrice: promoRoomId.value && Number(r.roomTypeId) === promoRoomId.value ? promoPrice.value : '' })))
+const priceUnitFor = r => roomPriceUnit(r, reservation.value, roomsLoaded.value ? state.guests : 1)
+const rooms = computed(() => (roomsLoaded.value ? roomRows.value : (d.value.roomTypes || [])).slice(0, 2).map(r => ({ roomTypeId: r.roomTypeId, name: r.typeName, desc: r.summary, priceUnit: priceUnitFor(r), price: r.displayPriceFen == null ? '--' : yuan(r.displayPriceFen), priceLabel: r.displayPriceLabel || '7晚参考价', ...periodDisplay(r), image: r.cover,
+  promoPrice: r.promo && r.promoApplied !== false && Number(r.roomTypeId) === promoRoomId.value ? promoPrice.value : '' })))
 const showStory = () => alert('小院故事', host.value.story || '主理人还没有写小院故事')
 const toBooking = (room) => {
   if (!stayId || loadError.value || !d.value.stayName) return toast('房源不存在或已下架')
+  if (reservation.value) return contactBooking()
   if (!roomsReady.value) return toast(roomsLoading.value ? '正在查询房型，请稍候' : '请先重新加载房型价格与余量')
   if (!canBook.value) return toast('所选日期暂无可订房型，请修改日期')
   if (room && !roomList.value.some(r => r.roomTypeId === Number(room.roomTypeId) && r.bookable)) return toast('该房型当前不可订，请重新选择')
@@ -445,7 +462,9 @@ async function loadRooms() {
   roomsError.value = ''
   roomRows.value = []
   try {
-    const rows = (await apiStayRoomTypes(stayId, params)).data || []
+    // 直营展示一间或一张床的参考价，不让多人搜索把床位合计标为单床价。
+    const query = reservation.value ? { ...params, guests: 1 } : params
+    const rows = (await apiStayRoomTypes(stayId, query)).data || []
     if (!current()) return
     roomRows.value = rows
     roomsLoaded.value = true
@@ -467,9 +486,9 @@ async function loadRooms() {
 // 2026-10-18：规格一行改成「1人｜独立卫浴｜空调｜可做饭」（roomSpec）；rate 是这个房型自己的评分（接口 rating / reviewCount，没有评价是 null）
 const roomList = computed(() => roomRows.value.map(r => ({
   selectedPrice: (r.displayPayFen ?? r.displayPriceFen) == null ? '--' : yuan(r.displayPayFen ?? r.displayPriceFen), selectedPriceLabel: r.displayPriceLabel || '房费待查询',
-  roomTypeId: Number(r.roomTypeId), name: r.typeName, cover: r.cover || d.value.cover, line: roomSpec(r), rate: roomRate(r), ai: stayAiSummary(r.ai), price: r.displayPriceFen == null ? '--' : yuan(r.displayPriceFen), priceLabel: r.displayPriceLabel || '7晚参考价', ...periodDisplay(r),
+  roomTypeId: Number(r.roomTypeId), name: r.typeName, cover: r.cover || d.value.cover, line: roomSpec(r), priceUnit: priceUnitFor(r), rate: roomRate(r), ai: stayAiSummary(r.ai), price: r.displayPriceFen == null ? '--' : yuan(r.displayPriceFen), priceLabel: r.displayPriceLabel || '7晚参考价', ...periodDisplay(r),
   bookable: r.bookable === true, reason: r.reason || '', few: fewLeft(r), video: roomVideo({ ...r, cover: r.cover || d.value.cover }),
-  promoPrice: promoRoomId.value && Number(r.roomTypeId) === promoRoomId.value ? promoPrice.value : ''
+  promoPrice: r.promo && r.promoApplied !== false && Number(r.roomTypeId) === promoRoomId.value ? promoPrice.value : ''
 })))
 const pickedRoom = computed(() => roomList.value.find(r => r.roomTypeId === selRoomId.value) || null)
 const roomsReady = computed(() => roomsLoaded.value && !roomsLoading.value && !roomsError.value)
@@ -486,6 +505,10 @@ function confirmDates(r) {
   loadRooms()
 }
 function pickRoom(r) {
+  if (reservation.value) {
+    selRoomId.value = r.roomTypeId
+    return
+  }
   if (!roomsReady.value) return toast('请先加载所选日期的价格与余量')
   if (!r.bookable) return toast((r.reason || '这个房型所选日期订不了') + '，可以换个房型或进预订页改日期')
   selRoomId.value = r.roomTypeId
@@ -1233,6 +1256,9 @@ watchStayGate(stayBookingEnabled, enabled => { if(enabled) load() })
 .stay-detail .rt.on { box-shadow: inset 0 0 0 1.5px var(--k-red); }
 .stay-detail .rt__pic { flex: 0 0 96px; width: 96px; height: 96px; padding-bottom: 0; border-radius: 8px; background: var(--k-paper2); }
 .stay-detail .rt__body { flex: 1; min-width: 0; padding: 0; }
+.stay-detail .rt__top { flex-wrap: wrap; justify-content: flex-start; gap: 3px 8px; }
+.stay-detail .rt__top .rt__name { flex: 0 1 auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.stay-detail .rt__basis { display: inline-block; flex: none; padding: 1px 6px; border-radius: 5px; background: var(--k-ochre-soft, #faf0e3); color: var(--k-red-deep); font-size: 11px; font-weight: 600; line-height: 17px; }
 .stay-detail .rt__name { color: var(--k-ink); font-family: var(--k-sans); font-size: 14px; font-weight: 600; line-height: 20px; }
 .stay-detail .rt__line { margin: 2px 0 0; color: var(--k-muted); font-size: 11px; font-weight: 400; line-height: 16px; }
 .stay-detail .rt__review { min-height: 28px; margin: 2px 0 0; gap: 6px; }
@@ -1243,7 +1269,7 @@ watchStayGate(stayBookingEnabled, enabled => { if(enabled) load() })
 
 .stay-detail .rt__foot { flex-wrap: nowrap; align-items: flex-end; gap: 8px; margin-top: 4px; padding-top: 0; border: 0; }
 .stay-detail .rt__left { flex: 1; min-width: 0; align-items: center; gap: 2px 6px; }
-.stay-detail .rt__price { align-items: baseline; }
+.stay-detail .rt__price { flex-wrap: wrap; align-items: baseline; }
 .stay-detail .rt__yen { color: var(--k-red-deep); font-size: 11px; font-weight: 600; }
 .stay-detail .rt__num { color: var(--k-red-deep); font-family: var(--k-sans); font-size: 18px; font-weight: 700; line-height: 24px; letter-spacing: 0; }
 .stay-detail .rt__unit { margin-left: 3px; color: var(--k-muted); font-size: 11px; }

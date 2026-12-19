@@ -1,18 +1,20 @@
 // 邀请新人送积分：打开带 ?inviter=邀请码 的分享页时把邀请码记在本机（7 天内有效），登录后交给服务端绑定一次。
 // 服务端只认 24 小时内新注册、还没报过名下过单、也没绑定过的账号，其余情况返回 bound=false —— 这里一律静默，不打扰用户。
 // 本模块不引用 experience.js（experience.js 登录成功后会调这里），加载时也不调用任何 uni 接口。
-import { apiBindInviter } from './api.js'
+import { apiBindInviter, apiStaffChannel } from './api.js'
 import { getToken } from './request.js'
 
 const KEY = 'kangaroo:inviter'
+// 员工渠道码（员工考核拉新）：链接带 ?ec=码，或扫员工小程序码（scene 里是 ec=码）
+const EC_KEY = 'kangaroo:staff-ec'
 // 与服务端 KgInviteService 同一字符表：不含 0 O 1 I L
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6,8}$/
 const KEEP_MS = 7 * 86400000
 
-const readSaved = () => {
-  try { return uni.getStorageSync(KEY) || null } catch (e) { return null }
+const readSaved = (k = KEY) => {
+  try { return uni.getStorageSync(k) || null } catch (e) { return null }
 }
-const save = (v) => { try { uni.setStorageSync(KEY, v); return true } catch (e) { return false } }
+const save = (v, k = KEY) => { try { uni.setStorageSync(k, v); return true } catch (e) { return false } }
 
 /**
  * 从 App.vue 的 onLaunch / onShow 参数里取邀请码并记到本机；有新的待绑定邀请码时返回 true。
@@ -51,6 +53,7 @@ let inflight = null
  * 其余情况留着，下次登录、启动或切回前台再试。
  */
 export function bindPendingInviter() {
+  bindPendingChannel()
   if (inflight) return inflight
   const code = pendingInviter()
   if (!code || !getToken()) return Promise.resolve(false)
@@ -75,9 +78,37 @@ export function bindPendingInviter() {
  */
 export function noteInviter(options, ready) {
   captureInviter(options)
-  if (!pendingInviter()) return Promise.resolve(false)
+  captureChannel((options && options.query) || {})
+  if (!pendingInviter() && !pendingChannel()) return Promise.resolve(false)
   return Promise.resolve()
     .then(() => (typeof ready === 'function' ? ready() : null))
     .then(() => bindPendingInviter())
     .catch(() => false)
+}
+
+// 员工渠道码：和邀请码一样记本机 7 天、登录后交给服务端一次；服务端只认 24 小时内新注册、没绑过的账号，结果一律静默
+function captureChannel(q) {
+  let raw = q.ec, via = 'link'
+  if (!raw && q.scene) {
+    try { raw = (/(?:^|&)ec=([^&]*)/.exec(decodeURIComponent(q.scene)) || [])[1] } catch (e) { raw = '' }
+    via = 'scan'
+  }
+  const code = String(raw || '').replace(/\s+/g, '').toUpperCase()
+  if (!CODE.test(code)) return
+  const saved = readSaved(EC_KEY)
+  if (!saved || saved.code !== code || !saved.done) save({ code, via, at: Date.now(), done: false }, EC_KEY)
+}
+function pendingChannel() {
+  const v = readSaved(EC_KEY)
+  return v && !v.done && CODE.test(v.code || '') && Date.now() - (v.at || 0) <= KEEP_MS ? v : null
+}
+let ecInflight = null
+function bindPendingChannel() {
+  const v = pendingChannel()
+  if (ecInflight || !v || !getToken()) return
+  const answered = () => { const s = readSaved(EC_KEY); if (s && s.code === v.code) save({ code: s.code, via: s.via, at: s.at, done: true }, EC_KEY) }
+  ecInflight = apiStaffChannel(v.code, v.via)
+    .then((res) => { if (res && res.data && typeof res.data.bound === 'boolean') answered() })
+    .catch((e) => { if (refused(e && e.code)) answered() })
+    .finally(() => { ecInflight = null })
 }

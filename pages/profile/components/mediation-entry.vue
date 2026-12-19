@@ -1,7 +1,7 @@
 <template>
   <view class="mediation-entry">
     <view class="mediation-entry__card">
-    <view class="mediation-entry__heading"><text class="mediation-entry__title">纠纷调解</text><text class="mediation-entry__hint">申请调解、跟进处理，都从这里进入</text></view>
+    <view class="mediation-entry__heading"><text class="mediation-entry__title">纠纷调解</text><text class="mediation-entry__hint">{{ workEntries.length ? '查看本人申请与当前岗位的待办' : '查看本人参与的申请及进度' }}</text></view>
     <button class="mediation-entry__link" hover-class="k-press" @click="go('/pages/governance/mediation')"><view class="mediation-entry__icon"><k-icon name="scale" :size="18" color="ink2" /></view><view class="mediation-entry__text"><text class="mediation-entry__label">我的调解</text><text class="mediation-entry__hint">查看我参与的申请、进度和处理结果</text></view><k-icon name="chevron-right" :size="12" color="muted" /></button>
     <button v-for="entry in workEntries" :key="entry.role" class="mediation-entry__link" hover-class="k-press" @click="go(entry.url)"><view class="mediation-entry__icon"><k-icon name="briefcase-business" :size="18" color="ink2" /></view><view class="mediation-entry__text"><text class="mediation-entry__label">{{ entry.label }}</text><text class="mediation-entry__hint">授权范围：{{ entry.scope }}</text></view><k-icon name="chevron-right" :size="12" color="muted" /></button>
     </view>
@@ -10,10 +10,10 @@
 
 <script setup>
 import { computed } from 'vue'
-import { staffStores } from '@/common/experience.js'
+import { currentStaffStore } from '@/common/experience.js'
 import { go } from '@/common/screen.js'
 import { mediationWorkEntries } from '../mediation-entry.js'
-const workEntries = computed(() => mediationWorkEntries(staffStores.value))
+const workEntries = computed(() => mediationWorkEntries([currentStaffStore.value]))
 </script>
 
 <style lang="scss" scoped>

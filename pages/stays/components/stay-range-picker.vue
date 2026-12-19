@@ -23,7 +23,7 @@
         <view v-for="m in months" :key="m.ym" :id="'rpm' + m.id" class="rp-month">
           <text class="rp-month__title">{{ m.title }}</text>
           <view class="rp-grid">
-            <view v-for="c in m.cells" :key="c.key" :data-date="c.ymd" class="rp-cell" :class="{ empty: c.empty, off: c.disabled, start: c.start, end: c.end, mid: c.inRange, 'has-end': c.start && !!sel.end }" @click="tap(c)">
+            <view v-for="c in m.cells" :key="c.key" :data-date="c.ymd" :aria-disabled="!!(c.empty || c.disabled)" class="rp-cell" :class="{ empty: c.empty, off: c.disabled, start: c.start, end: c.end, mid: c.inRange, 'has-end': c.start && !!sel.end }" @click="tap(c)">
               <view v-if="!c.empty" class="rp-day" :class="{ pick: c.start || c.end, today: c.today && !c.start && !c.end }">
                 <text class="rp-day__num">{{ c.day }}</text>
                 <text v-if="c.tag" class="rp-day__tag">{{ c.tag }}</text>

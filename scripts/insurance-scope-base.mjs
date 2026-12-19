@@ -51,6 +51,7 @@ function fixture(page,{screen=page==='insurance'?1:4,platform='h5',role='manager
   toast:message=>toasts.push(String(message)),errText:(e,fallback)=>e?.message||fallback,
   absUrl:x=>x,staffCan:()=>true,serverTs:()=>Date.now(),todayCn:()=> '2026-10-06',yuan:x=>String(x),
   loadStaffPerms:g=>api('permissions',[g]),pickPaged:items=>api('pick',[items]),
+  downloadDoc:(...args)=>api('downloadDoc',args),
   confirm:(...args)=>api('confirm',args),alert:(...args)=>api('alert',args),prompt:(...args)=>api('prompt',args),
   uni:{showModal:options=>{api('modal',[options.title,options.content]).then(result=>options.success(result))},
    scanCode:options=>{api('scan',[options.scanType]).then(result=>{if(result)options.success?.(result);else options.fail?.({errMsg:'scanCode:fail cancel'});options.complete?.()})}},
@@ -62,6 +63,7 @@ function fixture(page,{screen=page==='insurance'?1:4,platform='h5',role='manager
  vm.createContext(sandbox)
  const exports=page==='insurance'?['s','tb','canBuy','selected','insuranceStoreId','pq','pol','loadToBuy','loadPolicies','buySelected','showNotices','rs','rq','refunds','vTab','code','picked','resolved','loadResale','loadRefunds','focusResaleOrder','focusRefund','onOrderBtn','inputCode','resolveCode','confirmVerify','scan','tapCard','askResaleKeyword','pickRsStatus','pickRsStore','pickRsDays','pickRsBiz','askPolicyKeyword','pickPolicyStatus','pickPolicyStore','showVoucher','openPolicyStatus','policies']:
   ['s','d','requestedStoreId','cand','plans','apply','selPlan','startDate','insuranceLoading','insuranceError','insuranceCanEdit','insuranceSubmitting','notices','noticeState','toInsurance','loadNotices','loadSchedule','buy','canBuy','insuranceStoreId','openInsuranceList']
+ if(page==='insurance') exports.push('canExport','exportRoster','changeInsuranceTab','openCandidate','roster:pending','showPolicies')
  const scope=vue.effectScope()
  scope.run(()=>vm.runInContext(body+'\nthis.subject={'+exports.join(',')+'}',sandbox,{filename:page+'.vue:actual-script-setup'}))
  const h={...sandbox.subject,experience,pending,calls,toasts,session,

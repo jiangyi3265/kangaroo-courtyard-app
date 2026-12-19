@@ -24,7 +24,7 @@ export function badgeProgressLines(code, progress) {
     lines.push(`有效参与 ${participations} 次，优质评审 ${count('qualityVotes')} 次`)
     lines.push(`个人意见被采纳 ${adopted} 次，采纳率 ${rate}%`)
     if (count('absenceCount')) lines.push(`有 ${count('absenceCount')} 次缺席记录`)
-    if (criteria.disqualified || criteria.suspended) lines.push('评审资格受限，请查看平台处理记录')
+    if (criteria.disqualified || criteria.suspended) lines.push('评审资格受限，原因见「大众评审」页')
   }
   if (code === 'traveler') {
     lines.push(`已完成体验 ${count('completedExperiences')} 次，累计旅居 ${count('travelDays')} 天`)

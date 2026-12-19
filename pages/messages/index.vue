@@ -1,19 +1,31 @@
 <template>
   <!-- #ifdef MP-WEIXIN -->
-  <page-meta :page-style="aiOpen ? 'overflow: hidden' : ''" />
-  <!-- page-meta 必须是页面第一个节点：AI袋鼠弹层开着时锁住页面滚动（网页版由弹层自己锁 body） -->
+  <page-meta :page-style="(aiOpen || messagePreview) ? 'overflow: hidden' : ''" />
+  <!-- page-meta 必须是页面第一个节点：AI袋鼠或消息卡片开着时锁住页面滚动（网页版由弹层自己锁 body） -->
   <!-- #endif -->
-  <view class="k-page msg-page" :class="[$userSurface, { 'msg-page--user': !staff }]">
+  <view class="k-page msg-page" :class="[$userSurface, $staffSurface, { 'msg-page--user': !staff }]">
     <k-topbar title="消息">
       <template #left><view v-if="unreadCount" class="read-all" role="button" aria-label="将当前身份消息全部标为已读" hover-class="k-press" @click="readAll">全部已读</view></template>
     </k-topbar>
     <view class="k-pad-tab">
+      <view v-if="experience.account && canReceive" class="care-links">
+        <view v-if="canReceive" class="care-link agent" role="button" hover-class="k-press" @click="go('/pages/notice/care-desk')">
+          <k-icon name="message-circle" color="red" :size="20"/><text>客服工作台</text><k-icon name="chevron-right" color="muted" :size="14"/>
+        </view>
+      </view>
+      <view v-for="item in emergencyStores" v-if="!staff" :key="item.appId" class="urgent-contact t-M-messages-index-L11" @click="item.contactRole === 'service' ? aiOpen = true : go(R.chat+'?appId='+item.appId+'&contact=urgent')"><view><text>{{ item.contactRole === 'service' ? '有问题找客服' : item.contactRole === 'city_lead' ? '紧急联系大区经理' : '紧急联系城市鼠' }}</text><text>{{ item.storeName }} · 在岗义工</text></view><k-icon name="message-circle" :size="21" color="red"/></view>
+      <!-- #ifdef MP-WEIXIN -->
+      <view v-if="experience.account" class="wx-reminders" role="button" hover-class="k-press" @click="go('/pages/profile/subscriptions')">
+        <k-icon name="bell" :size="17" color="red"/><text>微信提醒</text>
+        <text class="reminder-action">统一订阅与自动补充</text><k-icon name="chevron-right" :size="14" color="muted"/>
+      </view>
+      <!-- #endif -->
+      <text v-if="staff" class="desk-section msg-work-heading">工作通知</text>
       <view class="entries">
         <view v-for="e in entries" :key="e.type" class="entry" hover-class="k-press-s" @click="openEntry(e)">
-          <view class="tile" :class="'t-' + e.tone"><k-icon :name="e.icon" :size="22" color="red" /><text v-if="e.badge" class="badge">{{ e.badge > 99 ? '99+' : e.badge }}</text></view>
+          <view class="tile" :class="'t-' + e.tone"><k-icon :illustrated="staff" :name="e.icon" :size="22" color="red" /><text v-if="e.badge" class="badge">{{ e.badge > 99 ? '99+' : e.badge }}</text></view>
           <text>{{ e.label }}</text>
         </view>
-        <view class="entries__sub"><k-subscribe scenes="" label="微信订阅提醒" /></view>
       </view>
       <view v-if="!guest" class="categories" role="tablist" aria-label="消息分类">
         <button v-for="item in categories" :key="item.key" class="category" :class="{ 'category--active': activeCategory === item.key }" :data-category="item.key" role="tab" :aria-selected="activeCategory === item.key" hover-class="k-press" @click="selectCategory(item.key)">
@@ -21,19 +33,24 @@
           <text>{{ item.label }}</text><text v-if="item.unread" class="category-count">{{ item.unread > 99 ? '99+' : item.unread }}</text>
         </button>
       </view>
-      <view v-if="!guest" class="sec"><text>{{ activeLabel }}消息</text><text v-if="recentUnread" class="sec__count">{{ recentUnread }}</text><button class="manage-messages" @click="managing = !managing">{{ managing ? '完成' : '管理' }}</button></view>
-      <text v-if="!guest" class="retention-tip">历史消息保留 · 长按可删除</text>
+      <view v-if="!guest" class="sec"><text>{{ activeLabel }}消息</text><text v-if="recentUnread" class="sec__count">{{ recentUnread }}</text><button v-if="!staff || categoryRows.length || managing" class="manage-messages" :disabled="deleting" @click="managing = !managing">{{ managing ? '完成' : '管理' }}</button></view>
+      <view v-if="managing && experience.mode !== 'staff'" class="batch-tools">
+        <button class="t-M-messages-index-L26" :disabled="deleting || selecting" @click="toggleAll">{{ selecting ? '正在选择…' : allSelected ? '取消全选' : '一键全选' }}</button>
+        <button class="batch-remove t-M-messages-index-L27" :disabled="!selectionCount || deleting || selecting" @click="removeSelected">{{ deleting ? '删除中…' : '删除所选（'+selectionCount+'）' }}</button>
+      </view>
+      <text v-if="!guest" class="retention-tip">{{ managing && !staff ? '全选包含所有消息分类，仅删除本账号的提醒' : '历史消息保留 · 长按可删除' }}</text>
       <view v-if="ready && categoryRows.length && (activeCategory !== 'group' || groupChatEnabled)" class="list">
-        <view v-for="m in categoryRows" :key="m.id" class="row" :class="{ 'row--unread': !m.read }" hover-class="k-press" @click="openMessage(m)" @longpress.stop="removeMessage(m)">
+        <view v-for="m in categoryRows" :key="m.id" class="row" :class="{ 'row--unread': !m.read }" hover-class="k-press" @click="managing && experience.mode !== 'staff' ? toggle(m.id) : openMessage(m)" @longpress.stop="!managing && removeMessage(m)">
           <view class="ava" :class="m.ini ? 'ava--ini' : 't-' + m.k[1]" :style="{ background: m.color }"><text v-if="m.ini">{{ m.ini }}</text><k-icon v-else :name="m.k[0]" :size="20" color="red" /><view v-if="m.avatar" class="ava__img" :style="m.avatar" /></view>
           <view class="row__main">
             <view class="row__head"><text v-if="m.k[2]" class="tag" :class="'g-' + m.k[1]">{{ m.k[2] }}</text><text class="row__title k-ellipsis">{{ m.name || m.title }}</text></view>
             <text v-if="m.source" class="row__source k-ellipsis">{{ m.source }}</text>
             <text class="row__desc k-ellipsis">{{ m.desc }}</text>
-            <text v-if="m.wordingUpdated" class="wording-original" @click.stop="alert('消息原文', m.originalText)">称呼已更新 · 查看原文</text>
+            <text v-if="m.wordingUpdated" class="wording-original" @click.stop="openOriginal(m)">称呼已更新 · 查看原文</text>
           </view>
           <view class="row__side"><text>{{ m.time }}</text><text v-if="!m.read" class="count-pill">{{ m.unread > 99 ? '99+' : m.unread }}</text></view>
-          <button v-if="managing" class="message-delete" :disabled="deleting" aria-label="删除消息" @click.stop="removeMessage(m)"><k-icon name="trash-2" :size="18" color="alert" /></button>
+          <button v-if="managing && experience.mode !== 'staff'" class="batch-check t-M-messages-index-L40" role="checkbox" :aria-checked="selected.includes(m.id)" aria-label="选择消息" :class="{picked:selected.includes(m.id)}" @click.stop="toggle(m.id)">{{ selected.includes(m.id) ? '✓' : '' }}</button>
+          <button v-else-if="managing" class="message-delete" :disabled="deleting" aria-label="删除消息" @click.stop="removeMessage(m)"><k-icon name="trash-2" :size="18" color="alert" /></button>
         </view>
       </view>
       <view v-else-if="ready && !failed" class="empty">
@@ -45,11 +62,11 @@
       <view v-else-if="!ready && !failed" class="list-loading"><view /><view /><text>正在加载{{ activeLabel }}消息…</text></view>
       <text v-if="failed && !paging" class="more" @click="load(failed === 2)">加载失败，点这里重试</text>
       <text v-else-if="paging || (categoryRows.length >= PAGE && experience.messagesMore === false)" class="more">{{ paging ? '加载中…' : '没有更多了' }}</text>
-      <view class="help" hover-class="k-press" @click="aiOpen = true"><k-icon name="headset" :size="16" color="muted" /><text>联系袋鼠全球青年客服</text><k-icon name="chevron-right" :size="12" color="muted" /></view>
     </view>
     <k-tabbar active="messages" :mode="experience.mode" />
     <!-- 「联系袋鼠小院客服」：AI袋鼠在本页底部弹出，不跳页 -->
     <k-ai-sheet :show="aiOpen" ctx="profile" @close="aiOpen = false" />
+    <k-message-preview v-if="messagePreview" :message="messagePreview" @close="messagePreview = null" @detail="openPreviewDetail" />
   </view>
 </template>
 
@@ -69,13 +86,14 @@ import { ref, computed, watch } from 'vue'
 import { onLoad, onShow, onHide, onReachBottom } from '@dcloudio/uni-app'
 import { toast, go, relaunch } from '@/common/screen.js'
 import { apiMessageSummary, apiNotices } from '@/common/api.js'
+import { get as getCare } from '@/common/request.js'
 import { experience, visibleMessages, unreadCount, markMessageRead, markAllMessagesRead, loadMessages, ensureSession, session, getMessageScopeKey } from '@/common/experience.js'
 import { readSeenNotices, readNoticeBadgeCleared, clearNoticeBadge, noticeBadged } from '@/common/notice.js'
 import { absUrl } from '@/common/upload.js'
 import R from '@/common/routes.js'
+import { useMessageSelection } from '@/common/message-selection.js'
 import { removeInboxMessage } from '@/common/message-actions.js'
 import { messageWording } from '@/common/display-wording.js'
-import { alert } from '@/common/ui.js'
 import { showMessagePreview } from '@/common/message-preview.js'
 
 // 老链接：?s=4 客服中心搬进了分包客服页（评价页「联系客服」还在用），?s=2「系统」页签换成了「系统通知」子页。
@@ -94,6 +112,9 @@ onLoad((q) => { leaving = legacyUrl(q || {}); if (leaving) uni.redirectTo({ url:
 // 只在服务端还没分组（老接口，列表没回 hasMore）时用来在本地挑出下面列表该放的行
 const bucketOf = (m, staff) => {
   const c = m.category, act = c === 'system' && /^activity/.test(m.bizType || '')
+  // 商家活动审核进度没有报名人，归到平台通知，活动新报名照常归到报名。
+  if (staff && c === 'system' && m.bizType === 'activity' &&
+    ['有商家活动待审核', '商家活动已提交审核', '活动已通过审核，开始报名', '活动未通过审核'].includes(m.title)) return 'system'
   return c === 'comment' || c === 'like' ? c
     : staff && (act || /^(apply|interview|contract|staff)$/.test(c)) ? 'apply'
       : staff && c === 'order' ? 'order'
@@ -162,6 +183,15 @@ const categories = computed(() => {
   })
 })
 const activeLabel = computed(() => categories.value.find(c => c.key === activeCategory.value)?.label || '业务沟通')
+const messagePreview = ref(null)
+const openPreviewDetail = () => {
+  const route = messagePreview.value?.route
+  messagePreview.value = null
+  if (route) go(route)
+}
+const openOriginal = m => {
+  messagePreview.value = showMessagePreview({ title: '消息原文', content: m.originalText, time: m.time })
+}
 const messageScope = getMessageScopeKey
 let categoryScope = ''
 
@@ -190,7 +220,7 @@ const rows = computed(() => visibleMessages.value
   .filter(m => experience.messagesMore !== null || bucketOf(m, staff.value) === 'main')
   .map(m => {
     const shown = messageWording(m)
-    return { id: m.id, title: oneLine(shown.title), desc: oneLine(shown.content), time: formatTime(m.createTime), read: !!m.read, unread: Number(m.unreadCount || 1), route: m.route || '', k: kindOf(m), ini: m.category === 'chat' ? oneLine(m.title).slice(0, 1) : '', name: oneLine(m.peerName), source: oneLine(shown.sourceLabel), avatar: avatarStyle(m.peerAvatar), category: m.category, bizType: m.bizType, color: TOPICS.find(t => t[0] === m.category)?.[3] || '#69727B', wordingUpdated: shown.title !== (m.title || '') || shown.content !== (m.content || '') || shown.sourceLabel !== (m.sourceLabel || ''), originalText: [m.title, m.sourceLabel, m.content].filter(Boolean).join('\n\n') }
+    return { id: m.id, title: oneLine(shown.title), desc: oneLine(shown.content), previewText: shown.content, time: formatTime(m.createTime), read: !!m.read, unread: Number(m.unreadCount || 1), route: m.route || '', k: kindOf(m), ini: m.category === 'chat' ? oneLine(m.title).slice(0, 1) : '', name: oneLine(m.peerName), source: oneLine(shown.sourceLabel), avatar: avatarStyle(m.peerAvatar), category: m.category, bizType: m.bizType, color: TOPICS.find(t => t[0] === m.category)?.[3] || '#69727B', wordingUpdated: shown.title !== (m.title || '') || shown.content !== (m.content || '') || shown.sourceLabel !== (m.sourceLabel || ''), originalText: [m.title, m.sourceLabel, m.content].filter(Boolean).join('\n\n') }
   }))
 const categoryRows = computed(() => rows.value.filter(m => m.category === activeCategory.value && bucketOf(m, staff.value) === 'main'))
 const recentUnread = computed(() => categories.value.find(c => c.key === activeCategory.value)?.unread || 0)
@@ -209,9 +239,17 @@ const openMessage = (m) => {
   const scope = messageScope()
   Promise.resolve(markMessageRead(m.id)).then(() => { if (scope === messageScope()) scheduleExpiry() })
   scheduleExpiry()
-  if (!m.route) return
-  if (!/^\/?pages\/messages\/index/.test(m.route)) { if(m.category==='chat'||m.category==='group')go(m.route);else showMessagePreview({title:m.title,content:m.originalText,route:m.route}) }
-  else if (/[?&]s=4(&|$)/.test(m.route)) aiOpen.value = true
+  if (/^\/?pages\/messages\/index/.test(m.route)) {
+    if (/[?&]s=4(&|$)/.test(m.route)) aiOpen.value = true
+    return
+  }
+  if (m.category === 'chat' || m.category === 'group') {
+    if (m.route) go(m.route)
+    return
+  }
+  messagePreview.value = showMessagePreview({
+    title: m.title, content: m.previewText ?? m.desc, source: m.source, time: m.time, route: m.route
+  })
 }
 const removeMessage = async (m) => {
   if (deleting.value) return
@@ -224,7 +262,8 @@ const removeMessage = async (m) => {
     await load()
     const r = await apiMessageSummary(experience.mode)
     if (scope === messageScope()) {
-      buckets.value = r.buckets || null
+      emergencyStores.value = r.emergencyStores || []
+    buckets.value = r.buckets || null
       categoryCounts.value = Array.isArray(r.categories) ? r.categories : []
     }
   } catch (_) { /* 删除已成功，统计下一次进入时重新获取 */ }
@@ -301,10 +340,16 @@ const selectCategory = (key) => {
   failed.value = 0
   load()
 }
+const {selected, count:selectionCount, selecting, allSelected, toggle, toggleAll, removeSelected} = useMessageSelection({
+  managing, deleting,
+  filter: () => ({includes:m => (privateChatEnabled.value || (m.conversationType!=='private' && (m.category!=='chat' || m.conversationType==='store'))) && (m.category!=='group' || groupChatEnabled.value)}),
+  refresh: () => refreshInbox()
+})
 onReachBottom(() => load(true))
 // 冷启动时登录态还在恢复，先 await ensureSession，否则会把已登录用户误判成游客而不发请求
+const canReceive = ref(false)
 let showRequest = 0
-onHide(() => { pageVisible = false; showRequest++; seq++; busy = paging.value = false; clearExpiry() })
+onHide(() => { messagePreview.value = null; pageVisible = false; showRequest++; seq++; busy = paging.value = false; clearExpiry() })
 watch(privateChatEnabled, () => { if (experience.account) load() })
 const refreshInbox = async () => {
   pageVisible = true
@@ -316,6 +361,7 @@ const refreshInbox = async () => {
   const newScope = categoryScope !== scope
   if (newScope) {
     categoryScope = scope
+    emergencyStores.value=[]
     categoryCounts.value = []
     buckets.value = null
     activeCategory.value = staff.value ? 'chat' : 'interview'
@@ -332,10 +378,16 @@ const refreshInbox = async () => {
     ready.value = true
     return
   }
+  canReceive.value = false
+  getCare('/app/care/access').then(({data}) => {
+    if (pageVisible && show === showRequest && scope === messageScope())
+      canReceive.value = data?.general === true || data?.booking === true
+  }).catch(() => {})
   const selectedBeforeSummary = activeCategory.value
   try {
     const r = await apiMessageSummary(experience.mode)
     if (show !== showRequest || scope !== messageScope()) return
+    emergencyStores.value = r.emergencyStores || []
     buckets.value = r.buckets || null
     categoryCounts.value = Array.isArray(r.categories) ? r.categories : []
     if (newScope && activeCategory.value === selectedBeforeSummary) {
@@ -346,9 +398,13 @@ const refreshInbox = async () => {
   load()
 }
 watch(messageScope, () => {
+  canReceive.value = false
+  messagePreview.value = null
+  managing.value = false
   showRequest++
   seq++
   categoryScope = ''
+  emergencyStores.value=[]
   notices.value = []
   categoryCounts.value = []
   buckets.value = null
@@ -358,6 +414,7 @@ watch(messageScope, () => {
   clearExpiry()
   if (pageVisible) refreshInbox()
 })
+const emergencyStores=ref([])
 onShow(refreshInbox)
 </script>
 
@@ -404,4 +461,17 @@ onShow(refreshInbox)
   .empty__copy { max-width: 20em; }
   .help { min-height: 44px; margin-top: 6px; }
 }
+.urgent-contact{display:flex;align-items:center;justify-content:space-between;background:#fff4ec;margin:12px 16px;padding:14px 16px;border-radius:14px}.urgent-contact text{display:block;font-size:15px;font-weight:600}.urgent-contact text+text{margin-top:4px;font-weight:400;font-size:12px;color:var(--k-muted)}
+.batch-tools { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 16px; padding:8px 0; }
+.batch-tools button { display:flex; align-items:center; justify-content:center; box-sizing:border-box; width:auto; min-width:0; min-height:36px; margin:0; padding:6px 12px; border:0; border-radius:9px; font-size:13px; line-height:20px; color:var(--k-red-deep); background:var(--k-red-soft); }
+.batch-tools button::after { border:0; }
+.batch-tools .batch-remove { color:#9a4137; }
+.batch-tools button[disabled] { color:var(--k-muted); background:var(--k-paper); }
+.batch-check{flex:none;margin:0 0 0 6px;padding:0;width:23px;height:23px;line-height:23px;border:1px solid #b7ac9e;border-radius:50%;background:white;font-size:15px}.batch-check.picked{background:#825c40;color:white}
+.care-links {display:flex;align-items:center;margin:12px 14px;background:#fff;border-radius:15px}
+.wx-reminders{display:flex;align-items:center;gap:6px;margin:0 14px 12px;padding:12px 14px;background:var(--k-paper);border-radius:14px;font-size:14px;color:var(--k-ink)}
+.wx-reminders .reminder-action{margin-left:auto;font-size:12px;color:var(--k-red-deep)}
+.care-link {flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:15px 0;min-width:0;font-size:14px;font-weight:600;color:#784920}
+.care-link.agent {background:#f9edda;border-radius:0 15px 15px 0}
+@media(max-width:350px){.care-link{gap:3px;font-size:13px}}
 </style>

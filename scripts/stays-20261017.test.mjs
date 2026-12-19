@@ -350,7 +350,7 @@ test('详情：选择房型立即进入预订并带 roomTypeId；返回后立即
   const block = s.slice(s.indexOf('const pickedRoom = computed('), s.indexOf('const bookNow') + 'const bookNow = () => toBooking(pickedRoom.value)'.length)
   const gone = []
   const run = new Function('computed', 'ref', 'roomList', 'toast', 'pickedLine', 'datesText', 'nights', 'priceFrom', 'toBooking', 'selRoomId', 'pickedParts', 'roomsLoaded', 'roomsLoading', 'roomsError',
-    block + ';return { pickRoom, pickedText, bookNow }')
+    'const reservation={value:null};' + block + ';return { pickRoom, pickedText, bookNow }')
   const C = (fn) => ({ get value() { return fn() } })
   const sel = { value: 0 }
   const toasts = []
@@ -368,15 +368,36 @@ test('详情：选择房型立即进入预订并带 roomTypeId；返回后立即
   r.bookNow()
   assert.deepEqual(gone, ['stayId=100&roomTypeId=1'])
   assert.match(s, /go\(R\.stayBooking \+ '\?' \+ bookingQuery\(\{ stayId, roomTypeId: room && room\.roomTypeId, promoId, vlogId: fromVlog \}\)\)/)
-  assert.match(s, /const params = \{ checkIn: state\.checkIn, checkOut: state\.checkOut, guests: state\.guests/)
-  assert.match(s, /apiStayRoomTypes\(stayId, params\)/)
-  assert.match(detailT, /class="rt" :class="\{ on: selRoomId === r\.roomTypeId, off: !r\.bookable \}" hover-class="k-press-s" @click="pickRoom\(r\)"/)
+  assert.match(detailT, /class="rt" :class="\{ on: selRoomId === r\.roomTypeId, off: !reservation && !r\.bookable \}" hover-class="k-press-s" @click="pickRoom\(r\)"/)
   assert.match(detailT, /<view class="picked__text" :aria-label="pickedText"><text class="picked__seg">已选：<\/text><text v-for="\(p, i\) in pickedSegs"/)
   assert.deepEqual(ui.pickedParts('单人间', '10.17-10.18', 1), ['单人间', '10.17-10.18', '1晚'])
   assert.match(detailT, /class="book"[^>]*:aria-disabled="!canBook"[^>]*hover-class="k-press-s" @click="bookNow"><text class="book__main">\{\{ roomsLoading \? '查询中' : \(canBook \? \(d\.onlinePaymentAvailable === false \? '查看房态' : '立即预订'\) : '暂不可订'\) \}\}<\/text>/)
   const booking = fs.readFileSync(path.join(APP, 'pages/stays/booking.vue'), 'utf8')
   assert.match(booking, /selRoomId\.value = entryRoomId\.value \|\| null/)
   assert.match(booking, /s\.value = directCalendar\.value \? 2 : 1/)
+})
+
+test('详情查房：合作店按实际人数查询，直营按单个计价单位查询，保留日期、活动和原人数', async () => {
+  const source = detail.scriptSetup.content
+  const fn = compiler.babelParse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id.name === 'loadRooms')
+  const dates = { checkIn: '2026-12-21', checkOut: '2026-12-28' }
+  for (const direct of [false, true]) {
+    const calls = []
+    const env = {
+      stayId: 12, promoId: 9, promoRoomId: vue.ref(5), reservation: vue.ref(direct),
+      state: { ...dates, guests: 3 }, normalizeDates() {}, roomsSequence: 0, selRoomId: vue.ref(0),
+      roomsLoading: vue.ref(false), roomsLoaded: vue.ref(false), roomsError: vue.ref(''), roomRows: vue.ref([]),
+      apiStayRoomTypes: async (id, query) => {
+        calls.push([id, { ...query }])
+        return { data: [{ roomTypeId: 5, bookable: true }] }
+      }
+    }
+    await new Function(...Object.keys(env), source.slice(fn.start, fn.end) + ';return loadRooms()')(...Object.values(env))
+    assert.deepEqual(calls, [[12, { ...dates, guests: direct ? 1 : 3, promoId: 9 }]])
+    assert.deepEqual(env.state, { ...dates, guests: 3 })
+    assert.equal(env.roomsLoaded.value, true)
+    assert.equal(env.selRoomId.value, 5)
+  }
 })
 
 test('详情：缺少资料保留待补充模块；主理人内容、视频按钮、图集按真实数据显示', () => {
@@ -407,4 +428,32 @@ test('详情：缺少资料保留待补充模块；主理人内容、视频按�
   // 昨天的整卡可点的地址卡保留
   assert.match(t, /class="location" @click="openMap">/)
   assert.match(detailCss, /\.info \{ position: relative; z-index: 1; margin: -26px 12px 0;/)
+})
+
+test('直营房源打开当前房源的独立会话，其他房源按原流程下单', () => {
+  const calls = [], hints = [], routes = []
+  const script = detail.scriptSetup.content
+  const block = script.slice(script.indexOf('const d = ref({})'),script.indexOf("const loadError = ref('')"))
+    + script.slice(script.indexOf('const toBooking = (room)'),script.indexOf('// ---------------- 可选空余房型'))
+  const env = { ...ui, ref:vue.ref, computed:vue.computed, stayId:22, loadError:vue.ref(''),
+    go:url => routes.push(url), uni:{makePhoneCall:({phoneNumber})=>calls.push(phoneNumber)}, toast:t=>hints.push(t),
+    roomsReady:vue.ref(true), canBook:vue.ref(true), promoId:0, fromVlog:0, R:{stayBooking:'/booking'} }
+  vm.runInNewContext(block + ';this.open=toBooking;this.d=d',env)
+  env.d.value = {stayName:'测试房源',bookingChannel:'direct_service'}
+  env.open()
+  assert.deepEqual(routes.splice(0),['/pages/stays/booking-chat?stayId=22'])
+  assert.equal(calls.length,0)
+  env.d.value={stayName:'合作门店',operateMode:'partner'}
+  env.open()
+  assert.deepEqual(routes,['/booking?stayId=22'])
+})
+test('旧订房页遇到直营房源回到原详情页，没有创建订单', async () => {
+  const script = readSfc('pages/stays/booking.vue').scriptSetup.content
+  const routes = []
+  const env = { uni:{redirectTo:({url})=>routes.push(url)},R:{stayDetail:'/detail'},
+    refreshFeatures:async()=>({stayBookingEnabled:true}),normalizeDates(){},directCalendar:vue.ref(false),
+    stayError:vue.ref(''),stayLoading:vue.ref(true),stayId:22,apiStayDetail:async()=>({data:{stayName:'测试',bookingChannel:'direct_service'}}) }
+  const body = script.slice(script.indexOf('async function init() {')).split('\n}')[0]+'\n}'
+  await vm.runInNewContext(body+';init()',env)
+  assert.deepEqual(routes,['/detail?stayId=22'])
 })
